@@ -1,6 +1,6 @@
 ## Post-PR Workflow
 
-`/post-pr` owns this end to end (review until clean, CI, then queue for the next `#pr-review` window, or merge a sub-PR into its trunk) and holds the mechanics: tokens, channel ID, dedup state, the exact gates, the Codex fallback. Don't re-derive them here. Trunk/sub-PR flow, when `/create-pr` stacks a new PR automatically, and which flow to pick: `~/.claude/instructions/post-pr-trunk-flow.md`. A queued PR stays draft until it is posted.
+`/post-pr` owns this end to end (review until clean, CI, then queue for the next `#pr-review` window, or merge a sub-PR into its trunk) and holds the mechanics: tokens, channel ID, dedup state, the exact gates, the Codex fallback. Don't re-derive them here. Trunk/sub-PR flow, when `/create-pr` stacks a new PR automatically, and which flow to pick: `~/.claude/instructions/post-pr-trunk-flow.md`. A PR queued for `#pr-review` stays draft until it is posted.
 
 **Run it automatically, and don't stop for my review.** Once a task's work is complete — the thing I asked for is finished, the tree is clean, the branch is pushed, and a PR exists — start `/post-pr` immediately. Don't offer it, don't ask whether to proceed, don't wait for me to confirm. If several PRs finished together, run it for each. For a sub-PR that means review, CI, the trunk merge, and reaping its sswt; the trunk PR's own run fires when I say the trunk is done, not on every sub-merge. This standing instruction is the authorization for the Slack post, the trunk merge and the sub-PR reap, so treat it as durable and skip the usual confirmation for an outward-facing action.
 
@@ -22,7 +22,7 @@ From Jake's replies to Decisions blocks, 2026-10-29 to 2026-11-20 (about 1,170 d
 
 **Open a draft PR once local review is clean.** Push the branch and open it as a draft without asking. Still ask when the branch is on hold or being superseded, it stacks on an unmerged parent, Jake's last message was a question, a sibling decision is open, or the next step would undraft, merge or deploy it.
 
-Not automated, whatever the accept rate: spec or design choices, QA ownership, scope, flags and env, deploys, ticket filing, agent spawning, peer-review fallback, and anything touching secrets, vault recipients or prod data. The push-spacing rule for `main` (5 minutes apart, a rollup PR rather than waiting) stays a question, since Jake has overridden it by hand.
+Not automated, whatever the accept rate: spec or design choices, QA ownership, scope, flags and env, deploys, ticket filing, agent spawning, peer-review fallback, and anything touching secrets, vault recipients or prod data. internal-tools PRs are enqueued with the `merge-queued` label (`/post-pr` does it) and land in 15-minute slots (:00/:15/:30/:45) as one rollup PR, so Koyeb deploys once per slot: never merge an internal-tools PR individually to dodge the slot unless Jake explicitly says to, and `/release --merge-now` is the urgent escape hatch.
 
 
 ## Secrets and `.env` files
