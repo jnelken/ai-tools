@@ -677,3 +677,124 @@ After each unattended run, the skill regenerates `~/.claude/automations/wrapup-r
 via `skills/wrapup-repos/scripts/gen-dashboard.py` — a self-contained (file://-safe) status page covering run history,
 open `.claude/IN_PROGRESS.md` items, `(auto)` commits, and disabled repos across the personal code dir.
 Open it directly in a browser to check the automation's state without digging through logs.
+
+## `internal-tools-merge-batch`
+
+Every push to `Concentro-Inc/internal-tools` `main` redeploys all Koyeb services.
+`merge_batch.py` groups ready PRs into locked 15-minute slots (`:00/:15/:30/:45`):
+several PRs land through one rollup merge, one main push, one deploy. A slot with
+just one eligible PR merges it directly. No model calls.
+
+**The queue lives on GitHub.** `enqueue` adds the `merge-queued` label and a hidden
+body marker, `<!-- merge-queued sha=<headSha> queuedAt=<UTC ISO timestamp> -->`.
+It writes the marker before the label and preserves the rest of the body. Repeating
+enqueue for the same labeled head does nothing and keeps its original `queuedAt`;
+enqueue after a push records the new head and restarts the settle window. The PR
+must be OPEN, non-draft and target `main`.
+
+```sh
+# Once, in internal-tools (the job does not create labels):
+gh label create merge-queued -R Concentro-Inc/internal-tools
+
+~/.claude/automations/internal-tools-merge-batch/run.sh enqueue 12
+~/.claude/automations/internal-tools-merge-batch/run.sh enqueue https://github.com/Concentro-Inc/internal-tools/pull/12
+~/.claude/automations/internal-tools-merge-batch/run.sh --dry-run
+```
+
+CLI (`run.sh …`, or `python3 -I ~/.ai-tools/automations/internal-tools-merge-batch/merge_batch.py …`
+for output directly in a non-terminal caller):
+
+- `enqueue <number or URL>` — queue the current head and print the next slot in local time.
+  No local lock; usable on jake2 as well as jake1.
+- No args — process pending rollup CI, then run a due slot. launchd calls this every five minutes.
+- `--dry-run` — only GitHub PR list/view/checks reads; no lock, state writes, comments,
+  labels, merges, clones or pushes. Shows a slot plan even when timing says it is not due;
+  still honors settle. It cannot predict actual merge conflicts or combined-tree test results.
+- `--now` — run immediately, skipping slot and settle timing. Still requires green CI
+  and waits behind any pending rollup. May be combined with `--dry-run`.
+- `--status` — read-only config, queued PRs (title, marker SHA, `queuedAt`, settle wait),
+  pending rollup and age, and next slot time.
+
+**Slot procedure.** At a boundary, entries must have been queued at least three minutes
+before that boundary (`settleMin`, default 3). A tick running late still uses the boundary,
+not its own start time, for settle. Oldest `queuedAt` goes first, then PR number. A PR labeled
+by hand is adopted: the job writes a marker for its current head and lets it settle.
+
+Each survivor gets a fresh PR lookup and CI check. Draft, wrong base, moved head,
+`CHANGES_REQUESTED`, or any failed/cancelled check dequeues it with a `merge-queue:` comment;
+merged/closed PRs just lose their label. Pending or missing checks and transient gh/JSON
+errors hold it without comments. **No checks never means green** in internal-tools.
+After a moved head, run enqueue again once CI is green on the new head.
+
+For two or more eligible PRs, the job makes a temporary full clone, branches from fresh
+`origin/main` at `rollup/YYYYMMDD-HHMM` (UTC boundary, suffix if occupied), and merges each
+validated SHA with `--no-ff`. A fetched SHA mismatch stays queued. Conflicts are aborted
+and skipped, with one comment per PR/head (a `git merge` that fails with no conflicted paths, such as a
+missing git identity, is logged `!!!` and fails the rollup instead of blaming the PR); zero clean members
+stops, one falls back to a direct merge. For several clean members it runs `pnpm install --frozen-lockfile`, `pnpm test`,
+and `pnpm run build` once on the combined tree. Failure logs the command/output tail and
+keeps members queued without pushing (if `gh pr create` fails after the push, the pushed branch is deleted). Success pushes the branch and creates `Rollup: #a, #b`
+with a `<!-- merge-batch-rollup -->` body marker. The temporary clone is always removed.
+pnpm subprocesses prepend `~/.local/share/mise/shims` and `/opt/homebrew/bin` to launchd's PATH.
+
+**Pending rollups run before slot timing on every tick.** No new slot starts while one
+is pending, and `lastSlotAt` stays put. Once rollup CI is green, its head and every member's
+head/state must still match the saved values; a changed head or closed member rejects the
+rollup. A successful `--merge --delete-branch` is the one main push. Members lose the label;
+still-open members on the saved head are closed with `Merged via #R`, while already-merged
+members need no close. If someone merged the rollup by hand, the next tick reconciles it
+the same way; members with new commits stay open with a comment to re-enqueue.
+
+A red rollup or one at least 30 minutes old is commented, closed and its branch deleted;
+members stay queued for a later slot. A rollup closed by hand is cleared and its branch
+deleted too. There are **no automatic individual merges after a failed rollup**. A transient
+merge failure keeps the pending entry and retries next tick, bounded by the timeout.
+Failed close commands retain pending so an open rollup is not forgotten.
+
+**State and timing.** `~/.claude/state/merge-batch.json` holds `slotMin` (default 15;
+`0` means every tick), `settleMin` (default 3), `lastSlotAt` (UTC ISO), `pending` and
+`notified`. `pending` contains `rollupPr`, `rollupBranch`, `headSha`, `members`,
+`memberShas` (number strings to SHAs), and `createdAt`. `notified` maps `<pr>:<sha>`
+to `conflict` or `merge-failed` for comment deduplication; temporary reconciliation/dequeue
+notices use the same map. Notices are dropped after merge or dequeue. Unknown keys survive
+atomic tempfile/replace writes. Real ticks hold a blocking `merge-batch.lock` for the full run.
+`MERGE_BATCH_STATE_DIR` overrides the directory; `MERGE_BATCH_NOW` supplies epoch seconds for tests.
+
+A failed `gh pr list` does not consume the slot: `lastSlotAt` is restored so the next tick retries.
+The first tick records `lastSlotAt` without merging. Later ticks run only when
+`floor(now / slot) > floor(lastSlotAt / slot)`; ticks within a slot are silent and make no
+gh calls unless a rollup is pending. Slot/settle settings live in the state file, so changing
+them needs no plist reload. When jake1 sleeps, the slot slips to the first tick after wake.
+A stale pending rollup older than 30 minutes is closed and members re-rolled at the next
+available slot, potentially on that wake tick if a boundary was missed.
+
+**Install on jake1 ONLY.** `install.sh` symlinks `*.py`/`*.sh` into the automation directory,
+but does not install plists. After the source has been deployed to `~/.ai-tools`, on jake1:
+
+```sh
+ln -s ~/.ai-tools/automations/internal-tools-merge-batch/com.jake.internal-tools-merge-batch.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.internal-tools-merge-batch.plist
+```
+
+Never load it on jake2: two Macs would double-run slots; flock protects only one machine.
+jake2 can only enqueue (the marker and label live on GitHub). For an immediate slot from
+jake2, run `--now` through a Superset terminal **on jake1**, never as a local jake2 tick.
+Logs: `~/.claude/automations/internal-tools-merge-batch/logs/` (`merge_batch.log` when stdout
+is not a terminal).
+
+Troubleshooting:
+
+- **Stuck `pending`:** inspect `--status`, the rollup PR and logs. Closing the rollup on
+  GitHub lets the next tick clear it safely. To clear state by hand, first boot out the
+  LaunchAgent, close the rollup and delete its branch on GitHub, remove only `pending` from
+  `merge-batch.json` (preserving the other keys), then bootstrap again. Never forget an open rollup.
+- **Red rollup:** inspect its CI and the local combined-tree test log, fix the member PRs,
+  then enqueue their new heads. Members remain queued; they are not individually auto-merged.
+- **PR never merges with no checks:** restore/run its CI; the queue deliberately holds
+  both an empty check list and `no checks reported`. `--now` cannot bypass this gate.
+- **PR labeled by hand:** it gets a timestamp on the next slot and waits for settle;
+  explicit enqueue records the timestamp immediately.
+- **Unclear decision:** run `--dry-run` for timing, settle, CI and planned actions without
+  changing GitHub or local state; `--dry-run --now` previews without timing holds.
+
+Tests: `python3 -m unittest discover -s automations/internal-tools-merge-batch/tests`.
