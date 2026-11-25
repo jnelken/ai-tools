@@ -40,7 +40,7 @@ This machine is jake2 when `$USER` is `jake2`, otherwise jake1.
   superset terminals close --host <jake1-id> --workspace "$WS" --terminal "$T"
   ```
 
-Report what the script printed. Use `python3 -I ~/.claude/skills/release/scripts/release.py --merge-now --dry-run` to preview (on jake1, through the same terminal mechanism from jake2). Running it locally on jake2 returns 3 without running anything, even with `--dry-run`; a missing merge-batch `run.sh` returns 4.
+Report what the script printed. Use `python3 -I ~/.claude/skills/release/scripts/release.py --merge-now --dry-run` to preview with `run.sh --now --dry-run`, skipping both slot and settle timing (on jake1, through the same terminal mechanism from jake2). A real run forwards only `--now`. Running it locally on jake2 returns 3 without running anything, even with `--dry-run`; a missing merge-batch `run.sh` returns 4.
 
 ## Steps
 

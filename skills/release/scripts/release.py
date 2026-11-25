@@ -12,7 +12,7 @@
   --list     print the queue and exit; changes nothing.
   --dry-run  print the queue and what would run; changes nothing.
   --merge-now run the internal-tools merge batch with --now (jake1 only), or
-             --dry-run when combined with --dry-run; cannot combine with --all,
+             --now --dry-run when combined with --dry-run; cannot combine with --all,
              --list or URLs. Never skips the CI gate.
 
 Prints the queue before, the flush.log lines this run wrote, and what is still
@@ -79,7 +79,10 @@ def merge_now(dry_run):
     if not os.path.exists(MERGE_RUN):
         print(f"merge-batch run.sh not found at {MERGE_RUN}", file=sys.stderr)
         return 4
-    return subprocess.run([MERGE_RUN, "--dry-run" if dry_run else "--now"]).returncode
+    argv = [MERGE_RUN, "--now"]
+    if dry_run:
+        argv.append("--dry-run")
+    return subprocess.run(argv).returncode
 
 
 def main(argv):
