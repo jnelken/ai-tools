@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Release this machine's #pr-review queue now instead of at the next window.
+"""Release this machine's #pr-review queue or run the internal-tools merge slot now.
 
     release.py [--list] [--all] [--dry-run] [URL ...]
+    release.py --merge-now [--dry-run]
 
   (no args)  run the flusher with --force: skips the :00/:30 window, keeps the
              cross-repo sibling hold and deferred (4 PM bundle) holds.
@@ -10,9 +11,14 @@
   URL ...    flush just these URLs with --only (same hold skipping as --all).
   --list     print the queue and exit; changes nothing.
   --dry-run  print the queue and what would run; changes nothing.
+  --merge-now run the internal-tools merge batch with --now (jake1 only), or
+             --dry-run when combined with --dry-run; cannot combine with --all,
+             --list or URLs. Never skips the CI gate.
 
 Prints the queue before, the flush.log lines this run wrote, and what is still
-queued after. Exits 1 if any --only URL was not posted, 2 on bad usage.
+queued after for #pr-review. Exits 1 if any --only URL was not posted, 2 on bad
+usage. --merge-now passes through the batch's output and exit code; exits 3 on
+jake2 or 4 when the merge-batch run.sh is missing.
 """
 
 import json
@@ -23,6 +29,7 @@ import sys
 HOME = os.path.expanduser("~")
 QUEUE = os.path.join(HOME, ".claude/state/pr-review-queue.jsonl")
 RUN = os.path.join(HOME, ".claude/automations/pr-review-batch/run.sh")
+MERGE_RUN = os.path.join(HOME, ".claude/automations/internal-tools-merge-batch/run.sh")
 LOG = os.path.join(HOME, ".claude/automations/pr-review-batch/logs/flush.log")
 
 
@@ -64,13 +71,28 @@ def new_log(since):
         return ""
 
 
+def merge_now(dry_run):
+    if os.environ.get("USER") == "jake2":
+        print("merge batch runs only on jake1; run this through a jake1 Superset terminal (see SKILL.md)",
+              file=sys.stderr)
+        return 3
+    if not os.path.exists(MERGE_RUN):
+        print(f"merge-batch run.sh not found at {MERGE_RUN}", file=sys.stderr)
+        return 4
+    return subprocess.run([MERGE_RUN, "--dry-run" if dry_run else "--now"]).returncode
+
+
 def main(argv):
     flags = {a for a in argv if a.startswith("--")}
     urls = [a for a in argv if not a.startswith("--")]
-    unknown = flags - {"--list", "--all", "--dry-run"}
-    if unknown or ("--all" in flags and urls):
+    unknown = flags - {"--list", "--all", "--dry-run", "--merge-now"}
+    if (unknown or ("--all" in flags and urls)
+            or ("--merge-now" in flags and (flags & {"--all", "--list"} or urls))):
         print(__doc__, file=sys.stderr)
         return 2
+
+    if "--merge-now" in flags:
+        return merge_now("--dry-run" in flags)
 
     before = queued()
     show("queued", before)

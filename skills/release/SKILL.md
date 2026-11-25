@@ -1,6 +1,6 @@
 ---
 name: release
-description: "Release the /post-pr queue early: post queued PRs to #pr-review now (with the flusher's badge, undraft and auto-merge) instead of waiting for the next :00/:30 window, on this machine and the other Mac. Use for \"/release\", \"release the queue\", \"post the queued PRs now\", \"flush pr-review now\", \"don't wait for the window\". Pass PR URLs to release only those, or `all` to also skip sibling and 4 PM deferral holds."
+description: "Release the /post-pr queue early: post queued PRs to #pr-review now (with the flusher's badge, undraft and auto-merge) instead of waiting for the next :00/:30 window, on this machine and the other Mac. Use for \"/release\", \"release the queue\", \"post the queued PRs now\", \"flush pr-review now\", \"don't wait for the window\". Pass PR URLs to release only those, or `all` to also skip sibling and 4 PM deferral holds. /release --merge-now lands the internal-tools merge queue now instead of waiting for the next :00/:15/:30/:45 slot. Use for \"merge now\", \"/release --merge-now\", \"land the merge queue now\", \"don't wait for the internal-tools slot\"."
 allowed-tools: Bash(python3 -I ~/.claude/skills/release/scripts/release.py:*), Bash(superset:*)
 ---
 
@@ -17,10 +17,30 @@ Running `/release` is the request to post. Don't ask again before posting.
 /release all          # whole queue now, including held entries
 /release <PR_URL>...  # only these PRs, holds skipped
 /release list         # show both queues, post nothing
+/release --merge-now  # run the internal-tools merge-queue slot now (jake1 only)
 ```
 
 - **No argument** runs `run.sh --force`. It skips the window but keeps two holds: a cross-repo sibling that isn't queued yet (up to `siblingHoldMin`, default 60 minutes), and a deferred entry's `releaseAt` (the 4 PM bundle). Held entries stay queued and the report lists them.
 - **`all` or URLs** run `run.sh --only <url>` per entry. That skips both holds, but a deferred bundle still needs green checks. A PR released alone ahead of its sibling posts without the sibling pairing line.
+
+## Merge now (internal-tools merge queue)
+
+`/post-pr` enqueues `Concentro-Inc/internal-tools` PRs with the `merge-queued` label and a hidden body marker. The jake1 launchd job merges them as one rollup PR at the local `:00`/`:15`/`:30`/`:45` slots, so Koyeb deploys once per slot. `/release --merge-now` runs `~/.claude/automations/internal-tools-merge-batch/run.sh --now` immediately: the settle window and slot timer are skipped, the CI gate is never skipped, so a red PR is dequeued, not forced. It never touches the `#pr-review` queue, and the normal `/release` steps 1-3 below do not run for it. Do not combine `--merge-now` with `--all`, `--list` or URL arguments.
+
+This machine is jake2 when `$USER` is `jake2`, otherwise jake1.
+
+- **On jake1**, run `python3 -I ~/.claude/skills/release/scripts/release.py --merge-now`.
+- **On jake2**, run that command on jake1 through the same Superset terminal mechanism as the other-Mac step below. Get jake1's host id from `superset hosts list --json`. If jake1 is offline, report `jake1 offline, merge queue untouched (it lands on the next slot after jake1 wakes)` and skip. Otherwise create a throwaway terminal in any of jake1's workspaces, wait for the exit marker, read the output and close it:
+  ```
+  WS=$(superset workspaces list --host <jake1-id> --json | jq -r '.[0].id')
+  T=$(superset terminals create --host <jake1-id> --workspace "$WS" --json \
+        --command "python3 -I ~/.claude/skills/release/scripts/release.py --merge-now; echo RELEASE_EXIT=\$?" | jq -r .terminalId)
+  superset terminals wait --host <jake1-id> --workspace "$WS" --terminal "$T" --match 'RELEASE_EXIT=\d' --timeout 300
+  superset terminals read --host <jake1-id> --workspace "$WS" --terminal "$T"
+  superset terminals close --host <jake1-id> --workspace "$WS" --terminal "$T"
+  ```
+
+Report what the script printed. Use `python3 -I ~/.claude/skills/release/scripts/release.py --merge-now --dry-run` to preview (on jake1, through the same terminal mechanism from jake2). Running it locally on jake2 returns 3 without running anything, even with `--dry-run`; a missing merge-batch `run.sh` returns 4.
 
 ## Steps
 
