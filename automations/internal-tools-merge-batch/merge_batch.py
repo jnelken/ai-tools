@@ -8,7 +8,9 @@ machines. jake2 may enqueue because the label and SHA marker live on GitHub.
 
 Order, under one blocking flock for real ticks:
   1. Finish a pending rollup before considering another slot. Wait for CI;
-     reject failed, stale, or changed rollups; reconcile members after merge.
+     revalidate members and reject failed, stale, or changed rollups. Verify
+     delivery to main before reconciling. Our merge consumes this tick's slot,
+     even with --now; a hand merge may fall through to a new slot.
   2. Cross a slot boundary (first tick only starts the clock), recording it
      before doing work. No boundary means no gh calls unless one was pending.
   3. List merge-queued PRs. Adopt hand-labeled PRs by writing a body marker.
@@ -17,7 +19,9 @@ Order, under one blocking flock for real ticks:
      dequeued with an explanation; transient errors and absent/pending CI hold.
   5. Directly merge one survivor. For several, clone, merge oldest first,
      skip conflicts with one comment per head, and test/build the combined
-     tree before pushing a rollup PR. Its CI must pass on a later tick.
+     tree before pushing a rollup PR. Persist pending.state=creating before
+     pushing, then open after PR creation; recover interrupted creation first.
+     Its CI must pass on a later tick.
   6. Pending rollups time out after 30 minutes. Failure closes the rollup,
      deletes its branch and keeps members queued for another slot; there is
      no automatic sequence of individual merges after a rollup failure.
@@ -28,9 +32,9 @@ Order, under one blocking flock for real ticks:
 
 enqueue writes/replaces only the hidden SHA/queuedAt marker, then labels the
 PR. An unchanged labeled head keeps its original timestamp. --now skips slot
-and settle timing, never CI or a pending rollup. --dry-run performs only gh PR
-list/view/checks reads, previews a slot even if not due, takes no lock and
-writes nothing. --status prints config, queue, pending age and the next slot.
+and settle timing, never CI or a pending rollup. --dry-run performs only gh
+reads, previews a slot even if not due, takes no lock and writes nothing.
+--status prints config, queue, pending age and the next slot.
 
 State: ~/.claude/state/merge-batch.json (slotMin, settleMin, lastSlotAt,
 pending, notified; unknown keys survive atomic replacement), merge-batch.lock.
@@ -350,7 +354,7 @@ def direct_merge(pr, cfg):
 def build_rollup(prs, cfg, now):
     tmp = tempfile.mkdtemp(prefix="merge-batch-")
     repo = os.path.join(tmp, "repo")
-    pushed = None
+    creating = False
 
     def command(*cmd, cwd=None):
         res = run(*cmd, cwd=cwd, timeout=LONG_TIMEOUT)
@@ -402,8 +406,13 @@ def build_rollup(prs, cfg, now):
         for args in (("install", "--frozen-lockfile"), ("test",), ("run", "build")):
             command("pnpm", *args, cwd=repo)
         head = git("rev-parse", "HEAD")
+        cfg["pending"] = {"state": "creating", "rollupPr": None, "rollupBranch": branch, "headSha": head,
+                          "members": [p["number"] for p in members],
+                          "memberShas": {str(p["number"]): p["headRefOid"] for p in members},
+                          "createdAt": iso(now)}
+        write_config(cfg)
+        creating = True
         git("push", "origin", branch)
-        pushed = branch
         title = "Rollup: " + ", ".join(f"#{p['number']}" for p in members)
         body = ("Created by internal-tools-merge-batch; will be merged automatically once CI is green.\n\n"
                 + "\n".join(f"- #{p['number']} {p['title']}" for p in members)
@@ -415,16 +424,13 @@ def build_rollup(prs, cfg, now):
         match = PR_URL_RE.fullmatch(url)
         if not match:
             raise RuntimeError(f"cannot parse created rollup URL: {url}")
-        cfg["pending"] = {"rollupPr": int(match[1]), "rollupBranch": branch, "headSha": head,
-                          "members": [p["number"] for p in members],
-                          "memberShas": {str(p["number"]): p["headRefOid"] for p in members},
-                          "createdAt": iso(now)}
+        cfg["pending"].update(rollupPr=int(match[1]), state="open")
         write_config(cfg)
         log(f"created #{match[1]} {title}; waiting for rollup CI")
     except RuntimeError as ex:
         log(f"!!! rollup failed; members stay queued: {ex}")
-        if pushed and not cfg.get("pending"):
-            delete_branch({"rollupBranch": pushed})  # never leave an orphan rollup branch on origin
+        if creating:
+            recover_creating(cfg)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -432,8 +438,38 @@ def build_rollup(prs, cfg, now):
 def delete_branch(pending):
     branch = quote(pending["rollupBranch"], safe="/")
     res = run("gh", "api", "-X", "DELETE", f"repos/{REPO}/git/refs/heads/{branch}")
-    if not ok(res):
-        log(f"!!! delete {pending['rollupBranch']}: {err(res)}")
+    if ok(res) or (res is not None and any(x in err(res).lower() for x in
+                                         ("404", "reference does not exist", "not found"))):
+        return True
+    log(f"!!! delete {pending['rollupBranch']}: {err(res)}")
+    return False
+
+
+def recover_creating(cfg, dry=False):
+    """Recover the persisted intent after a dead creator, or a failed push/create."""
+    pending = cfg["pending"]
+    branch = pending["rollupBranch"]
+    if dry:
+        log(f"dry-run: would recover creating rollup {branch}")
+        return
+    res = run("gh", "pr", "list", "--repo", REPO, "--head", branch, "--state", "all",
+              "--json", "number,state,headRefOid")
+    try:
+        prs = json.loads(res.stdout) if ok(res) else None
+        if not isinstance(prs, list) or any(not isinstance(p, dict) or
+                                          not all(k in p for k in ("number", "state", "headRefOid")) for p in prs):
+            raise ValueError
+    except ValueError:
+        log(f"hold creating rollup {branch}: PR lookup: {err(res) if not ok(res) else 'bad JSON or missing fields'}")
+        return
+    if prs:
+        pending.update(rollupPr=prs[0]["number"], state="open")
+        write_config(cfg)
+        log(f"adopted rollup #{pending['rollupPr']} for creating intent {branch}")
+    elif delete_branch(pending):
+        cfg.pop("pending")
+        write_config(cfg)
+        log(f"cleared creating rollup {branch}; members stay queued")
 
 
 def reject_rollup(cfg, reason, dry):
@@ -456,15 +492,59 @@ def reject_rollup(cfg, reason, dry):
     write_config(cfg)
 
 
-def reconcile(cfg, dry):
+def delivery_problem(pending, rollup):
+    """Return a reason, '' if delivered, or None on a transient compare error."""
+    if rollup["baseRefName"] != "main":
+        return f"base is {rollup['baseRefName']}, not main"
+    problem = ""
+    for number, sha in pending["memberShas"].items():
+        res = run("gh", "api", f"repos/{REPO}/compare/main...{sha}", "--jq", ".status")
+        if not ok(res):
+            log(f"hold rollup #{pending['rollupPr']}: compare main...{sha}: {err(res)}")
+            return None
+        status = res.stdout.strip()
+        if status not in ("behind", "identical"):
+            problem = f"member #{number} saved SHA {sha} is not contained in main (compare: {status})"
+    return problem
+
+
+def reconcile(cfg, rollup, dry):
+    """Own and hand merges must prove delivery here before any member mutation."""
     pending = cfg["pending"]
+    problem = delivery_problem(pending, rollup)
+    if problem is None:
+        return None, set()
+    if problem:
+        text = (f"rollup #{pending['rollupPr']} not delivered: {problem}; members stay queued; "
+                "clearing pending for this rare merged-rollup case, leaving its branch alone")
+        if dry:
+            log(f"dry-run: would report {text}")
+        else:
+            log(f"!!! {text}")
+            res = pr_call("comment", pending["rollupPr"], "--body", f"merge-queue: {text}")
+            if not ok(res):
+                log(f"comment rollup #{pending['rollupPr']} failed: {err(res)}")
+        cfg.pop("pending")
+        if not dry:
+            write_config(cfg)
+        return False, set()
     complete = True
+    reconciled = set()
     for number in pending["members"]:
-        pr = view(number, "state,headRefOid")
+        pr = view(number, "state,headRefOid,body,labels")
         if pr is None:
             complete = False
             continue
         sha = pending["memberShas"][str(number)]
+        tag = marker(pr["body"])
+        if pr["state"] == "OPEN" and tag and tag["sha"] != sha:
+            key = f"{number}:{sha}"
+            if cfg.get("notified", {}).get(key) != "new-generation":
+                log(f"hold #{number}: newer enqueue generation wins; stays queued untouched")
+                if not dry:
+                    cfg.setdefault("notified", {})[key] = "new-generation"
+            continue
+        reconciled.add(number)
         if dry:
             log(f"dry-run: would remove label from #{number}")
             if pr["state"] == "OPEN":
@@ -488,17 +568,19 @@ def reconcile(cfg, dry):
         log(f"{'dry-run: would reconcile' if dry else 'reconciled'} rollup #{pending['rollupPr']}")
     if not dry:
         write_config(cfg)
+    return True, reconciled
 
 
 def process_pending(cfg, now, dry=False):
+    """Return (outcome, reconciled members), or None while held/rejected."""
     pending = cfg["pending"]
     number = pending["rollupPr"]
-    pr = view(number, "state,mergedAt,headRefOid,reviewDecision")
+    pr = view(number, "state,mergedAt,headRefOid,reviewDecision,baseRefName")
     if pr is None:
         return
     if pr["state"] == "MERGED":
-        reconcile(cfg, dry)
-        return set(pending["members"]) if not cfg.get("pending") else set()
+        delivered, reconciled = reconcile(cfg, pr, dry)
+        return ("undelivered" if delivered is False else "reconciled"), reconciled
     if pr["state"] == "CLOSED":
         log(f"!!! {'dry-run: would clear' if dry else 'clear'} rollup #{number} closed without merging; members stay queued")
         if not dry:
@@ -511,6 +593,9 @@ def process_pending(cfg, now, dry=False):
         return
     if pr["state"] != "OPEN":
         log(f"hold rollup #{number}: unknown state")
+        return
+    if pr["baseRefName"] != "main":
+        reject_rollup(cfg, "rollup base is not main", dry)
         return
     created = parse_iso(pending.get("createdAt"))
     if created is None or now - created >= ROLLUP_TIMEOUT_MIN * 60:
@@ -527,22 +612,36 @@ def process_pending(cfg, now, dry=False):
         reject_rollup(cfg, "rollup head moved", dry)
         return
     for member in pending["members"]:
-        info = view(member, "state,headRefOid")
+        info = view(member, "state,headRefOid,isDraft,baseRefName,reviewDecision,labels")
         if info is None:
             return
-        if info["state"] not in ("OPEN", "MERGED") or info["headRefOid"] != pending["memberShas"][str(member)]:
-            reject_rollup(cfg, f"member #{member} head moved or is no longer OPEN/MERGED", dry)
+        reason = ""
+        if info["state"] not in ("OPEN", "MERGED"):
+            reason = f"is no longer OPEN/MERGED ({info['state']})"
+        elif info["headRefOid"] != pending["memberShas"][str(member)]:
+            reason = "head moved"
+        elif info["state"] == "OPEN":
+            if info["isDraft"]:
+                reason = "is draft"
+            elif info["baseRefName"] != "main":
+                reason = "base is not main"
+            elif info["reviewDecision"] == "CHANGES_REQUESTED":
+                reason = "review has CHANGES_REQUESTED"
+            elif not any(x.get("name") == LABEL for x in info["labels"]):
+                reason = f"lost {LABEL} label"
+        if reason:
+            reject_rollup(cfg, f"member #{member} {reason}", dry)
             return
     if dry:
-        log(f"dry-run: would merge rollup #{number} and delete its branch")
-        reconcile(cfg, True)
-        return set(pending["members"]) if not cfg.get("pending") else set()
+        log(f"dry-run: would merge rollup #{number} and delete its branch; slot consumed; new PRs wait")
+        return "merged", set()
     res = pr_call("merge", number, "--merge", "--delete-branch", "--match-head-commit", pending["headSha"])
     if not ok(res):
         log(f"!!! merge rollup #{number}: {err(res)}; retry next tick")
         return
     log(f"merged rollup #{number}")
-    reconcile(cfg, False)
+    _, reconciled = reconcile(cfg, pr, False)
+    return "merged", reconciled
 
 
 def run_slot(cfg, now, force=False, dry=False, reconciled=()):
@@ -606,8 +705,21 @@ def tick(cfg, now, force=False, dry=False):
         log(f"dry-run: slot {'due' if crossed else 'not due, showing what the slot would do'}; "
             f"lastSlotAt={cfg.get('lastSlotAt', 'never')}, slotMin={slot_min(cfg):g}, settleMin={settle_min(cfg):g}, now={iso(now)}")
     reconciled = set()
+    if (cfg.get("pending") or {}).get("state", "open") == "creating":
+        recover_creating(cfg, dry)
+        if (cfg.get("pending") or {}).get("state", "open") == "creating":
+            log("pending rollup blocks a new slot")
+            return 0
     if cfg.get("pending"):
-        reconciled = process_pending(cfg, now, dry) or set()
+        outcome, reconciled = process_pending(cfg, now, dry) or ("", set())
+        if outcome == "merged":
+            if not dry:
+                cfg["lastSlotAt"] = iso(now)
+                write_config(cfg)
+                log("rollup merge consumed slot; new PRs wait for the next boundary")
+            return 0
+        if outcome == "undelivered":
+            return 0
         if cfg.get("pending"):
             log("pending rollup blocks a new slot")
             return 0
@@ -647,7 +759,8 @@ def status(cfg, now):
         p = cfg["pending"]
         created = parse_iso(p.get("createdAt"))
         age = f"{(now - created) / 60:.1f} min" if created is not None else "unknown"
-        log(f"pending rollup #{p['rollupPr']}; members={p['members']}; age={age}")
+        name = f"#{p['rollupPr']}" if p.get("rollupPr") else f"creating on {p['rollupBranch']}"
+        log(f"pending rollup {name}; members={p['members']}; age={age}")
     log(f"next slot {next_slot(now, cfg)}")
     return 0
 

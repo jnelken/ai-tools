@@ -41,6 +41,9 @@ class FakeCommands:
         self.created = 100
         self.created_body = None
         self.close_marks_members = False
+        self.compare_statuses = {}
+        self.push_hook = None
+        self.intent_before_push = None
 
     def add(self, number, *, queued_at=None, **overrides):
         sha = f"sha{number}"
@@ -68,7 +71,12 @@ class FakeCommands:
         result = lambda out="", error="", code=0: self.result(cmd, out, error, code)
         arg = lambda name: cmd[cmd.index(name) + 1]
         if cmd[:3] == ("gh", "pr", "list"):
-            assert arg("--repo") == mb.REPO and arg("--label") == mb.LABEL
+            assert arg("--repo") == mb.REPO
+            if "--head" in cmd:
+                assert arg("--state") == "all" and arg("--json") == "number,state,headRefOid"
+                prs = [p for p in self.prs.values() if p["headRefName"] == arg("--head")]
+                return result(json.dumps([{k: p[k] for k in arg("--json").split(",")} for p in prs]))
+            assert arg("--label") == mb.LABEL
             prs = [p for p in self.prs.values() if p["state"] == "OPEN" and
                    any(x["name"] == mb.LABEL for x in p["labels"])]
             return result(json.dumps([{k: p[k] for k in arg("--json").split(",")} for p in prs]))
@@ -122,8 +130,14 @@ class FakeCommands:
             Path(cmd[-1]).mkdir()
             return result()
         if cmd[:2] == ("gh", "api"):
+            if cmd[2].startswith(f"repos/{mb.REPO}/compare/"):
+                assert cmd[2].startswith(f"repos/{mb.REPO}/compare/main...")
+                assert cmd[3:] == ("--jq", ".status")
+                sha = cmd[2].split("...")[1]
+                return result(self.compare_statuses.get(sha, "behind") + "\n")
             assert cmd[2:4] == ("-X", "DELETE")
             assert cmd[4].startswith(f"repos/{mb.REPO}/git/refs/heads/rollup/")
+            self.existing_branches.discard(cmd[4].split("refs/heads/")[1])
             return result()
         if cmd[0] == "git":
             assert cmd[1] == "-C"
@@ -160,7 +174,14 @@ class FakeCommands:
             if args == ("merge", "--abort"):
                 return result()
             if args[:2] == ("push", "origin"):
+                self.intent_before_push = mb.read_config()["pending"]
+                assert self.intent_before_push["state"] == "creating"
+                assert self.intent_before_push["rollupBranch"] == args[2]
+                assert self.intent_before_push["headSha"] == self.tip
+                assert self.intent_before_push["rollupPr"] is None
                 self.existing_branches.add(args[2])
+                if self.push_hook:
+                    self.push_hook()
                 return result()
         if cmd[0] == "pnpm":
             assert Path(cwd).name == "repo" and timeout == mb.LONG_TIMEOUT
@@ -222,6 +243,10 @@ class MergeBatchTests(unittest.TestCase):
     def assert_only_reads(self):
         self.assertTrue(self.fake.calls)
         for cmd, _ in self.fake.calls:
+            if cmd[:2] == ("gh", "api"):
+                self.assertTrue(cmd[2].startswith(f"repos/{mb.REPO}/compare/main..."), cmd)
+                self.assertEqual(cmd[3:], ("--jq", ".status"))
+                continue
             self.assertEqual(cmd[:2], ("gh", "pr"), cmd)
             self.assertIn(cmd[2], ("list", "view", "checks"), cmd)
 
@@ -544,6 +569,128 @@ class MergeBatchTests(unittest.TestCase):
         self.assertIn("!!! gh pr list", self.out)
         self.assertEqual(mb.read_config()["lastSlotAt"], before)
 
+    def crash_after_push(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.add(2)
+
+        def crash():
+            raise SystemExit("creator died after push")
+
+        self.fake.push_hook = crash
+        with self.assertRaisesRegex(SystemExit, "creator died"):
+            self.invoke()
+        self.fake.push_hook = None
+        pending = mb.read_config()["pending"]
+        self.assertEqual(pending, self.fake.intent_before_push)
+        self.assertEqual(pending["state"], "creating")
+        self.assertEqual(pending["members"], [1, 2])
+        self.assertEqual(pending["memberShas"], {"1": "sha1", "2": "sha2"})
+        self.assertEqual(pending["createdAt"], mb.iso(T0))
+        self.assertEqual(self.calls("gh", "pr", "create"), [])
+        self.assertIn(pending["rollupBranch"], self.fake.existing_branches)
+        self.fake.calls.clear()
+        return pending
+
+    def test_crash_after_push_recovers_by_adopting_existing_pr(self):
+        pending = self.crash_after_push()
+        self.fake.add(100, labels=[], headRefName=pending["rollupBranch"], headRefOid=pending["headSha"],
+                      checks=[{"bucket": "pending", "name": "ci"}])
+        self.invoke(at=T0 + 60)
+        self.assertIn("adopted rollup #100", self.out)
+        adopted = mb.read_config()["pending"]
+        self.assertEqual(adopted, dict(pending, rollupPr=100, state="open"))
+        self.assertTrue(self.calls("gh", "pr", "view", "100"))
+        self.assertEqual(self.calls("gh", "api", "-X", "DELETE"), [])
+        self.fake.prs[100]["checks"] = [{"bucket": "pass", "name": "ci"}]
+        self.invoke(at=T0 + 120)
+        self.assertNotIn("pending", mb.read_config())
+        self.assertEqual([c[3] for c in self.calls("gh", "pr", "merge")], ["100"])
+
+    def test_crash_after_push_without_pr_deletes_branch_and_clears_intent(self):
+        pending = self.crash_after_push()
+        self.invoke(at=T0 + 60)
+        self.assertNotIn("pending", mb.read_config())
+        self.assertNotIn(pending["rollupBranch"], self.fake.existing_branches)
+        self.assertEqual(len(self.calls("gh", "api", "-X", "DELETE")), 1)
+        self.assertEqual(self.calls("gh", "pr", "create"), [])
+        self.assert_labeled(1)
+        self.assert_labeled(2)
+
+    def test_recovery_delete_errors_retain_intent_and_retry(self):
+        pending = self.crash_after_push()
+        self.fake.failures[("gh", "api", "-X", "DELETE")] = self.fake.result((), stderr="Forbidden", code=1)
+        self.invoke(at=T0 + 60)
+        self.assertEqual(mb.read_config()["pending"], pending)
+        self.assertEqual(self.calls("gh", "pr", "view"), [])
+        self.fake.failures.clear()
+        self.invoke(at=T0 + 120)
+        self.assertNotIn("pending", mb.read_config())
+        self.assertEqual(len(self.calls("gh", "api", "-X", "DELETE")), 2)
+
+    def test_recovery_missing_branch_is_success(self):
+        for error in ("HTTP 404", "Reference does not exist", "Not Found"):
+            with self.subTest(error=error):
+                self.make_pending(state="creating", rollupPr=None)
+                self.fake.failures[("gh", "api", "-X", "DELETE")] = self.fake.result((), stderr=error, code=1)
+                self.config(**dict(mb.read_config(), lastSlotAt=mb.iso(T0)))
+                self.invoke()
+                self.assertNotIn("pending", mb.read_config())
+                self.assertNotIn("!!! delete", self.out)
+
+    def test_recovery_lookup_error_holds_without_delete_or_state_write(self):
+        self.make_pending(state="creating", rollupPr=None)
+        self.fake.failures[("gh", "pr", "list")] = None
+        before = (self.state / "merge-batch.json").read_bytes()
+        self.invoke("--now")
+        self.assertEqual((self.state / "merge-batch.json").read_bytes(), before)
+        self.assertEqual(self.calls("gh", "api"), [])
+        self.assertEqual(self.calls("gh", "pr", "view"), [])
+
+    def test_failed_push_uses_creation_recovery(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.add(2)
+
+        def fail():
+            raise RuntimeError("push response lost")
+
+        self.fake.push_hook = fail
+        self.invoke()
+        self.assertIn("push response lost", self.out)
+        self.assertEqual(len(self.calls("gh", "api", "-X", "DELETE")), 1)
+        self.assertNotIn("pending", mb.read_config())
+
+    def test_pr_create_error_with_existing_pr_adopts_instead_of_deleting(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.add(2)
+
+        def create_before_lost_response():
+            self.fake.add(100, labels=[], headRefName=self.fake.branch, headRefOid=self.fake.tip)
+
+        self.fake.push_hook = create_before_lost_response
+        self.fake.failures[("gh", "pr", "create")] = None
+        self.invoke()
+        self.assertEqual(mb.read_config()["pending"]["rollupPr"], 100)
+        self.assertEqual(mb.read_config()["pending"]["state"], "open")
+        self.assertEqual(self.calls("gh", "api", "-X", "DELETE"), [])
+
+    def test_creating_dry_run_and_status_are_read_only(self):
+        pending = self.make_pending(state="creating", rollupPr=None)
+        self.config(**dict(mb.read_config(), pending={k: v for k, v in pending.items() if k != "rollupPr"}))
+        before = (self.state / "merge-batch.json").read_bytes()
+        with patch.object(mb, "write_config", side_effect=AssertionError("read-only wrote")):
+            self.invoke("--dry-run", "--now")
+            self.assertIn(f"dry-run: would recover creating rollup {pending['rollupBranch']}", self.out)
+            self.assertIn("pending rollup blocks", self.out)
+            self.assertEqual(self.fake.calls, [])
+            self.invoke("--status")
+            self.assertIn(f"pending rollup creating on {pending['rollupBranch']}", self.out)
+        self.assert_only_reads()
+        self.assertEqual((self.state / "merge-batch.json").read_bytes(), before)
+        self.assertFalse((self.state / "merge-batch.lock").exists())
+
     def test_pending_rollup_merge_reconciles_open_and_already_merged_members(self):
         self.make_pending()
         self.fake.prs[1]["state"] = "MERGED"
@@ -560,6 +707,247 @@ class MergeBatchTests(unittest.TestCase):
         self.assertIn("Merged via #100", self.calls("gh", "pr", "close", "2")[0])
         self.assertNotIn("pending", mb.read_config())
         self.assertEqual(mb.read_config()["notified"], {})
+
+    def test_pending_merge_consumes_slot_even_when_forced(self):
+        for args in ((), ("--now",)):
+            with self.subTest(args=args):
+                self.fake.calls.clear()
+                self.fake.add(1)
+                self.fake.add(2)
+                self.make_pending()
+                self.fake.add(3)
+                self.invoke(*args, at=T0 + 60)
+                self.assertEqual([c[3] for c in self.calls("gh", "pr", "merge")], ["100"])
+                self.assertEqual(self.calls("gh", "pr", "list"), [])
+                self.assertEqual(mb.read_config()["lastSlotAt"], mb.iso(T0 + 60))
+                self.assertIn("consumed slot", self.out)
+                self.assert_labeled(3)
+                self.invoke(at=T0 + 120)
+                self.assertEqual(self.fake.prs[3]["state"], "OPEN")
+                self.invoke(at=T0 + 900)
+                self.assertEqual(self.fake.prs[3]["state"], "MERGED")
+
+    def test_dry_run_pending_merge_consumes_preview_even_when_forced(self):
+        for args in (("--dry-run",), ("--dry-run", "--now")):
+            with self.subTest(args=args):
+                self.fake.calls.clear()
+                self.make_pending()
+                self.fake.add(3)
+                before = (self.state / "merge-batch.json").read_bytes()
+                with patch.object(mb, "write_config", side_effect=AssertionError("dry-run wrote")):
+                    self.invoke(*args)
+                self.assertIn("slot consumed; new PRs wait", self.out)
+                self.assertNotIn("would directly merge", self.out)
+                self.assertEqual(self.calls("gh", "pr", "list"), [])
+                self.assertEqual((self.state / "merge-batch.json").read_bytes(), before)
+                self.assert_only_reads()
+
+    def test_hand_merged_rollup_still_allows_due_slot(self):
+        self.make_pending()
+        self.fake.prs[100]["state"] = "MERGED"
+        self.fake.add(3)
+        self.invoke()
+        self.assertEqual([c[3] for c in self.calls("gh", "pr", "merge")], ["3"])
+        self.assertNotIn("pending", mb.read_config())
+
+    def test_pending_member_must_still_qualify(self):
+        cases = (("isDraft", True, "is draft"), ("baseRefName", "dev", "base is not main"),
+                 ("reviewDecision", "CHANGES_REQUESTED", "CHANGES_REQUESTED"),
+                 ("labels", [], "lost merge-queued label"), ("state", "CLOSED", "CLOSED"),
+                 ("state", "UNKNOWN", "UNKNOWN"), ("headRefOid", "new-head", "head moved"))
+        for field, value, reason in cases:
+            with self.subTest(field=field, value=value):
+                self.fake.calls.clear()
+                self.fake.add(1)
+                self.make_pending()
+                self.fake.prs[1][field] = value
+                cfg = mb.read_config()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    mb.process_pending(cfg, T0)
+                self.assertEqual(self.calls("gh", "pr", "merge"), [])
+                self.assertEqual(len(self.fake.prs[100]["comments"]), 1)
+                self.assertIn("member #1", self.fake.prs[100]["comments"][0])
+                self.assertIn(reason, self.fake.prs[100]["comments"][0])
+                self.assertEqual(self.fake.prs[100]["state"], "CLOSED")
+                self.assertTrue(self.calls("gh", "api", "-X", "DELETE"))
+                self.assertEqual(self.calls("gh", "pr", "edit"), [])
+                self.assert_labeled(2)
+                self.assertNotIn("pending", mb.read_config())
+
+    def test_merged_member_only_needs_saved_head(self):
+        self.make_pending()
+        self.fake.prs[1].update(state="MERGED", isDraft=True, baseRefName="dev",
+                                reviewDecision="CHANGES_REQUESTED", labels=[])
+        self.invoke()
+        self.assertEqual([c[3] for c in self.calls("gh", "pr", "merge")], ["100"])
+        self.assertNotIn("pending", mb.read_config())
+
+    def test_merged_member_with_moved_head_rejects(self):
+        self.make_pending()
+        self.fake.prs[1].update(state="MERGED", headRefOid="moved")
+        self.config(**dict(mb.read_config(), lastSlotAt=mb.iso(T0)))
+        self.invoke()
+        self.assertIn("member #1 head moved", self.fake.prs[100]["comments"][0])
+        self.assertEqual(self.calls("gh", "pr", "merge"), [])
+
+    def test_transient_pending_member_view_holds_without_writes(self):
+        self.make_pending()
+        before = (self.state / "merge-batch.json").read_bytes()
+        self.fake.failures[("gh", "pr", "view", "2")] = None
+        self.invoke()
+        self.assertEqual((self.state / "merge-batch.json").read_bytes(), before)
+        self.assert_only_reads()
+
+    def test_open_rollup_with_non_main_base_rejects_before_merge(self):
+        self.make_pending()
+        self.fake.prs[100]["baseRefName"] = "dev"
+        self.config(**dict(mb.read_config(), lastSlotAt=mb.iso(T0)))
+        self.invoke()
+        self.assertIn("rollup base is not main", self.fake.prs[100]["comments"][0])
+        self.assertEqual(self.calls("gh", "pr", "merge"), [])
+        self.assert_labeled(1)
+        self.assert_labeled(2)
+
+    def test_both_merge_paths_verify_delivery_before_member_changes(self):
+        for hand_merged in (False, True):
+            with self.subTest(hand_merged=hand_merged):
+                self.fake.calls.clear()
+                self.fake.add(1)
+                self.fake.add(2)
+                self.make_pending()
+                if hand_merged:
+                    self.fake.prs[100]["state"] = "MERGED"
+                self.fake.compare_statuses = {"sha1": "behind", "sha2": "identical"}
+                self.invoke()
+                calls = [cmd for cmd, _ in self.fake.calls]
+                compares = [("gh", "api", f"repos/{mb.REPO}/compare/main...{sha}", "--jq", ".status")
+                            for sha in ("sha1", "sha2")]
+                for cmd in compares:
+                    self.assertIn(cmd, calls)
+                member_writes = [i for i, cmd in enumerate(calls)
+                                 if cmd[:3] in (("gh", "pr", "edit"), ("gh", "pr", "close"))]
+                self.assertGreater(min(member_writes), max(calls.index(cmd) for cmd in compares))
+                self.assert_labeled(1, False)
+                self.assertNotIn("pending", mb.read_config())
+
+    def test_undelivered_rollup_clears_pending_and_leaves_members_untouched(self):
+        for hand_merged, field, value in ((True, "baseRefName", "dev"),
+                                          (True, "compare", "ahead"), (True, "compare", "diverged"),
+                                          (False, "compare", "ahead")):
+            with self.subTest(hand_merged=hand_merged, field=field, value=value):
+                self.fake.calls.clear()
+                self.fake.compare_statuses.clear()
+                self.fake.add(1)
+                self.fake.add(2)
+                self.make_pending()
+                if hand_merged:
+                    self.fake.prs[100]["state"] = "MERGED"
+                if field == "compare":
+                    self.fake.compare_statuses["sha2"] = value
+                else:
+                    self.fake.prs[100][field] = value
+                self.invoke()
+                self.assertEqual(self.out.count("!!!"), 1)
+                self.assertIn("rare merged-rollup case", self.out)
+                self.assertEqual(len(self.calls("gh", "pr", "comment")), 1)
+                self.assertIn("not delivered", self.fake.prs[100]["comments"][0])
+                self.assertEqual(self.calls("gh", "pr", "close"), [])
+                self.assertEqual(self.calls("gh", "pr", "edit"), [])
+                self.assertEqual(self.calls("gh", "api", "-X", "DELETE"), [])
+                self.assert_labeled(1)
+                self.assert_labeled(2)
+                self.assertNotIn("pending", mb.read_config())
+
+    def test_compare_errors_hold_all_reconciliation_until_retry(self):
+        for hand_merged in (False, True):
+            for failure in (None, self.fake.result((), stderr="network error", code=1)):
+                with self.subTest(hand_merged=hand_merged, failure=failure):
+                    self.fake.calls.clear()
+                    self.fake.add(1)
+                    self.fake.add(2)
+                    self.make_pending()
+                    if hand_merged:
+                        self.fake.prs[100]["state"] = "MERGED"
+                    self.fake.failures[("gh", "api", f"repos/{mb.REPO}/compare/main...sha2")] = failure
+                    self.invoke(at=T0)
+                    self.assertIn("pending", mb.read_config())
+                    self.assertEqual(self.calls("gh", "pr", "edit"), [])
+                    self.assertEqual(self.calls("gh", "pr", "close"), [])
+                    self.assertEqual(self.calls("gh", "pr", "comment"), [])
+                    self.assert_labeled(1)
+                    self.assert_labeled(2)
+                    if not hand_merged:
+                        self.assertEqual(mb.read_config()["lastSlotAt"], mb.iso(T0))
+                    self.fake.failures.clear()
+                    self.invoke(at=T0 + 60)
+                    self.assertNotIn("pending", mb.read_config())
+
+    def test_newer_marker_wins_reconciliation_even_if_head_still_matches(self):
+        for head in ("sha1", "new-head"):
+            for dry in (False, True):
+                with self.subTest(head=head, dry=dry):
+                    self.fake.calls.clear()
+                    self.fake.add(1)
+                    self.fake.add(2)
+                    self.make_pending()
+                    self.fake.prs[100]["state"] = "MERGED"
+                    self.fake.prs[1].update(headRefOid=head, body=mb.with_marker("Details", "new-head", T0))
+                    self.config(**dict(mb.read_config(), lastSlotAt=mb.iso(T0)))
+                    if dry:
+                        with patch.object(mb, "write_config", side_effect=AssertionError("dry-run wrote")), \
+                                contextlib.redirect_stdout(io.StringIO()):
+                            mb.process_pending(mb.read_config(), T0, dry=True)
+                    else:
+                        self.invoke()
+                        self.assertEqual(self.out.count("newer enqueue generation wins"), 1)
+                    self.assert_labeled(1)
+                    self.assertEqual(self.fake.prs[1]["state"], "OPEN")
+                    self.assertEqual(self.fake.prs[1]["comments"], [])
+                    self.assertEqual(self.calls("gh", "pr", "edit", "1"), [])
+                    self.assertEqual(self.calls("gh", "pr", "close", "1"), [])
+
+    def test_moved_head_with_old_or_absent_marker_requires_reenqueue(self):
+        for body in ("No marker", mb.with_marker("Details", "sha1", T0 - 900)):
+            with self.subTest(body=body):
+                self.fake.add(1)
+                self.make_pending()
+                self.fake.prs[100]["state"] = "MERGED"
+                self.fake.prs[1].update(headRefOid="new-head", body=body)
+                self.config(**dict(mb.read_config(), lastSlotAt=mb.iso(T0)))
+                self.invoke()
+                self.assert_labeled(1, False)
+                self.assertEqual(self.fake.prs[1]["state"], "OPEN")
+                self.assertEqual(len(self.fake.prs[1]["comments"]), 1)
+                self.assertIn("new commits", self.fake.prs[1]["comments"][0])
+
+    def test_newer_generation_logs_once_across_reconciliation_retries(self):
+        self.make_pending()
+        self.fake.prs[100]["state"] = "MERGED"
+        self.fake.prs[1]["body"] = mb.with_marker("Details", "new-head", T0)
+        self.fake.failures[("gh", "pr", "view", "2")] = None
+        self.config(**dict(mb.read_config(), lastSlotAt=mb.iso(T0)))
+        self.invoke()
+        self.assertEqual(self.out.count("newer enqueue generation wins"), 1)
+        self.assertIn("pending", mb.read_config())
+        self.fake.failures.clear()
+        self.invoke(at=T0 + 60)
+        self.assertNotIn("newer enqueue generation wins", self.out)
+        self.assertNotIn("pending", mb.read_config())
+        self.assert_labeled(1)
+        self.assertEqual(self.fake.prs[1]["comments"], [])
+        self.assertEqual(self.calls("gh", "pr", "edit", "1"), [])
+        self.assertEqual(self.calls("gh", "pr", "close", "1"), [])
+
+    def test_dry_run_undelivered_rollup_only_reports(self):
+        self.make_pending()
+        self.fake.prs[100]["state"] = "MERGED"
+        self.fake.compare_statuses["sha1"] = "diverged"
+        before = (self.state / "merge-batch.json").read_bytes()
+        with patch.object(mb, "write_config", side_effect=AssertionError("dry-run wrote")):
+            self.invoke("--dry-run")
+        self.assertIn("dry-run: would report", self.out)
+        self.assertEqual((self.state / "merge-batch.json").read_bytes(), before)
+        self.assert_only_reads()
 
     def test_red_rollup_closes_and_deletes_branch_no_individual_merges(self):
         self.make_pending()

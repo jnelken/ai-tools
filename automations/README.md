@@ -701,13 +701,13 @@ gh label create merge-queued -R Concentro-Inc/internal-tools
 ~/.claude/automations/internal-tools-merge-batch/run.sh --dry-run
 ```
 
-CLI (`run.sh …`, or `python3 -I ~/.ai-tools/automations/internal-tools-merge-batch/merge_batch.py …`
-for output directly in a non-terminal caller):
+CLI (`run.sh …`; output is visible even from a non-terminal caller):
 
 - `enqueue <number or URL>` — queue the current head and print the next slot in local time.
   No local lock; usable on jake2 as well as jake1.
-- No args — process pending rollup CI, then run a due slot. launchd calls this every five minutes.
-- `--dry-run` — only GitHub PR list/view/checks reads; no lock, state writes, comments,
+- No args — process pending rollup CI, then run a due slot if pending did not merge or
+  block it. launchd ticks every five minutes.
+- `--dry-run` — only GitHub PR list/view/checks and delivery-compare reads; no lock, state writes, comments,
   labels, merges, clones or pushes. Shows a slot plan even when timing says it is not due;
   still honors settle. It cannot predict actual merge conflicts or combined-tree test results.
 - `--now` — run immediately, skipping slot and settle timing. Still requires green CI
@@ -733,17 +733,47 @@ and skipped, with one comment per PR/head (a `git merge` that fails with no conf
 missing git identity, is logged `!!!` and fails the rollup instead of blaming the PR); zero clean members
 stops, one falls back to a direct merge. For several clean members it runs `pnpm install --frozen-lockfile`, `pnpm test`,
 and `pnpm run build` once on the combined tree. Failure logs the command/output tail and
-keeps members queued without pushing (if `gh pr create` fails after the push, the pushed branch is deleted). Success pushes the branch and creates `Rollup: #a, #b`
+keeps members queued without pushing. Before pushing, it saves a creation intent as
+`pending.state: "creating"`, with a null `rollupPr` and the branch, rollup head and member SHAs.
+Success pushes the branch and creates `Rollup: #a, #b`
 with a `<!-- merge-batch-rollup -->` body marker. The temporary clone is always removed.
 pnpm subprocesses prepend `~/.local/share/mise/shims` and `/opt/homebrew/bin` to launchd's PATH.
 
+After PR creation, the intent becomes `pending.state: "open"` with its PR number.
+On the next real tick, under the same lock, a surviving `creating` intent belongs to a dead
+process. Recovery lists all PR states for that branch and adopts an existing PR, then processes
+it normally on that tick. If no PR exists, recovery deletes the remote branch (missing is fine)
+and clears the intent. Lookup errors or other deletion failures retain it for the next tick.
+A failed push or PR creation uses this same recovery path immediately, so a failed
+`gh pr create` without a created PR deletes the pushed branch and clears pending.
+Dry-run only reports the creating intent and blocks the slot preview; status can display it.
+
 **Pending rollups run before slot timing on every tick.** No new slot starts while one
-is pending, and `lastSlotAt` stays put. Once rollup CI is green, its head and every member's
-head/state must still match the saved values; a changed head or closed member rejects the
-rollup. A successful `--merge --delete-branch` is the one main push. Members lose the label;
-still-open members on the saved head are closed with `Merged via #R`, while already-merged
-members need no close. If someone merged the rollup by hand, the next tick reconciles it
-the same way; members with new commits stay open with a comment to re-enqueue.
+is pending. Once rollup CI is green, the rollup must still target `main` on its saved head.
+Every OPEN member must still be non-draft, target `main`, have no `CHANGES_REQUESTED` review,
+carry `merge-queued`, and match its saved SHA. A MERGED member only needs the saved SHA;
+CLOSED or unknown states reject the rollup. Any transient member lookup error holds it.
+Rejection names the member and reason, closes/deletes the rollup and leaves members queued.
+A successful `--merge --delete-branch` is the one main push: that tick records `lastSlotAt`
+and consumes the slot, even with `--now`. Newly eligible PRs wait for the next boundary.
+Dry-run reports the consumed slot and stops without previewing a second merge.
+
+**Reconciliation verifies delivery before changing any member.** Both an automatic merge
+and a hand-merged rollup must have base `main`, and each saved member SHA must be contained
+in main: `gh api repos/Concentro-Inc/internal-tools/compare/main...<sha> --jq .status` must
+return `behind` or `identical`. The comparison order matters: `main...<sha>`, not the reverse.
+A gh error or timeout holds pending and changes no members until a later tick retries.
+If delivery fails, the job logs one `!!!` line, comments once on the rollup, leaves every
+member queued and clears pending. This rare merged-rollup case leaves the rollup branch
+alone and stops that tick. Dry-run only describes these actions.
+
+After verified delivery, members lose the label; still-open members on the saved head are
+closed with `Merged via #R`, while already-merged members need no close. A newer body marker
+(a marker SHA different from the saved member SHA) wins for an OPEN member: it stays queued
+without label removal, closing or commenting, even if its head still matches the saved SHA.
+If the head moved with an old or absent marker, it stays open, loses the label and gets one
+comment that new commits require re-enqueue. A hand-merged rollup uses the same verification
+and reconciliation, then may fall through to a due slot as before.
 
 A red rollup or one at least 30 minutes old is commented, closed and its branch deleted;
 members stay queued for a later slot. A rollup closed by hand is cleared and its branch
@@ -753,11 +783,13 @@ Failed close commands retain pending so an open rollup is not forgotten.
 
 **State and timing.** `~/.claude/state/merge-batch.json` holds `slotMin` (default 15;
 `0` means every tick), `settleMin` (default 3), `lastSlotAt` (UTC ISO), `pending` and
-`notified`. `pending` contains `rollupPr`, `rollupBranch`, `headSha`, `members`,
+`notified`. `pending` contains `state` (`creating` or `open`; absent means `open` for older
+files), `rollupPr` (null during creation), `rollupBranch`, `headSha`, `members`,
 `memberShas` (number strings to SHAs), and `createdAt`. `notified` maps `<pr>:<sha>`
 to `conflict` or `merge-failed` for comment deduplication; temporary reconciliation/dequeue
-notices use the same map. Notices are dropped after merge or dequeue. Unknown keys survive
-atomic tempfile/replace writes. Real ticks hold a blocking `merge-batch.lock` for the full run.
+notices and `new-generation` log deduplication use the same map. Notices are dropped after
+merge or dequeue. Unknown keys survive atomic tempfile/replace writes. Real ticks hold a
+blocking `merge-batch.lock` for the full run.
 `MERGE_BATCH_STATE_DIR` overrides the directory; `MERGE_BATCH_NOW` supplies epoch seconds for tests.
 
 A failed `gh pr list` does not consume the slot: `lastSlotAt` is restored so the next tick retries.
@@ -780,7 +812,11 @@ Never load it on jake2: two Macs would double-run slots; flock protects only one
 jake2 can only enqueue (the marker and label live on GitHub). For an immediate slot from
 jake2, run `--now` through a Superset terminal **on jake1**, never as a local jake2 tick.
 Logs: `~/.claude/automations/internal-tools-merge-batch/logs/` (`merge_batch.log` when stdout
-is not a terminal).
+is not a terminal). No-argument scheduled ticks use `script-automation`, which redirects
+non-terminal output to that log (the launchd plist calls it directly). With CLI arguments,
+`run.sh` prints output to its caller: in a non-terminal it runs the adjacent script with
+`python3 -I` and tees stdout/stderr to the log in append mode, preserving Python's exit code.
+Terminal calls still use `script-automation` and print directly.
 
 Troubleshooting:
 
@@ -798,3 +834,16 @@ Troubleshooting:
   changing GitHub or local state; `--dry-run --now` previews without timing holds.
 
 Tests: `python3 -m unittest discover -s automations/internal-tools-merge-batch/tests`.
+The automated wrapper test copies `run.sh` beside a temporary Python stub that prints its
+argv/stderr and exits 7. With piped stdout it verifies visible output, appended logs and exit
+code 7; a no-argument call must reach a temporary `script-automation` stub. It also checks
+`sh -n` syntax, without invoking the installed automation.
+
+**Known gaps**
+
+- Failure to delete a rejected/closed rollup branch is only logged; a stray `rollup/*` branch
+  may need manual deletion with
+  `gh api -X DELETE repos/Concentro-Inc/internal-tools/git/refs/heads/rollup/...`.
+  Creation recovery retains its intent on deletion failure so the next tick retries.
+- Delivery failures on an already-merged rollup need investigation; clearing pending keeps
+  members queued but deliberately leaves that merged rollup's branch alone.
