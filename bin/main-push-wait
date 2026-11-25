@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Wait until a Koyeb app's last deploy is old enough to push (or merge) to main again.
+"""Wait until a Koyeb app's last deploy is old enough for a direct push to main.
 
-Repos that auto-deploy on every push to main (internal-tools → Koyeb app `internal-tools`) space
-pushes out so rollouts don't stack. The clock is when Koyeb last *started* a deploy, not when the
-last commit was made: a commit's date says nothing about when it was pushed. On 2026-11-04 this
-rule was enforced three times by hand with `sleep 1200` chains; run this before `git push` or
-`gh pr merge` instead.
+Normal internal-tools PRs go through the 15-minute merge queue (/post-pr enqueues them, see
+automations/internal-tools-merge-batch). This helper is a manual check for the rare direct push
+to an auto-deploying main; its 15-minute default matches the slot length so rollouts don't stack.
+The clock is when Koyeb last *started* a deploy, not when the last commit was made: a commit's
+date says nothing about when it was pushed.
 
-  main-push-wait                         # internal-tools, 20 minutes; sleeps, then exits 0
+  main-push-wait                         # internal-tools, 15 minutes; sleeps, then exits 0
   main-push-wait --check                 # exit 0 if clear now, 1 if not (prints seconds left)
   main-push-wait --app other --minutes 10
 """
@@ -40,7 +40,7 @@ def seconds_left(last, minutes, now=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--app', default='internal-tools')
-    parser.add_argument('--minutes', type=float, default=20)
+    parser.add_argument('--minutes', type=float, default=15)
     parser.add_argument('--check', action='store_true', help='report and exit instead of sleeping')
     args = parser.parse_args(argv)
     try:
