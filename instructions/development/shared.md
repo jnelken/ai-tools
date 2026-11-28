@@ -12,11 +12,14 @@ substantive coding work, not read-only questions or assistant runtime jobs.
 ## Standing Git and deployment authorization
 
 Jake authorizes committing, merging, pushing and deploying task changes in every accessible repository
-whose resolved path is under `~/Dropbox/code`, regardless of repository ownership. This is
-standing permission: do not ask again for ordinary merges, pushes or deployments there. Apply the
-repository's required checks and keep existing restrictions on rewriting shared history or
-shipping work explicitly marked parked or unfinished. Targets outside that directory retain
-their existing work/personal authorization rules.
+whose resolved path is under the personal code dir for this machine, regardless of repository
+ownership. The personal code dir is what `~/.ai-tools/bin/personal-code-dir` prints (the machine
+fragment names it); when it prints nothing, or the repository sits elsewhere (including any `~/code`
+that the machine fragment does not name, such as the work Mac's Concentro checkouts), this grant does
+not apply. This is standing permission: do not ask again for ordinary merges, pushes or deployments
+there. Apply the repository's required checks and keep existing restrictions on rewriting shared
+history or shipping work explicitly marked parked or unfinished. Targets outside that directory
+retain their existing work/personal authorization rules.
 
 ## PR Descriptions
 
