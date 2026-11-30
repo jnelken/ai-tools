@@ -1,6 +1,6 @@
 # ai-tools
 
-Personal AI coding tools — Claude Code and Cursor skills, slash commands, hooks, automations, and statusline I author and use across machines.
+Personal AI coding tools — Claude Code, Codex, and Cursor skills, slash commands, hooks, automations, and statusline I author and use across machines.
 
 ## What's here
 
@@ -63,6 +63,51 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 | [`wrapup-repos`](skills/wrapup-repos) | Wrap up in-progress work in one repo unattended — commit + record decisions in `.claude/IN_PROGRESS.md` |
 
 Each skill is a directory with a `SKILL.md` (required) plus optional `scripts/`, `references/`, `assets/`.
+
+### Codex skills
+
+Normal `install.sh` runs also link four skills into `${CODEX_HOME:-$HOME/.codex}/skills`
+from the deploy clone (`${AI_TOOLS_HOME:-$HOME/.ai-tools}`):
+
+| Codex skill | Maintained source |
+|---|---|
+| `self-destruct` | [`skills/self-destruct/codex`](skills/self-destruct/codex), a small adapter that reads the canonical instructions and uses the canonical scripts live |
+| `handoff` | [`skills/handoff`](skills/handoff), which still creates a **Claude** successor |
+| `close-out` | [`skills/close-out/public`](skills/close-out/public) |
+| `pick-up` | [`skills/pick-up/public`](skills/pick-up/public) |
+
+The public subdirectories expose one skill each, avoiding discovery of both personal
+and public entrypoints with the same name. This installation does not build or publish
+the public plugin. Self-destruct's adapter sets `policy.allow_implicit_invocation: false`
+in `agents/openai.yaml`; Claude's `disable-model-invocation` frontmatter alone does not
+set Codex's invocation policy. Invoke it explicitly with `$self-destruct`.
+See [OpenAI's skill documentation](https://learn.chatgpt.com/docs/build-skills).
+
+To install only these Codex skills from an existing deploy clone, without updating it
+or configuring Claude, run:
+
+```bash
+python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/bin/install-codex-skills"
+```
+
+The helper honors `AI_TOOLS_HOME` and `CODEX_HOME`, always defaults to the deploy clone
+even when launched from a dev checkout, and needs only Python 3. Repeated installs
+leave correct links untouched. Existing files, directories, and different symlinks
+(including dangling links) are preserved: the helper reports all occupied destinations
+and exits nonzero before creating any Codex links. Review and move a conflicting local
+adapter or link outside the scanned skills directory, then rerun. This includes the
+temporary self-destruct adapter previously installed by hand. There is no force option.
+
+Normal installation reports a Codex failure after finishing the other installation
+steps and relocking the deploy clone. `install.sh --dev` passes its checkout as the
+helper's source for temporary testing; switching between deploy and dev links requires
+moving the old links aside explicitly. Start a fresh Codex session after installation
+to verify discovery. The helper validates source files and installed links; it never
+executes the skill workflows.
+
+Focused checks (temporary homes and local Git remotes; no skill execution):
+`python3 -m unittest discover -s lib -p 'test_codex_skills.py'` and
+`python3 -m unittest discover -s lib -p 'test_installer.py'`.
 
 ### Public plugin
 

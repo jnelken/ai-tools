@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Link four maintained ai-tools skills into CODEX_HOME without replacing user content."""
+import argparse
+import os
+from pathlib import Path
+import sys
+
+
+SKILLS = {
+    'self-destruct': 'skills/self-destruct/codex',
+    'handoff': 'skills/handoff',
+    'close-out': 'skills/close-out/public',
+    'pick-up': 'skills/pick-up/public',
+}
+
+
+def install(root, codex_home):
+    root = root.expanduser().resolve(strict=True)
+    destinations = codex_home.expanduser() / 'skills'
+    pairs = [(root / source, destinations / name) for name, source in SKILLS.items()]
+    # Validate everything before writing, including the adapter's live dependencies.
+    required = [source / 'SKILL.md' for source, _ in pairs]
+    required += [root / 'skills/self-destruct/SKILL.md',
+                 root / 'skills/self-destruct/codex/agents/openai.yaml',
+                 root / 'skills/self-destruct/scripts/teardown.sh',
+                 root / 'skills/self-destruct/scripts/reap-workspace.sh',
+                 root / 'skills/self-destruct/scripts/close-tab.sh']
+    for source in required:
+        if not source.is_file():
+            raise FileNotFoundError(f'Missing maintained source: {source}')
+
+    pending = []
+    conflicts = []
+    for source, dest in pairs:
+        if dest.is_symlink() and os.path.realpath(dest) == os.path.realpath(source):
+            continue
+        # lexists also catches dangling symlinks. Never unlink arbitrary destinations.
+        if os.path.lexists(dest):
+            conflicts.append(str(dest))
+        else:
+            pending.append((source, dest))
+    if conflicts:
+        raise FileExistsError('Preserved occupied Codex skill destinations; move them aside '
+                              'after review and rerun:\n  ' + '\n  '.join(conflicts))
+
+    destinations.mkdir(parents=True, exist_ok=True)
+    for source, dest in pending:
+        dest.symlink_to(source, target_is_directory=True)
+        if not dest.is_dir() or dest.resolve() != source.resolve():
+            raise OSError(f'Installed link does not resolve to its source: {dest}')
+        print(f'Codex skill: {dest} -> {source}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    root = Path(os.environ.get('AI_TOOLS_HOME') or Path.home() / '.ai-tools')
+    codex_home = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+    try:
+        install(root, codex_home)
+    except OSError as error:
+        print(f'Codex skills: {error}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

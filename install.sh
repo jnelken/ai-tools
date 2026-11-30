@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bootstrap ai-tools into ~/.claude/.
+# Bootstrap ai-tools into ~/.claude/ and selected skills into Codex.
 #
 # Deploy model: the dev checkout (e.g. ~/code/ai-tools) is for development only. What's
 # on origin/main is what actually gets deployed — identically on every
@@ -81,6 +81,7 @@ Usage: install.sh [--dev] [--no-update] [--quiet] [-h|--help]
 Symlinks ai-tools content (skills, commands, agents, hooks, automations,
 statusline) into ~/.claude/, sourced from a deploy clone that tracks
 origin/main — never from an uncommitted dev checkout, unless --dev is given.
+Also links self-destruct, handoff, close-out, and pick-up into Codex's skills directory.
 
 Invocation modes:
   curl -fsSL https://raw.githubusercontent.com/jnelken/ai-tools/main/install.sh | bash
@@ -108,6 +109,7 @@ Flags:
   -h, --help    Show this help and exit.
 
 Environment variables:
+  CODEX_HOME     Codex home (default: \$HOME/.codex); skills go in its skills/ directory
   AI_TOOLS_HOME   Deploy clone location (default: \$HOME/.ai-tools)
   AI_TOOLS_REPO   Git remote to clone/update from
                   (default: https://github.com/jnelken/ai-tools.git)
@@ -866,10 +868,16 @@ run_section "── hooks ──" section_hooks
 run_section "── automations ──" section_automations
 run_section "── statusline ──" section_statusline
 run_section "── personal context ──" section_personal
+CODEX_INSTALL_STATUS=0
+AI_TOOLS_HOME="$SRC_ROOT" python3 "$SRC_ROOT/bin/install-codex-skills" || CODEX_INSTALL_STATUS=$?
 python3 "$SRC_ROOT/bin/install-agent-profiles"
 
 echo ""
 if [ "$DEV_MODE" -eq 0 ] && [ -d "$AI_TOOLS_HOME/.git" ]; then
   clone_lock lock -q || echo "⚠ Could not lock $AI_TOOLS_HOME — continuing."
+fi
+if [ "$CODEX_INSTALL_STATUS" -ne 0 ]; then
+  echo "Finished with Codex skill installation errors; see above." >&2
+  exit "$CODEX_INSTALL_STATUS"
 fi
 echo "Done."
