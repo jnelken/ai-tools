@@ -234,9 +234,11 @@ A **SessionStart hook** that surfaces unresolved `IN_PROGRESS.md` content at the
 
 It also runs the **weekly sweep**: when open items exist but the file's `_Last updated:` date falls outside the current ISO week, it asks the session to run `/pick-up sweep` in a background agent. That re-verifies every item and deletes only the ones with hard evidence they're done or now tracked, without starting any work. Every reconcile bumps `_Last updated:`, so the sweep runs at most once per repo per week, and only in repos you actually open.
 
+**Worktrees.** The file is gitignored and lives only in the primary checkout, so from a linked worktree (`.git` is a file) the hook resolves the primary checkout with one `git rev-parse --git-common-dir` and reads the file there; the sweep it asks for names that checkout too.
+
 ### Requirements
 
-- Nothing beyond bash and `date` (`git` is only a fallback for finding the repo root; no `jq`)
+- Nothing beyond bash and `date` (`git` is only a fallback for finding the repo root and for resolving a worktree's primary checkout; no `jq`)
 
 ### settings.json wiring
 

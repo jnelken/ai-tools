@@ -54,5 +54,20 @@ ctx=$(cd "$TMP" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK" | jq -r '.hookSpecifi
 expect SWEEP  "active plus deferred, stale week"    "$(run "${MIXED/2026-10-05/2026-09-24}")"
 expect OFFER  "malformed date is an ordinary item"  "$(run $'# In Progress\n\n_Last updated: 2026-10-05 (close-out)_\n\n- [ ] [not before soon] thing\n')"
 
+# A linked worktree has no copy of the gitignored file: the hook reads the primary checkout's.
+git -C "$TMP" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+WT="$TMP-wt"; git -C "$TMP" worktree add -q "$WT" -b wt-branch
+trap 'rm -rf "$TMP" "$WT"' EXIT
+run_wt() { printf '%s' "$1" > "$F"; local out ctx; out=$(cd "$WT" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK")
+  ctx=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
+  if [[ -z "$out" ]]; then echo SILENT; elif [[ "$ctx" == *"args \`sweep\`"* ]]; then echo SWEEP
+  elif [[ "$ctx" == *"offer to run \`/pick-up\`"* ]]; then echo OFFER; else echo "UNKNOWN: $out"; fi; }
+expect OFFER  "worktree: reads primary checkout's file"  "$(run_wt "$(open_file 2026-10-05)")"
+expect SWEEP  "worktree: stale file sweeps"              "$(run_wt "$(open_file 2026-09-24)")"
+expect SILENT "worktree: nothing open stays silent"      "$(run_wt "$EMPTY")"
+printf '%s' "$(open_file 2026-09-24)" > "$F"
+ctx=$(cd "$WT" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext')
+[[ "$ctx" == *"for $(cd "$TMP" && pwd -P),"* ]] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: worktree sweep names the primary checkout — got $ctx"; }
+
 echo "pick-up-nudge: $pass passed, $fail failed"
 (( fail == 0 ))

@@ -27,6 +27,14 @@ while [[ ! -e "$repo_root/.git" ]]; do
   [[ -n "$repo_root" ]] || repo_root=/
 done
 
+# IN_PROGRESS.md is gitignored and lives only in the primary checkout, never in a linked
+# worktree (where `.git` is a file), and sessions run from worktrees. Look there instead.
+# Submodules also have a `.git` file; their common dir doesn't end in /.git, so they stay put.
+if [[ -f "$repo_root/.git" ]]; then
+  common=$(git -C "$repo_root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  [[ "$common" == */.git ]] && repo_root=${common%/.git}
+fi
+
 target=""
 for candidate in "$repo_root/.claude/IN_PROGRESS.md" "$repo_root/IN_PROGRESS.md"; do
   if [[ -f "$candidate" ]]; then
