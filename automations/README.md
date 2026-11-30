@@ -46,6 +46,11 @@ runner: it runs `claude -p "/<skill> unattended" --permission-mode dontAsk` from
 
 ## `advance-roadmap`
 
+The orchestrator and worker share the [owner defaults for unattended roadmap work](../skills/advance-roadmap/SAFETY.md#owner-defaults-for-unattended-roadmap-work).
+They cover when automated checks are sufficient, when a check needs a person, how to stage a
+rollout, and how to handle existing uncommitted work. Update the defaults there when Jake
+adopts guidance from a weekly Slackagent blocker review.
+
 Two finite batches every day at **10:30 and 15:30 local time** (Eastern on Jake's Mac), starting
 with `daily_batch.py`. It queues direct-child personal repos, excluding `.noroadmap`,
 non-`jnelken` origins, aliases, and repos with a worker still in flight. Each repo gets

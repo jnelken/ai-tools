@@ -264,6 +264,10 @@ and stop well short of the refactors Step 2 told you to skip.
 
 ## Step 5 — Verify
 
+Apply the [owner defaults](SAFETY.md#owner-defaults-for-unattended-roadmap-work) to the actual
+diff and acceptance criteria. If the change needs an attended check that triage did not predict,
+use Step 2b before landing it.
+
 Run the repo's actual commands — check `package.json` before assuming:
 
 ```

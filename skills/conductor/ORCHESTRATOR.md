@@ -633,6 +633,10 @@ an issue exists somewhere; read both, then pick one item by the prefer/skip rule
 
 ## Step 2b — Decide what blocks, and name it in `blockers`
 
+Apply the [owner defaults](../advance-roadmap/SAFETY.md#owner-defaults-for-unattended-roadmap-work)
+before treating human QA as a blocker. Identify the automated checks the worker can run and the
+acceptance criteria they cover.
+
 When a run tries to implement a ticket and cannot continue — its worktree ownership is unknown, a
 required human decision is unresolved, or attended acceptance is required before implementation can
 safely land — that's a blocker. You are read-only, so **you never touch Linear yourself**: name it

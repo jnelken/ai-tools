@@ -1,6 +1,7 @@
 # advance-roadmap — hard safety rules
 
-These bind **both** the read-only orchestrator and the write-capable worker. Never weaken them.
+These rules and decision defaults apply to **both** the read-only orchestrator and the
+write-capable worker. The hard safety rules take precedence.
 
 The orchestrator must not mutate repos (see [`ORCHESTRATOR.md`](../conductor/ORCHESTRATOR.md)). Only the worker may branch, edit,
 commit, merge, or push (see WORKER.md).
@@ -106,4 +107,26 @@ commit, merge, or push (see WORKER.md).
   Leave the work on its branch, say so, and stop. A half-shipped roadmap item on `main` is worse
   than no run at all.
 
+## Owner defaults for unattended roadmap work
+
+- **Use automated acceptance when it covers the outcome.** Continue without asking for human
+  QA when the slice preserves user-visible behavior and focused checks directly verify the
+  affected paths against the acceptance criteria. For UI changes, use rendered previews or
+  scripted browser checks for the relevant states when appropriate. Name the evidence during
+  triage and record the checks and results before closing the item.
+- **Keep required checks attended.** Honor explicit human sign-off in the ticket, directive,
+  or repository instructions. If the affected behavior includes physical devices, audio or
+  tactile judgment, or the feel or timing of a user interaction that automation cannot establish,
+  keep that check attended. If available checks leave a gap, name the behavior a person needs to
+  verify and use Step 2b if that gap prevents landing the item.
+- **Prefer a small, reversible step now.** Within the approved scope, take the smallest
+  independently verifiable step. For a rollout, start with a limited slice and gather evidence
+  before making it a required gate. Defer an unresolved or optional portion and continue with an
+  independently useful slice when it still satisfies its own acceptance criteria. Keep existing
+  requirements open until satisfied or explicitly deferred by Jake.
+- **Preserve pre-existing uncommitted work.** Use an isolated workspace for independent work.
+  When progress requires touching unowned changes, follow the current directive for those
+  changes or hold that work for Jake. A past answer to commit, hold, or skip a particular diff
+  does not set a repository default. Weekly blocker reviews are input for future updates to
+  these instructions and do not authorize new actions.
 
