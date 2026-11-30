@@ -357,16 +357,84 @@ class MergeBatchTests(unittest.TestCase):
         self.assertEqual(self.calls("gh", "pr", "edit"), [])
         self.assertIn("checks pending", self.out)
 
-    def test_no_checks_is_pending(self):
+    def test_young_empty_checks_hold_even_with_now(self):
         for checks in ([], "none"):
-            with self.subTest(checks=checks):
-                self.due()
-                self.fake.add(1, checks=checks)
-                self.invoke()
-                self.assert_labeled(1)
-                self.assertEqual(self.fake.prs[1]["comments"], [])
-                self.assertEqual(self.calls("gh", "pr", "merge"), [])
-                self.assertIn("no checks reported", self.out)
+            for args in ((), ("--now",)):
+                with self.subTest(checks=checks, args=args):
+                    self.fake.calls.clear()
+                    self.due()
+                    pr = self.fake.add(1, queued_at=T0 - 179, checks=checks)
+                    self.invoke(*args, at=T0)
+                    self.assertEqual(pr["state"], "OPEN")
+                    self.assert_labeled(1)
+                    self.assertEqual(pr["comments"], [])
+                    self.assertEqual(self.calls("gh", "pr", "merge"), [])
+                    self.assertNotIn("no CI applies", self.out)
+                    if args:
+                        self.assertIn("hold #1: no checks reported (younger than settleMin)", self.out)
+                    else:
+                        self.assertIn("hold #1: settle window", self.out)
+
+    def test_old_empty_checks_merge_even_with_now(self):
+        for checks in ([], "none"):
+            for args in ((), ("--now",)):
+                with self.subTest(checks=checks, args=args):
+                    self.fake.calls.clear()
+                    self.due()
+                    # With --now, age is measured from queuedAt to now, not the boundary.
+                    queued_at = T0 - 120 if args else T0 - 180
+                    pr = self.fake.add(1, queued_at=queued_at, checks=checks)
+                    self.invoke(*args, at=T0 + 60)
+                    self.assertEqual(pr["state"], "MERGED")
+                    self.assert_labeled(1, False)
+                    self.assertEqual([c[3] for c in self.calls("gh", "pr", "merge")], ["1"])
+                    logs = [line for line in self.out.splitlines() if "no CI applies" in line]
+                    self.assertEqual(len(logs), 1)
+                    self.assertIn("#1: no checks reported (no CI applies)", logs[0])
+
+    def test_empty_rollup_checks_wait_for_created_at_age_even_with_now(self):
+        for checks in ([], "none"):
+            for age in (179, 180, 600):
+                for args in ((), ("--now",)):
+                    with self.subTest(checks=checks, age=age, args=args):
+                        self.fake.calls.clear()
+                        self.fake.prs.clear()
+                        self.make_pending(age=age)
+                        self.fake.prs[100]["checks"] = checks
+                        self.invoke(*args, at=T0)
+                        if age < 180:
+                            self.assertIn("hold rollup #100: no checks reported (younger than settleMin)", self.out)
+                            self.assertIn("pending", mb.read_config())
+                            self.assertEqual(self.fake.prs[100]["state"], "OPEN")
+                            self.assert_labeled(1)
+                            self.assert_labeled(2)
+                            self.assertEqual(self.calls("gh", "pr", "merge"), [])
+                            self.assertNotIn("no CI applies", self.out)
+                        else:
+                            self.assertEqual(self.fake.prs[100]["state"], "MERGED")
+                            self.assertNotIn("pending", mb.read_config())
+                            self.assertEqual([c[3] for c in self.calls("gh", "pr", "merge")], ["100"])
+                            logs = [line for line in self.out.splitlines() if "no CI applies" in line]
+                            self.assertEqual(len(logs), 1)
+                            self.assertIn("#100: no checks reported (no CI applies)", logs[0])
+
+    def test_empty_checks_use_configured_settle_min(self):
+        for rollup in (False, True):
+            for age in (299, 300):
+                with self.subTest(rollup=rollup, age=age):
+                    self.fake.calls.clear()
+                    self.fake.prs.clear()
+                    if rollup:
+                        self.make_pending(age=age)
+                        self.config(**dict(mb.read_config(), settleMin=5))
+                        pr = self.fake.prs[100]
+                        pr["checks"] = []
+                    else:
+                        self.due(settleMin=5)
+                        pr = self.fake.add(1, queued_at=T0 - age, checks=[])
+                    self.invoke("--now", at=T0)
+                    self.assertEqual(pr["state"], "OPEN" if age < 300 else "MERGED")
+                    self.assertIn("younger than settleMin" if age < 300 else "no CI applies", self.out)
 
     def test_changes_requested_dequeues(self):
         self.due()
@@ -1080,12 +1148,13 @@ class MergeBatchTests(unittest.TestCase):
 
     def test_dry_run_waiting_pending_logs_timing_without_running_slot(self):
         self.make_pending()
-        self.fake.prs[100]["checks"] = "none"
+        self.fake.prs[100]["checks"] = [{"bucket": "pending", "name": "ci"}]
         self.invoke("--dry-run")
         self.assertIn("dry-run: slot due", self.out)
         self.assertIn("pending rollup blocks a new slot", self.out)
         self.assertEqual(self.calls("gh", "pr", "list"), [])
         self.assert_only_reads()
+        self.assertIn("hold rollup #100: checks pending", self.out)
 
     def test_real_tick_uses_blocking_exclusive_lock(self):
         with patch.object(mb.fcntl, "flock") as flock:
@@ -1118,10 +1187,12 @@ class MergeBatchTests(unittest.TestCase):
         self.assert_labeled(3)
         self.assertEqual([c[3] for c in self.calls("gh", "pr", "merge")], ["1"])
         self.make_pending()
-        self.fake.prs[100]["checks"] = "none"
+        self.fake.prs[100]["checks"] = [{"bucket": "pending", "name": "ci"}]
         self.fake.calls.clear()
         self.invoke("--now")
         self.assertEqual(self.calls("gh", "pr", "list"), [])
+        self.assertEqual(self.calls("gh", "pr", "merge"), [])
+        self.assertIn("hold rollup #100: checks pending", self.out)
 
     def test_dry_run_honors_settle_unless_now(self):
         self.fake.add(1, queued_at=T0)

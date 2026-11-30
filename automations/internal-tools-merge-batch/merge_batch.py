@@ -16,7 +16,8 @@ Order, under one blocking flock for real ticks:
   3. List merge-queued PRs. Adopt hand-labeled PRs by writing a body marker.
      Wait for queuedAt <= latest boundary minus settleMin (default three).
   4. Revalidate state, draft, base, head, reviews and CI. Invalid/red PRs are
-     dequeued with an explanation; transient errors and absent/pending CI hold.
+     dequeued with an explanation; transient errors and pending CI hold.
+     Absent CI is green after settleMin since queuedAt (rollups: createdAt).
   5. Directly merge one survivor. For several, clone, merge oldest first,
      skip conflicts with one comment per head, and test/build the combined
      tree before pushing a rollup PR. Persist pending.state=creating before
@@ -32,8 +33,9 @@ Order, under one blocking flock for real ticks:
 
 enqueue writes/replaces only the hidden SHA/queuedAt marker, then labels the
 PR. An unchanged labeled head keeps its original timestamp. --now skips slot
-and settle timing, never CI or a pending rollup. --dry-run performs only gh
-reads, previews a slot even if not due, takes no lock and writes nothing.
+timing and its settle cutoff, never CI (including absent CI's age gate) or a pending
+rollup. --dry-run performs only gh reads, previews a slot even if not due,
+takes no lock and writes nothing.
 --status prints config, queue, pending age and the next slot.
 
 State: ~/.claude/state/merge-batch.json (slotMin, settleMin, lastSlotAt,
@@ -267,13 +269,15 @@ def queued_prs():
     return None
 
 
-def checks_gate(number):
-    """('green'|'fail'|'pending'|'error', reason); empty CI is never green."""
+def checks_gate(number, since, now, settle_seconds):
+    """('green'|'fail'|'pending'|'error', reason); empty CI is green after settle."""
+    empty_result = (("green", "no checks reported (no CI applies)") if now - since >= settle_seconds
+                    else ("pending", "no checks reported (younger than settleMin)"))
     res = pr_call("checks", number, "--json", "bucket,name")
     if res is None:
         return "error", f"gh pr checks: {err(res)}"
     if "no checks reported" in (res.stderr + res.stdout).lower():
-        return "pending", "no checks reported"
+        return empty_result
     if res.returncode not in (0, 1, 8):
         return "error", f"gh pr checks: {err(res)}"
     try:
@@ -286,7 +290,7 @@ def checks_gate(number):
     if failing:
         return "fail", f"checks failing ({', '.join(failing)})"
     if not checks:
-        return "pending", "no checks reported"
+        return empty_result
     if any(c["bucket"] not in ("pass", "skipping") for c in checks):
         return "pending", "checks pending"
     return "green", "all checks green"
@@ -318,7 +322,7 @@ def remove_label(number):
     return ok(res)
 
 
-def revalidate(candidate):
+def revalidate(candidate, cfg, now):
     number = candidate["number"]
     pr = view(number, "state,isDraft,baseRefName,headRefOid,reviewDecision,headRefName,title,url")
     if pr is None:
@@ -335,7 +339,7 @@ def revalidate(candidate):
         return "dequeue", "head moved; re-run enqueue after CI is green on the new head", pr
     if pr["reviewDecision"] == "CHANGES_REQUESTED":
         return "dequeue", "review has CHANGES_REQUESTED", pr
-    gate, reason = checks_gate(number)
+    gate, reason = checks_gate(number, parse_iso(candidate["marker"]["queuedAt"]), now, settle_min(cfg) * 60)
     return ("eligible" if gate == "green" else "dequeue" if gate == "fail" else "hold"), reason, pr
 
 
@@ -601,12 +605,12 @@ def process_pending(cfg, now, dry=False):
     if created is None or now - created >= ROLLUP_TIMEOUT_MIN * 60:
         reject_rollup(cfg, "30-minute timeout (or invalid createdAt)", dry)
         return
-    gate, reason = checks_gate(number)
+    gate, checks_reason = checks_gate(number, created, now, settle_min(cfg) * 60)
     if gate == "fail" or pr["reviewDecision"] == "CHANGES_REQUESTED":
-        reject_rollup(cfg, reason if gate == "fail" else "review has CHANGES_REQUESTED", dry)
+        reject_rollup(cfg, checks_reason if gate == "fail" else "review has CHANGES_REQUESTED", dry)
         return
     if gate != "green":
-        log(f"hold rollup #{number}: {reason}")
+        log(f"hold rollup #{number}: {checks_reason}")
         return
     if pr["headRefOid"] != pending["headSha"]:
         reject_rollup(cfg, "rollup head moved", dry)
@@ -632,6 +636,8 @@ def process_pending(cfg, now, dry=False):
         if reason:
             reject_rollup(cfg, f"member #{member} {reason}", dry)
             return
+    if checks_reason == "no checks reported (no CI applies)":
+        log(f"eligible rollup #{number}: {checks_reason}")
     if dry:
         log(f"dry-run: would merge rollup #{number} and delete its branch; slot consumed; new PRs wait")
         return "merged", set()
@@ -671,7 +677,7 @@ def run_slot(cfg, now, force=False, dry=False, reconciled=()):
         if not force and parse_iso(candidate["marker"]["queuedAt"]) > cutoff:
             log(f"hold #{number}: settle window; waits for next slot")
             continue
-        outcome, reason, pr = revalidate(candidate)
+        outcome, reason, pr = revalidate(candidate, cfg, now)
         if outcome in ("dequeue", "finished"):
             log(f"{'dry-run: would dequeue' if dry else 'dequeue'} #{number}: {reason}")
             if not dry:

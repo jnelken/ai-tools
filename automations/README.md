@@ -710,8 +710,9 @@ CLI (`run.sh …`; output is visible even from a non-terminal caller):
 - `--dry-run` — only GitHub PR list/view/checks and delivery-compare reads; no lock, state writes, comments,
   labels, merges, clones or pushes. Shows a slot plan even when timing says it is not due;
   still honors settle. It cannot predict actual merge conflicts or combined-tree test results.
-- `--now` — run immediately, skipping slot and settle timing. Still requires green CI
-  and waits behind any pending rollup. May be combined with `--dry-run`.
+- `--now` — run immediately, skipping slot timing and its settle cutoff. Still requires green CI,
+  including the age gate for empty checks, and waits behind any pending rollup.
+  May be combined with `--dry-run`.
 - `--status` — read-only config, queued PRs (title, marker SHA, `queuedAt`, settle wait),
   pending rollup and age, and next slot time.
 
@@ -722,8 +723,13 @@ by hand is adopted: the job writes a marker for its current head and lets it set
 
 Each survivor gets a fresh PR lookup and CI check. Draft, wrong base, moved head,
 `CHANGES_REQUESTED`, or any failed/cancelled check dequeues it with a `merge-queue:` comment;
-merged/closed PRs just lose their label. Pending or missing checks and transient gh/JSON
-errors hold it without comments. **No checks never means green** in internal-tools.
+merged/closed PRs just lose their label. Pending checks and transient gh/JSON errors hold
+it without comments. **No checks reported counts as green only after `settleMin`**
+(default 3 minutes) since the member's `queuedAt` or the rollup's `createdAt`, because
+GitHub would have registered checks by then. Both an empty check list and the
+`no checks reported` response follow this rule: younger PRs hold; older ones log
+`no checks reported (no CI applies)` and can merge. Docs-only PRs outside `ci.yml`'s
+path filters therefore merge. Any failing or pending check still blocks.
 After a moved head, run enqueue again once CI is green on the new head.
 
 For two or more eligible PRs, the job makes a temporary full clone, branches from fresh
@@ -826,12 +832,16 @@ Troubleshooting:
   `merge-batch.json` (preserving the other keys), then bootstrap again. Never forget an open rollup.
 - **Red rollup:** inspect its CI and the local combined-tree test log, fix the member PRs,
   then enqueue their new heads. Members remain queued; they are not individually auto-merged.
-- **PR never merges with no checks:** restore/run its CI; the queue deliberately holds
-  both an empty check list and `no checks reported`. `--now` cannot bypass this gate.
+- **PR waiting with no checks:** it holds until at least `settleMin` (default 3 minutes)
+  since `queuedAt` (members) or `createdAt` (rollups). After that, an empty check list or
+  `no checks reported` counts as green (`no CI applies`), allowing docs-only PRs outside
+  `ci.yml`'s path filters to merge. `--now` cannot bypass this age gate; failing or pending
+  checks still block.
 - **PR labeled by hand:** it gets a timestamp on the next slot and waits for settle;
   explicit enqueue records the timestamp immediately.
 - **Unclear decision:** run `--dry-run` for timing, settle, CI and planned actions without
-  changing GitHub or local state; `--dry-run --now` previews without timing holds.
+  changing GitHub or local state; `--dry-run --now` previews without slot timing holds,
+  while still honoring the CI age gate for empty checks.
 
 Tests: `python3 -m unittest discover -s automations/internal-tools-merge-batch/tests`.
 The automated wrapper test copies `run.sh` beside a temporary Python stub that prints its
