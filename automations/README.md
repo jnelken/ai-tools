@@ -737,9 +737,17 @@ For two or more eligible PRs, the job makes a temporary full clone, branches fro
 validated SHA with `--no-ff`. A fetched SHA mismatch stays queued. Conflicts are aborted
 and skipped, with one comment per PR/head (a `git merge` that fails with no conflicted paths, such as a
 missing git identity, is logged `!!!` and fails the rollup instead of blaming the PR); zero clean members
-stops, one falls back to a direct merge. For several clean members it runs `pnpm install --frozen-lockfile`, `pnpm test`,
-and `pnpm run build` once on the combined tree. Failure logs the command/output tail and
-keeps members queued without pushing. Before pushing, it saves a creation intent as
+stops, one falls back to a direct merge. For several clean members it runs `pnpm install --frozen-lockfile`,
+`pnpm --recursive --workspace-concurrency=1 --if-present test` and `pnpm run build` once on the combined tree.
+The test step is serial because the repo's root `pnpm test` runs every service's vitest suite at once, and that CPU
+contention trips vitest's 5 s timeout on healthy tests (the suites pass alone). It gets one retry: the first failure
+logs `!!! pnpm test failed once; retrying`, and the rollup fails only if the retry fails too. Install and build are not
+retried. When a step fails for good, its full combined stdout/stderr (every failed attempt) is saved to
+`~/.claude/automations/internal-tools-merge-batch/logs/pnpm-<step>-<UTC slot>.log` (`MERGE_BATCH_LOG_DIR` overrides the
+directory; only the newest 10 `pnpm-*.log` files are kept), and the `!!! rollup failed` line names that file plus the
+last ~300 characters of output with ANSI escapes stripped. Members stay queued without pushing, and the next slot
+retries them from scratch, a several-minute local build each time, so read the saved log before leaving a
+failing rollup to loop. Before pushing, it saves a creation intent as
 `pending.state: "creating"`, with a null `rollupPr` and the branch, rollup head and member SHAs.
 Success pushes the branch and creates `Rollup: #a, #b`
 with a `<!-- merge-batch-rollup -->` body marker. The temporary clone is always removed.

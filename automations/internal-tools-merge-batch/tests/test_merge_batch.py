@@ -19,6 +19,7 @@ SPEC = importlib.util.spec_from_file_location("merge_batch", Path(__file__).reso
 mb = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(mb)
 T0 = dt.datetime(2026, 11, 25, 21, 30, tzinfo=dt.timezone.utc).timestamp()
+SERIAL_TEST = ("--recursive", "--workspace-concurrency=1", "--if-present", "test")
 
 
 class FakeCommands:
@@ -31,6 +32,8 @@ class FakeCommands:
         self.merge_errors = set()
         self.last_merge_sha = None
         self.pnpm_failure = None
+        self.pnpm_failure_times = None  # None: fail every call of that step; N: only the first N
+        self.pnpm_failure_output = "test output\nFAILED combined tree"
         self.failures = {}
         self.existing_branches = set()
         self.fetched_heads = {}
@@ -185,8 +188,10 @@ class FakeCommands:
                 return result()
         if cmd[0] == "pnpm":
             assert Path(cwd).name == "repo" and timeout == mb.LONG_TIMEOUT
-            return result("test output\nFAILED combined tree" if tuple(cmd[1:]) == self.pnpm_failure else "ok",
-                          code=1 if tuple(cmd[1:]) == self.pnpm_failure else 0)
+            fails = tuple(cmd[1:]) == self.pnpm_failure and self.pnpm_failure_times != 0
+            if fails and self.pnpm_failure_times is not None:
+                self.pnpm_failure_times -= 1
+            return result(self.pnpm_failure_output if fails else "ok", code=1 if fails else 0)
         raise AssertionError(f"unexpected command {cmd!r}")
 
 
@@ -195,7 +200,9 @@ class MergeBatchTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.state = Path(self.tmp.name) / "state"
-        self.env = patch.dict(os.environ, MERGE_BATCH_STATE_DIR=str(self.state), MERGE_BATCH_NOW=str(T0))
+        self.logs = Path(self.tmp.name) / "logs"
+        self.env = patch.dict(os.environ, MERGE_BATCH_STATE_DIR=str(self.state),
+                               MERGE_BATCH_LOG_DIR=str(self.logs), MERGE_BATCH_NOW=str(T0))
         self.env.start()
         self.addCleanup(self.env.stop)
         self.fake = FakeCommands()
@@ -511,7 +518,7 @@ class MergeBatchTests(unittest.TestCase):
         merges = self.git_calls("merge")
         self.assertEqual([c[-1] for c in merges], ["sha2", "sha1"])
         self.assertIn("Merge #2: PR 2", merges[0])
-        self.assertEqual(self.calls("pnpm"), [("pnpm", "install", "--frozen-lockfile"), ("pnpm", "test"), ("pnpm", "run", "build")])
+        self.assertEqual(self.calls("pnpm"), [("pnpm", "install", "--frozen-lockfile"), ("pnpm", *SERIAL_TEST), ("pnpm", "run", "build")])
         self.assertEqual(len(self.git_calls("push")), 1)
         self.assertEqual(len(self.calls("gh", "pr", "create")), 1)
         self.assertEqual(self.fake.prs[100]["title"], "Rollup: #2, #1")
@@ -543,7 +550,7 @@ class MergeBatchTests(unittest.TestCase):
         self.fake.add(2)
         self.fake.add(3)
         self.fake.conflicts.add("sha1")
-        self.fake.pnpm_failure = ("test",)  # Keep the same cohort for the next slot.
+        self.fake.pnpm_failure = SERIAL_TEST  # Keep the same cohort for the next slot.
         self.invoke()
         self.invoke(at=T0 + 900)
         self.assertEqual(len(self.fake.prs[1]["comments"]), 1)
@@ -589,7 +596,7 @@ class MergeBatchTests(unittest.TestCase):
         self.due()
         self.fake.add(1)
         self.fake.add(2)
-        self.fake.pnpm_failure = ("test",)
+        self.fake.pnpm_failure = SERIAL_TEST
         self.invoke()
         self.assertEqual(self.git_calls("push"), [])
         self.assertEqual(self.calls("gh", "pr", "create"), [])
@@ -601,6 +608,96 @@ class MergeBatchTests(unittest.TestCase):
         self.assert_labeled(1)
         self.assert_labeled(2)
         self.assertFalse(Path(self.fake.clones[0]).parent.exists())
+
+    def test_test_step_runs_serially_and_a_flaky_failure_is_retried_once(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.add(2)
+        self.fake.pnpm_failure = SERIAL_TEST
+        self.fake.pnpm_failure_times = 1
+        self.invoke()
+        self.assertEqual(self.calls("pnpm"), [("pnpm", "install", "--frozen-lockfile"), ("pnpm", *SERIAL_TEST),
+                                              ("pnpm", *SERIAL_TEST), ("pnpm", "run", "build")])
+        self.assertEqual(self.out.count("!!! pnpm test failed once; retrying"), 1)
+        self.assertNotIn("rollup failed", self.out)
+        self.assertEqual(len(self.calls("gh", "pr", "create")), 1)
+        self.assertEqual(list(self.logs.glob("*")) if self.logs.exists() else [], [])
+
+    def test_failure_after_retry_saves_full_log_and_names_it_with_a_clean_tail(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.add(2)
+        self.fake.pnpm_failure = SERIAL_TEST
+        noisy = "\x1b[31mFAIL\x1b[39m start\n" + "x" * 2000 + "\nTail \x1b[1mmarker\x1b[22m done"
+        self.fake.pnpm_failure_output = noisy
+        self.invoke()
+        self.assertEqual(len(self.calls("pnpm", *SERIAL_TEST)), 2)
+        self.assertEqual(self.calls("pnpm", "run", "build"), [])
+        self.assertEqual(self.git_calls("push"), [])
+        path = self.logs / "pnpm-test-20261125-2130.log"
+        self.assertEqual([f.name for f in self.logs.iterdir()], [path.name])
+        saved = path.read_text(encoding="utf-8")
+        self.assertIn("attempt 1", saved)
+        self.assertIn("attempt 2", saved)
+        self.assertIn("\x1b[31mFAIL", saved)
+        self.assertEqual(saved.count("x" * 2000), 2)
+        line = next(x for x in self.out.splitlines() if "!!! rollup failed" in x)
+        self.assertIn(f"full log: {path}", line)
+        self.assertIn("Tail marker done", line)
+        self.assertNotIn("\x1b", line)
+        self.assertNotIn("FAIL start", line)
+        self.assertLess(len(line.split("): ", 1)[1]), 301)
+        self.assert_labeled(1)
+        self.assert_labeled(2)
+
+    def test_install_and_build_failures_are_not_retried_and_get_their_own_logs(self):
+        self.fake.add(1)
+        self.fake.add(2)
+        for step, args in (("install", ("install", "--frozen-lockfile")), ("build", ("run", "build"))):
+            with self.subTest(step=step):
+                self.due()
+                self.fake.pnpm_failure = args
+                self.fake.calls.clear()
+                self.invoke(at=T0)
+                self.assertEqual(len(self.calls("pnpm", *args)), 1)
+                self.assertNotIn("retrying", self.out)
+                self.assertTrue((self.logs / f"pnpm-{step}-20261125-2130.log").exists())
+                self.assertIn(f"pnpm-{step}-20261125-2130.log", self.out)
+                self.assertEqual(self.git_calls("push"), [])
+
+    def test_only_the_newest_ten_pnpm_logs_are_kept(self):
+        self.logs.mkdir(parents=True)
+        for i in range(12):
+            old = self.logs / f"pnpm-test-2026010{i % 10}-{i:04d}.log"
+            old.write_text("old")
+            os.utime(old, (1000 + i, 1000 + i))
+        other = self.logs / "merge_batch.log"
+        other.write_text("keep")
+        os.utime(other, (1, 1))
+        self.due()
+        self.fake.add(1)
+        self.fake.add(2)
+        self.fake.pnpm_failure = SERIAL_TEST
+        self.invoke()
+        kept = sorted(f.name for f in self.logs.glob("pnpm-*.log"))
+        self.assertEqual(len(kept), 10)
+        self.assertIn("pnpm-test-20261125-2130.log", kept)
+        self.assertNotIn("pnpm-test-20260100-0000.log", kept)
+        self.assertNotIn("pnpm-test-20260101-0001.log", kept)
+        self.assertTrue(other.exists())
+
+    def test_unwritable_log_dir_still_fails_the_rollup_cleanly(self):
+        self.logs.parent.mkdir(parents=True, exist_ok=True)
+        self.logs.write_text("a file, not a directory")
+        self.due()
+        self.fake.add(1)
+        self.fake.add(2)
+        self.fake.pnpm_failure = SERIAL_TEST
+        self.invoke()
+        self.assertIn("could not save pnpm test log", self.out)
+        self.assertIn("full log: not saved", self.out)
+        self.assertEqual(self.git_calls("push"), [])
+        self.assert_labeled(1)
 
     def test_merge_failure_without_conflict_is_not_blamed_on_the_pr(self):
         self.due()

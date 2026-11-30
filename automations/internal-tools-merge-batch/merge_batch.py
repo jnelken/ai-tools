@@ -41,7 +41,9 @@ takes no lock and writes nothing.
 State: ~/.claude/state/merge-batch.json (slotMin, settleMin, lastSlotAt,
 pending, notified; unknown keys survive atomic replacement), merge-batch.lock.
 Env: MERGE_BATCH_STATE_DIR overrides that directory at call time;
-MERGE_BATCH_NOW supplies epoch seconds for deterministic tests. Subprocesses
+MERGE_BATCH_LOG_DIR overrides the pnpm failure-log directory
+(~/.claude/automations/internal-tools-merge-batch/logs); MERGE_BATCH_NOW
+supplies epoch seconds for deterministic tests. Subprocesses
 get CI=true and GIT_TERMINAL_PROMPT=0; pnpm also gets mise/Homebrew in PATH
 because script-automation launches python3 -I with launchd's limited PATH.
 """
@@ -68,6 +70,15 @@ DEFAULT_SETTLE_MIN = 3
 ROLLUP_TIMEOUT_MIN = 30
 GH_TIMEOUT = 60
 LONG_TIMEOUT = 1800
+PNPM_LOG_KEEP = 10
+ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+# (step name, label for logs, pnpm args). The root `pnpm test` runs every workspace's vitest suite at once,
+# and that CPU contention times out healthy tests, so the test step is serial and gets one retry.
+PNPM_STEPS = (
+    ("install", "pnpm install --frozen-lockfile", ("install", "--frozen-lockfile")),
+    ("test", "pnpm test", ("--recursive", "--workspace-concurrency=1", "--if-present", "test")),
+    ("build", "pnpm run build", ("run", "build")),
+)
 MARKER_RE = re.compile(r"<!--[ \t\r\n]*merge-queued\s+sha\s*=\s*(\S+?)\s+queuedAt\s*=\s*(\S+?)\s*-->")
 PR_URL_RE = re.compile(r"https://github\.com/Concentro-Inc/internal-tools/pull/([1-9]\d*)/?", re.I)
 
@@ -94,6 +105,11 @@ def parse_iso(value):
 
 def state_dir():
     return Path(os.environ.get("MERGE_BATCH_STATE_DIR") or Path.home() / ".claude" / "state")
+
+
+def log_dir():
+    return Path(os.environ.get("MERGE_BATCH_LOG_DIR")
+                or Path.home() / ".claude" / "automations" / "internal-tools-merge-batch" / "logs")
 
 
 def read_config():
@@ -171,6 +187,33 @@ def err(res):
     if res is None:
         return "timed out or not found"
     return ((res.stdout or "") + "\n" + (res.stderr or "")).strip().replace("\n", " ")[-1000:] or "command failed"
+
+
+def full_output(res):
+    if res is None:
+        return "timed out or not found"
+    return (res.stdout or "") + (("\n" if res.stdout and res.stderr else "") + (res.stderr or ""))
+
+
+def tail(text, size=300):
+    return " ".join(ANSI_RE.sub("", text).split())[-size:] or "command failed"
+
+
+def save_pnpm_log(step, stamp, attempts):
+    """Write each failed attempt's full output; keep the newest PNPM_LOG_KEEP logs. Path, or None."""
+    try:
+        directory = log_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"pnpm-{step}-{stamp}.log"
+        path.write_text("".join(f"=== attempt {i} of pnpm {step} ===\n{text}\n" for i, text in enumerate(attempts, 1)),
+                        encoding="utf-8")
+        old = sorted(directory.glob("pnpm-*-*.log"), key=lambda f: (f.stat().st_mtime, f.name), reverse=True)
+        for stale in old[PNPM_LOG_KEEP:]:
+            stale.unlink(missing_ok=True)
+        return path
+    except OSError as ex:
+        log(f"!!! could not save pnpm {step} log: {ex}")
+        return None
 
 
 def ok(res):
@@ -407,8 +450,18 @@ def build_rollup(prs, cfg, now):
         if len(members) == 1:
             direct_merge(members[0], cfg)
             return
-        for args in (("install", "--frozen-lockfile"), ("test",), ("run", "build")):
-            command("pnpm", *args, cwd=repo)
+        for step, label, args in PNPM_STEPS:
+            attempts = []
+            for attempt in range(2 if step == "test" else 1):
+                res = run("pnpm", *args, cwd=repo, timeout=LONG_TIMEOUT)
+                if ok(res):
+                    break
+                attempts.append(full_output(res))
+                if step == "test" and attempt == 0:
+                    log(f"!!! {label} failed once; retrying")
+            else:
+                saved = save_pnpm_log(step, stamp, attempts)
+                raise RuntimeError(f"{label} failed (full log: {saved or 'not saved'}): {tail(attempts[-1])}")
         head = git("rev-parse", "HEAD")
         cfg["pending"] = {"state": "creating", "rollupPr": None, "rollupBranch": branch, "headSha": head,
                           "members": [p["number"] for p in members],
