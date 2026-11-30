@@ -20,7 +20,7 @@ side by side when the plan approver clears them. Stop cleanly with blockers reco
 nothing to do.
 
 **Every item ships as a merged PR from its own Superset workspace.** `run.sh` creates a workspace
-(a git worktree under `~/.superset/worktrees/`, outside Dropbox) on the item's branch and runs the
+(a git worktree under `~/.paradev/worktrees/`, outside Dropbox) on the item's branch and runs the
 worker in its terminal; the worker pushes the branch, opens a PR, and merges it once the review
 passes. That's the only output Superset's Production Run leaderboard credits — a direct push to
 `main` counts for nothing. With the Superset app down, a dispatch is skipped (`skipped-superset`)
@@ -86,9 +86,11 @@ under 40 minutes. (For one-off human-driven work, use [[conductor]] instead.)
 
 Candidate repos: direct children of the personal code dir, `CODE_DIR=$(~/.ai-tools/bin/personal-code-dir)` (`~/Dropbox/code` on
 the personal machines; if it exits non-zero, this machine has no personal repos — stop). Check
-`~/.claude/automations/advance-roadmap/allowlist.txt` first when present, and query Linear once for
-pending directives — tickets carrying an unconsumed `## Directive` section, via the `linear` CLI
-only (see `SAFETY.md`) — from [[unblock-roadmap]] for authorized changes to existing dirty work.
+`~/.claude/automations/advance-roadmap/allowlist.txt` first when present, and read pending directives
+from the store (`python3 -I ~/.ai-tools/automations/advance-roadmap/lib/directive_store.py pending-repos`).
+For repos without a store file, fall back to a Linear scan for tickets carrying an unconsumed
+`## Directive` section, via the `linear` CLI only (see `SAFETY.md`). These directives from
+[[unblock-roadmap]] authorize changes to existing dirty work.
 
 ## Architecture (orchestrator / worker)
 

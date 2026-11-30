@@ -85,7 +85,11 @@ For a bounded `yielded` result, include `next_phase`; a summary is optional and 
 Only when the request carries a `directive_ticket`. This is the dirty-tree exception in
 [`SAFETY.md`](SAFETY.md); the orchestrator decided it applies, and **you** are the one that acts.
 
-1. **Re-read the `## Directive` section** from that ticket's description in Linear, and re-parse
+1. **Read the pending directive from the store** with
+   `python3 -I ~/.ai-tools/automations/advance-roadmap/lib/directive_store.py list --repo <repo>`;
+   fall back to the ticket's `## Directive` section in Linear when the store has no file for that
+   repo. Once acted on, run `python3 -I ~/.ai-tools/automations/advance-roadmap/lib/directive_store.py consume --repo <repo> --ids <ID> [<ID> ...] --note "<outcome>"`
+   in addition to step 4's existing retirement. Re-parse
    live `git status --porcelain`. Do not trust the orchestrator's reading: minutes have passed and
    the tree may have moved. You are the authoritative check.
 2. **Re-run the staleness check for the instruction's kind** (Step 1a has the reasoning in full):
@@ -218,7 +222,7 @@ steps below:
 ## Step 3 — Start from fresh `origin/main` in your workspace
 
 **Scheduled runs build in a Superset workspace, never the root checkout.** `run.sh` created the
-item's workspace (a git worktree under `~/.superset/worktrees/`, outside Dropbox) on the assigned
+item's workspace (a git worktree under `~/.paradev/worktrees/`, outside Dropbox) on the assigned
 branch, and launched you in its terminal; the prompt names its path, and that is your `<checkout>`
 for every step below. The leaderboard credits a merged PR only when it came from a workspace that
 ran an agent, which is why the work happens there. Don't switch branches in it — one workspace is

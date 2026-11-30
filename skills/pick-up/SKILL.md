@@ -36,10 +36,21 @@ resumption, not this skill.
 
 ## 2. Read the handoff file and running plan docs
 
-Look in this order, take the first that exists:
+Resolve the **primary checkout** first. The handoff file is gitignored and lives only there, never in
+a linked worktree, and Jake does not run sessions from the primary checkout, so pick-up normally
+starts in a worktree that has no copy. Do not `cd` there and do not ask for a session there:
 
-1. `.claude/IN_PROGRESS.md` — close-out's convention, the normal case.
-2. `IN_PROGRESS.md` at the repo root.
+```bash
+ROOT=$(cd "$(git rev-parse --git-common-dir)/.." && pwd -P)   # primary checkout, from any worktree
+```
+
+Read and reconcile the file at `$ROOT` by absolute path; everything else (plan docs, `git log`
+verification, the work itself) stays in the current workspace.
+
+Look in this order under `$ROOT`, take the first that exists:
+
+1. `$ROOT/.claude/IN_PROGRESS.md` — close-out's convention, the normal case.
+2. `$ROOT/IN_PROGRESS.md` at the repo root.
 
 If neither exists, check for running plan docs before stopping. Do not reconstruct a to-do
 list from `git log` either. If neither source has open items, say so plainly and offer to

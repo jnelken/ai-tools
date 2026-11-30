@@ -222,7 +222,7 @@ gh pr merge <PR_NUMBER> --repo <OWNER/REPO> --merge --delete-branch=false
 
 ### 3.7. Reap the sub-PR's sswt
 
-Only after step 3.6 merged the PR. A merged sub-PR's workspace has nothing left to do, so reaping it is part of the run, not a later cleanup. The trunk's own workspace is never reaped here; it lives until the trunk PR merges into main.
+Only after step 3.6 merged the PR. A merged sub-PR's workspace has nothing left to do, so reaping it is part of the run, not a later cleanup. The one exception: step 8 spawned a `/pick-up` tab in this workspace, which then stays until that session finishes (`Reap: deferred — pick-up tab live`). The trunk's own workspace is never reaped here; it lives until the trunk PR merges into main.
 
 Deleting the workspace closes the terminal of whatever session runs inside it — usually this one. That makes ordering load-bearing:
 
@@ -409,13 +409,15 @@ If the run stopped at a different gate (unconverged review, failing check), say 
 
 ### 8. Pick up in a new tab
 
-After a run that merged a PR (a sub-PR into its trunk, step 3.6) or otherwise finished the branch's work, if the repo's gitignored `.claude/IN_PROGRESS.md` has open items, **start `/pick-up` yourself in a new terminal tab; never offer it or leave it to Jake.** A new tab in an existing workspace, not a new sswt, and **never the session this run is in**: do not invoke `/pick-up` through the Skill tool here, and do not tell Jake to type it here, because its flow compacts the session and puts every open item to the user as a decision, which would bury this run's report:
+After a run that merged a PR (a sub-PR into its trunk, step 3.6) or otherwise finished the branch's work, if the repo's gitignored `.claude/IN_PROGRESS.md` has open items, **start `/pick-up` yourself in a new terminal tab; never offer it or leave it to Jake.** The tab opens in **the workspace this run was called from** (`$SUPERSET_WORKSPACE_ID`), never the project's root checkout: Jake does not run sessions there. It is a new tab in an existing workspace, not a new sswt, and **never the session this run is in**: do not invoke `/pick-up` through the Skill tool here, and do not tell Jake to type it here, because its flow compacts the session and puts every open item to the user as a decision, which would bury this run's report:
 
 ```bash
-superset agents create --workspace "$WS" --agent claude --prompt "/pick-up" --json
+superset agents create --workspace "$SUPERSET_WORKSPACE_ID" --agent claude --prompt "/pick-up" --json
 ```
 
-`$WS` is a workspace that survives the run: the current one, unless step 3.7 reaps it, in which case the trunk's workspace or the project's root checkout. The file is gitignored and lives in the root checkout, so a worktree tab sees no `IN_PROGRESS.md`; name the root checkout's path in the prompt when `$WS` is a worktree. Spawn it before step 3.7's reap, report it as `- Pick-up: tab spawned (N open items)`, and skip silently when the file is absent or empty.
+The file is gitignored and lives in the root checkout, so a worktree has no copy of its own. That is fine: `/pick-up` resolves the primary checkout from the worktree (`git rev-parse --git-common-dir`) and reads the file there. To count the open items before spawning, read it at that resolved path. The prompt stays a bare `/pick-up`; never aim the tab at the root checkout.
+
+**A workspace hosting a live pick-up tab is never reaped.** Decide this step before step 3.7's reap, because the reap is the run's last command: when the tab spawned, skip 3.7 and its any-merged-PR guideline for this workspace and report `Reap: deferred — pick-up tab live`. Jake or `/self-destruct` reaps it once that session finishes. When `$SUPERSET_WORKSPACE_ID` is unset (not in Superset) or the spawn fails, say so in the report, reap as step 3.7 says, and name `/pick-up` as the next step. Report a successful spawn as `- Pick-up: tab spawned in this workspace (N open items)`, and skip silently when the file is absent or empty.
 
 ### 9. Suggest `/compact` before the next task
 
