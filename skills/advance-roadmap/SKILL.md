@@ -143,6 +143,12 @@ For human-driven work on an item you name, call `/conductor` directly.
 | Tree | expects dirty | assigned worktree clean; unrelated trees preserved |
 | Remote | never | **merges a PR into `main`** |
 
+## Scheduler cleanup
+
+On Jake's Mac, the separate [daily health check](../../automations/README.md#daily-scheduler-health-check)
+reviews the previous day's logs even when no roadmap batch starts. Check today's dated file in
+`~/.claude/automations/advance-roadmap/health/` to see whether it ran and what it recovered.
+
 ## What to read next
 
 1. [`SAFETY.md`](SAFETY.md)

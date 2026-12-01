@@ -399,9 +399,11 @@ def _tick(root):
             try:
                 snapshot = scheduler.refresh_snapshot(root, force=True)
                 fresh_snapshot = True
-            except RuntimeError:
+            except RuntimeError as error:
                 # Never select new work from stale data, but a saved assignment can
                 # continue even while Linear is unavailable.
+                print(f'{datetime.now().astimezone().isoformat(timespec="seconds")} '
+                      f'linear-snapshot-unavailable: {error}', file=sys.stderr)
                 snapshot = root / 'continuation-only-snapshot.json'
                 snapshot.write_text(json.dumps({'ok': False, 'issues': []}))
                 fresh_snapshot = False
@@ -549,12 +551,14 @@ def main():
         return 0
     tick_started = time.time()
     try:
-        print(tick(args.root))
+        result = tick(args.root)
+        print(f'{datetime.now().astimezone().isoformat(timespec="seconds")} {result}')
         return 0
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         with workqueue.Store(args.root) as store:
             set_schedule(store, tick_started=tick_started, wake_at=time.time() + 300, reason='scheduler error', error=str(error))
-        print('quota scheduler error: ' + str(error), file=sys.stderr)
+        print(f'{datetime.now().astimezone().isoformat(timespec="seconds")} '
+              f'quota scheduler error: {error}', file=sys.stderr)
         return 1
 
 

@@ -51,6 +51,30 @@ They cover when automated checks are sufficient, when a check needs a person, ho
 rollout, and how to handle existing uncommitted work. Update the defaults there when Jake
 adopts guidance from a weekly Slackagent blocker review.
 
+### Daily scheduler health check
+
+`com.jake.advance-roadmap-health` audits the previous local calendar day at **8:15 AM**
+and on load. It summarizes dated scheduler log events and recorded attempt outcomes with
+Opus, falling back to GPT-6.2 Sol. Models receive counts and the outcome of the recovery
+check. The audit probes current Linear snapshot or workspace service failures and requests
+an early normal scheduler tick when the input recovers. It preserves holds, quota checks,
+and concurrent scheduler changes. Other failures go in the report for follow-up.
+
+Open `~/.claude/automations/advance-roadmap/health/` for dated reports. The file named for
+the audit date doubles as the once-a-day completion marker. Scheduler logs written before
+timestamps were added cannot reliably be attributed to a day. Run
+`python3 ~/.claude/automations/advance-roadmap/health_audit.py --dry-run` to see yesterday's
+counts without a model call or recovery action.
+
+To enable it after installing ai-tools:
+
+```sh
+ln -s ~/.ai-tools/automations/advance-roadmap/com.jake.advance-roadmap-health.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.advance-roadmap-health.plist
+```
+
+### Roadmap batches
+
 Two finite batches every day at **10:30 and 15:30 local time** (Eastern on Jake's Mac), starting
 with `daily_batch.py`. It queues direct-child personal repos, excluding `.noroadmap`,
 non-`jnelken` origins, aliases, and repos with a worker still in flight. Each repo gets

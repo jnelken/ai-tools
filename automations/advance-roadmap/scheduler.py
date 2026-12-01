@@ -319,7 +319,8 @@ def refresh_snapshot(root, *, force=False):
         return path
     staged = root / 'scheduler-snapshot.next.json'
     result = batch.shared.py('linearsnap.py', '--out', str(staged), timeout=180)
-    if result.returncode or not (read(staged, {}) or {}).get('ok'):
+    snapshot = read(staged, {}) or {}
+    if result.returncode or not snapshot.get('ok') or snapshot.get('truncated'):
         staged.unlink(missing_ok=True)
         raise RuntimeError('fresh Linear snapshot unavailable; leave all decisions unchanged')
     os.replace(staged, path)
