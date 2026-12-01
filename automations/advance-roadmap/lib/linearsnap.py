@@ -17,10 +17,11 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 from datetime import datetime
 
 FIELDS = """
-    pageInfo { hasNextPage }
+    pageInfo { hasNextPage endCursor }
     nodes {
       identifier title url priority priorityLabel updatedAt
       state { name type }
@@ -35,17 +36,53 @@ FIELDS = """
 # be a `roadmap-directive` label driving a second query; it's retired — the planner now finds a
 # pending directive by parsing the `## Directive` marker straight out of `description`, so this
 # just needs every issue's description in front of it, active or recently closed.
-QUERY = """query {
-  active: issues(first: 250, filter: {
+ACTIVE_FILTER = """{
     team: { key: { eq: "DEV" } },
     state: { type: { nin: ["completed", "canceled"] } }
-  }) {%s}
-  closed_recent: issues(first: 50, filter: {
+  }"""
+CLOSED_FILTER = """{
     team: { key: { eq: "DEV" } },
     state: { type: { in: ["completed", "canceled"] } },
     updatedAt: { gt: "-P180D" }
-  }) {%s}
-}""" % (FIELDS, FIELDS)
+  }"""
+
+
+def issue_pages(issue_filter, page_size, deadline):
+    after = ""
+    seen_cursors = set()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("Linear snapshot pagination timed out")
+        query = f"query {{ issues(first: {page_size}{after}, filter: {issue_filter}) {{{FIELDS}}} }}"
+        p = subprocess.run(["linear", "api", query], capture_output=True, text=True,
+                           timeout=min(90, remaining))
+        if p.returncode != 0:
+            raise RuntimeError((p.stderr or p.stdout).strip()[:500] or f"linear exited {p.returncode}")
+        response = json.loads(p.stdout)
+        if response.get("errors"):
+            raise RuntimeError("Linear returned GraphQL errors while fetching issues")
+        connection = response["data"]["issues"]
+        page = connection["pageInfo"]
+        yield from connection["nodes"]
+        if page["hasNextPage"] is False:
+            return
+        cursor = page.get("endCursor")
+        if not isinstance(cursor, str) or not cursor or cursor in seen_cursors:
+            raise RuntimeError("Linear issue pagination returned a missing or repeated cursor")
+        seen_cursors.add(cursor)
+        after = ", after: " + json.dumps(cursor)
+
+
+def fetch_issues():
+    # The scheduler allows 180 seconds, including CLI and snapshot file overhead.
+    deadline = time.monotonic() + 150
+    by_id = {}
+    for issue_filter, page_size in ((ACTIVE_FILTER, 100), (CLOSED_FILTER, 50)):
+        for node in issue_pages(issue_filter, page_size, deadline):
+            if node["identifier"] not in by_id:
+                by_id[node["identifier"]] = flatten(node)
+    return list(by_id.values())
 
 
 def label_name(label):
@@ -97,17 +134,8 @@ def main():
     a = ap.parse_args()
     snap = {"fetched_at": datetime.now().astimezone().isoformat(timespec="seconds"), "source": "linear-cli"}
     try:
-        p = subprocess.run(["linear", "api", QUERY], capture_output=True, text=True, timeout=90)
-        if p.returncode != 0:
-            raise RuntimeError((p.stderr or p.stdout).strip()[:500] or f"linear exited {p.returncode}")
-        data = json.loads(p.stdout)["data"]
-        by_id = {}
-        for conn in (data["active"], data["closed_recent"]):
-            for n in conn["nodes"]:
-                by_id.setdefault(n["identifier"], flatten(n))
-        nodes = list(by_id.values())
-        truncated = data["active"]["pageInfo"]["hasNextPage"] or data["closed_recent"]["pageInfo"]["hasNextPage"]
-        snap.update(ok=True, truncated=truncated, count=len(nodes), issues=nodes)
+        nodes = fetch_issues()
+        snap.update(ok=True, truncated=False, count=len(nodes), issues=nodes)
         print(f"linear: snapshot ok — {len(nodes)} DEV issues (active + recently-closed)")
     except Exception as e:  # noqa: BLE001 — any failure degrades to file-only triage
         snap.update(ok=False, error=str(e), issues=[])
