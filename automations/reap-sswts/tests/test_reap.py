@@ -158,13 +158,32 @@ class ReapTest(unittest.TestCase):
         self.reap()
         self.assertIsNone(self.torn_down())
 
-    def test_other_glyph_is_left_alone(self):
-        self.signoff(TERM, "✅ Done", age_min=120)
+    def test_other_glyph_within_grace_is_left_alone(self):
+        self.signoff(TERM, "✅ Done", age_min=20)
         self.reap()
         self.assertIsNone(self.torn_down())
 
+    def test_merged_pr_reaps_without_the_glyph(self):
+        self.signoff(TERM, "✅ Done", age_min=120)
+        out = self.reap()
+        self.assertIn("merge-driven", out)
+        self.assertEqual(self.torn_down(), [WS, TERM, self.root, self.wt, "feat", self.head])
+
+    def test_merge_driven_needs_a_merged_pr(self):
+        self.signoff(TERM, "✅ Done", age_min=120)
+        self.prs = [{"number": 7, "state": "CLOSED", "headRefOid": self.head}]
+        self.assertIn("no MERGED PR", self.reap())
+        self.assertIsNone(self.torn_down())
+
+    def test_merge_driven_never_closes_root_tabs(self):
+        self.terminals = []
+        self.root_terminals = [{"id": ROOT_TERM, "title": "✅ x", "agent": {"id": "claude", "state": "idle"}}]
+        self.signoff(ROOT_TERM, "✅ Done", age_min=120)
+        self.reap()
+        self.assertEqual(self.closed(), [])
+
     def test_user_reply_after_signoff_cancels(self):
-        self.signoff(TERM, "⛏️ Reapable", age_min=120, then_user=True)
+        self.signoff(TERM, "⛏️ Reapable", age_min=20, then_user=True)
         self.reap()
         self.assertIsNone(self.torn_down())
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reap Superset sessions whose last word was ⛏️ (reapable).
+"""Reap Superset sessions whose work is done: a ⛏️ sign-off, or a merged PR.
 
 Launched every 10 minutes by launchd (com.jake.reap-sswts). For every Claude tab
 on this machine whose transcript ends on a ⛏️ sign-off that is at least
@@ -11,6 +11,12 @@ on this machine whose transcript ends on a ⛏️ sign-off that is at least
   MERGED (none OPEN), HEAD is the commit that PR carried, and no gitignored
   IN_PROGRESS.md would be lost. The ⛏️ is a model's claim; these checks are
   what actually gate the delete.
+  Merge-driven pass (Jake, 2026-12-02: "always reap completed work"): an sswt none of
+  whose tabs signed off ⛏️ is still reaped when every Claude tab is idle with no
+  transcript activity for --grace-min, the rest are idle shell prompts, and the same
+  gates hold (clean tree, branch's PR MERGED, none OPEN, HEAD carried by it). That
+  covers a PR announced to #pr-review, which merges long after its run ended. Root
+  checkouts are never touched by this pass.
 - root checkout (type != worktree, the project's own path, or main/master):
   close the tab's terminal only, like /self-destruct in a root checkout. The workspace is never touched.
 
@@ -188,8 +194,22 @@ def drop_ledger_entry(slug, number, dry):
 
 # --- Sweep -------------------------------------------------------------------
 
-def classify_terminal(t, bind, now, grace):
-    """('reapable', label) | ('shell', None) | ('blocker', reason)."""
+def last_activity(path):
+    """Epoch of the transcript's last user or assistant entry (None if there is none)."""
+    when = None
+    for e in tail_entries(path):
+        if e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta"):
+            try:
+                when = dt.datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp()
+            except (KeyError, AttributeError, ValueError):
+                pass
+    return when
+
+
+def classify_terminal(t, bind, now, grace, glyph_required=True):
+    """('reapable', label) | ('shell', None) | ('blocker', reason).
+    glyph_required=False is the merge-driven pass: an idle Claude tab with no
+    transcript activity for `grace` counts, whatever it last said."""
     agent = t.get("agent")
     if not agent:
         if SHELL_PROMPT.match(t.get("title") or ""):
@@ -202,6 +222,13 @@ def classify_terminal(t, bind, now, grace):
     path = bind.get(t["id"])
     if not path or not os.path.exists(path):
         return "blocker", "no transcript"
+    if not glyph_required:
+        when = last_activity(path)
+        if when is None:
+            return "blocker", "no transcript activity"
+        if now - when < grace:
+            return "blocker", f"active {int((now - when) / 60)}m ago"
+        return "reapable", "merge-driven"
     line, when = final_signoff(path)
     if not line or not line.startswith(REAPABLE):
         return "blocker", f"last line {(line or '')[:30]!r}"
@@ -223,6 +250,11 @@ def sweep(dry, grace_min):
         terms = [t for t in ws.get("terminals", []) if t["id"] != me]
         verdicts = {t["id"]: classify_terminal(t, bind, now, grace) for t in terms}
         reapable = [t for t in terms if verdicts[t["id"]][0] == "reapable"]
+        merge_driven = False
+        if not reapable:
+            verdicts = {t["id"]: classify_terminal(t, bind, now, grace, glyph_required=False) for t in terms}
+            reapable = [t for t in terms if verdicts[t["id"]][0] == "reapable"]
+            merge_driven = bool(reapable)
         if not reapable:
             continue
         w = meta.get(ws["id"], {})
@@ -236,6 +268,8 @@ def sweep(dry, grace_min):
         )
 
         if is_root:
+            if merge_driven:
+                continue
             for t in reapable:
                 log(f"{'DRY ' if dry else ''}close root tab: {ws.get('project') or '-'}/{name} [{t.get('title')}]")
                 if not dry:
@@ -253,7 +287,7 @@ def sweep(dry, grace_min):
             log(f"skip {ws.get('project') or '-'}/{name}: {reason}")
             continue
         sha = run("git", "-C", wt, "rev-parse", "HEAD").stdout.strip()
-        log(f"{'DRY ' if dry else ''}reap {ws.get('project') or '-'}/{name}: {branch} (#{pr[1]} merged) @ {sha[:9]}")
+        log(f"{'DRY ' if dry else ''}reap {ws.get('project') or '-'}/{name}: {branch} (#{pr[1]} merged{', merge-driven' if merge_driven else ''}) @ {sha[:9]}")
         drop_ledger_entry(pr[0], pr[1], dry)
         env = dict(os.environ, SELF_DESTRUCT_DELAY="0")
         if dry:
