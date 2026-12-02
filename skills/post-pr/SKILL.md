@@ -90,6 +90,8 @@ Automatic review is disabled at all PR stages in these repos, so start the loop 
 
 **Rate limits are not a gate.** A Codex throttle (`rate_limited`: 429, tokens-per-minute) is waited out and retried inside `/peer-review`, then falls back to the GitHub review on the other credential pool (see below) if it persists; the run continues rather than stopping at step 2. Parallel `/post-pr` runs share one Codex quota, so when dispatching several targets at once, stagger the launches by ~60s or lower the lens count (`lenses=1`) instead of serializing them. Report any throttled retries in the step 7 block (`Review: clean after 3 rounds, 2 throttled retries`). Stop only if the fallback itself can't run (no PR, `local` mode) and say so.
 
+**Won't-dos stay settled.** A finding declined with a reason is not re-litigated: `/peer-review` keeps a `Declined — do not re-report` list for the PR, replies in the finding's thread, and treats a restated finding as a dismissed repeat. A round with only declined repeats is clean. A decision that needs a product call is declined with that reason and filed as a follow-up ticket rather than reopened each round (woodrow#2025: one product decision came back in seven rounds until it was ticketed as CON-4617).
+
 **Gate:** if the loop exits with unresolved P1/P2 findings, or hits its ceiling without converging, **stop**. Report what's outstanding and do not proceed to step 3. Those need a human decision before the PR goes near reviewers.
 
 The GitHub fallback is whichever trigger bills the *other* credential pool from local Codex: `/codex-action-review` (API key) when local runs on a ChatGPT login, `@codex review` (ChatGPT plan) when local runs on an API key. `/peer-review` owns the pick; either may be posted without asking.
