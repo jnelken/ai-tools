@@ -62,7 +62,7 @@ def transcript_model(data):
         return None
     with open(transcript, 'rb') as source:
         size = source.seek(0, os.SEEK_END)
-        source.seek(max(0, size - 512_000))
+        source.seek(max(0, size - 8_388_608))
         for line in reversed(source.read().splitlines()):
             if tool_id.encode() not in line:
                 continue
@@ -136,7 +136,11 @@ def record(provider, data):
     if not model and provider == 'claude':
         model = claude_model(data, session)
     for workspace in workspaces:
-        punch_in(workspace, 'none', session, model or 'unknown', provider, automatic=True)
+        if provider == 'claude' and data.get('hook_event_name') == 'PostToolUse':
+            if model:
+                punch_in(workspace, 'none', session, model, provider, automatic=True, enrich_only=True)
+        else:
+            punch_in(workspace, 'none', session, model or 'unknown', provider, automatic=True)
 
 
 if __name__ == '__main__':

@@ -33,7 +33,7 @@ def primary_checkout(path):
     raise ValueError('workspace must be inside a Git checkout')
 
 
-def punch_in(workspace, ticket, session, model, provider, *, automatic=False):
+def punch_in(workspace, ticket, session, model, provider, *, automatic=False, enrich_only=False):
     # Record ownership in the primary checkout even when handed a linked worktree.
     root = primary_checkout(workspace)
     if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', session):
@@ -52,7 +52,8 @@ def punch_in(workspace, ticket, session, model, provider, *, automatic=False):
         if not ignored(target):
             if not ignored(claude) or claude.parent.is_symlink():
                 return None
-            claude.parent.mkdir(exist_ok=True)
+            if not enrich_only:
+                claude.parent.mkdir(exist_ok=True)
             target = claude
     if target.is_symlink() or target.parent.is_symlink():
         raise ValueError('IN_PROGRESS.md is a symlink')
@@ -70,10 +71,20 @@ def punch_in(workspace, ticket, session, model, provider, *, automatic=False):
             if stop < 0:
                 raise ValueError('incomplete existing session marker')
             if automatic:
-                # The tool hook can run alongside the launcher or manual punch-in.
-                # Preserve the existing ticket, model selection and handoff details.
-                return target
-            updated = original[:start] + entry + original[stop + len(end):]
+                # Preserve launch-time and manual metadata, except a missing model.
+                if not enrich_only:
+                    return target
+                block = original[start:stop]
+                missing_model = f'| Session: {session} | Provider: {provider} | Model: unknown\n'
+                if missing_model not in block:
+                    return target
+                updated = original[:start] + block.replace(
+                    missing_model, missing_model.removesuffix('unknown\n') + clean(model) + '\n', 1
+                ) + original[stop:]
+            else:
+                updated = original[:start] + entry + original[stop + len(end):]
+        elif enrich_only:
+            return target
         else:
             updated = original.rstrip() + '\n\n' + entry + '\n'
         if updated != original:
