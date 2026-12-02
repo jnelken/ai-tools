@@ -228,6 +228,19 @@ check "continuous reviews still obey the live gate" "$rc" 3
 capture="$TMP/reviewer-prompt"
 review codex 1 CAPTURE_PROMPT="$capture" FAKE_CLAUDE=clean >/dev/null
 grep -Fq 'Classify each finding as an instance' "$capture" || { echo "FAIL: missing invariant classification"; exit 1; }
+grep -Fq 'would still pass without the change' "$capture" || { echo "FAIL: missing fail-first test rule"; exit 1; }
+# Review history: round 1's findings and the worker's declined answer reach round 2's prompt.
+rm -rf "$TMP/reviews-rounds"
+review codex 1 FAKE_CLAUDE=findings >/dev/null
+[ -s "$TMP/reviews-rounds/round-1.txt" ] || { echo "FAIL: round 1 findings not saved"; exit 1; }
+print 'x.py:1 bug: declined: x is meant to be 1' > "$TMP/reviews-rounds/round-1-response.md"
+review codex 2 CAPTURE_PROMPT="$capture" FAKE_CLAUDE=clean >/dev/null
+grep -Fq 'Round 1 findings' "$capture" || { echo "FAIL: round 2 prompt lacks round 1 findings"; exit 1; }
+grep -Fq 'declined: x is meant to be 1' "$capture" || { echo "FAIL: round 2 prompt lacks the worker response"; exit 1; }
+echo "ok   review history reaches the next round"
+review codex 1 CAPTURE_PROMPT="$capture" FAKE_CLAUDE=clean >/dev/null
+grep -Fq 'Earlier review rounds' "$capture" && { echo "FAIL: round 1 prompt carries history"; exit 1; }
+echo "ok   round 1 carries no history"
 # Prior-builder exclusion (run_reviewer is the owner): never invoke an excluded provider.
 review_excl cursor 1 "codex" FAKE_CODEX=clean FAKE_CLAUDE=clean >/dev/null
 check "excluded prior builder is skipped" "$(field reviewer)" claude

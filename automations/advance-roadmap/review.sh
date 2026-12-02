@@ -120,12 +120,38 @@ DIFF="$(git -C "$REPO" diff "$BASE...HEAD" | head -c 150000)"
 [ ${#DIFF} -ge 150000 ] && DIFF="$DIFF
 [diff truncated at 150 KB — read the remaining changed files directly: $(git -C "$REPO" diff --name-only "$BASE...HEAD" | tr '\n' ' ')]"
 
+# Each round's findings and the worker's answer to them live beside the log, so a later round
+# sees what was already found, fixed or declined instead of raising it again.
+ROUNDS_DIR="${LOG:r}-rounds"
+HISTORY=""
+if [ "$ROUND" -gt 1 ] && [ -d "$ROUNDS_DIR" ]; then
+  for (( r = ROUND - 1; r >= 1; r-- )); do
+    [ -s "$ROUNDS_DIR/round-$r.txt" ] || continue
+    HISTORY="$HISTORY
+--- Round $r findings ---
+$(cat "$ROUNDS_DIR/round-$r.txt")
+--- Round $r worker response ---
+$(cat "$ROUNDS_DIR/round-$r-response.md" 2>/dev/null || echo '(the worker wrote no response)')
+"
+    [ ${#HISTORY} -ge 20000 ] && { HISTORY="${HISTORY[1,20000]}
+[earlier rounds truncated at 20 KB]"; break; }
+  done
+fi
+if [ -n "$HISTORY" ]; then
+  HISTORY="
+Earlier review rounds on this change, newest first. Each lists the findings and what the worker
+fixed or declined, with reasons. Do not raise a declined finding again unless you have new
+evidence; if you do, say what is new.
+$HISTORY"
+fi
+
 PROMPT="You are reviewing a change another AI agent made in this repository, before it merges to main.
 You are read-only: do not edit files, commit, or run anything that writes.
 
 The diff (git diff $BASE...HEAD) is below. Read surrounding files in the repo as needed.
 Report only real problems — bugs, broken edge cases, security issues, missing or wrong tests for new logic, clear violations of the repo's CLAUDE.md. Skip style
-nits and preferences.
+nits and preferences. A test the change adds or edits that would still pass without the change is a
+test finding.
 
 Classify each finding as an instance (one defect at one place) or an invariant (a rule that must hold
 on every path reaching a write, network call, payment, permission check or secret read). For an
@@ -136,7 +162,7 @@ For each finding: file:line, severity (bug | risk | test), one sentence on what 
 End with exactly one line, the last line of your reply:
 VERDICT: clean      (no findings)
 VERDICT: findings   (one or more findings)
-
+$HISTORY
 Commits:
 $(git -C "$REPO" log --oneline "$BASE..HEAD")
 
@@ -256,6 +282,14 @@ with open(log, "a", encoding="utf-8") as f:
 PY
 }
 
+save_round() {
+  # save_round VERDICT — keep this round's review text for the next round's history, and tell the
+  # worker where to answer each finding.
+  mkdir -p "$ROUNDS_DIR" 2>/dev/null || return 0
+  if [ -s "$out.last" ]; then cp "$out.last" "$ROUNDS_DIR/round-$ROUND.txt"; else cp "$out" "$ROUNDS_DIR/round-$ROUND.txt"; fi
+  [ "$1" = clean ] || echo "(before the next round, write each finding as fixed in <sha> or declined: <reason> to $ROUNDS_DIR/round-$ROUND-response.md)"
+}
+
 claim_bounded_review() {
   [ "${ADVANCE_ROADMAP_CONTINUOUS:-0}" != 1 ] || return 0
   [ "${ADVANCE_ROADMAP_INCREMENTAL:-0}" = 1 ] || return 0
@@ -318,6 +352,7 @@ run_required_review() {
   record_review "$who" "$verdict" "$phase"
   if [ -s "$out.last" ]; then cat "$out.last"; else cat "$out"; fi
   echo ""
+  save_round "$verdict"
   echo "(reviewer=$who round=$ROUND phase=$phase verdict=$verdict)"
   if [ "$verdict" = unparsed ]; then
     echo "VERDICT: unparsed — treat the review text above as findings"
@@ -385,6 +420,7 @@ run_cross_provider_review() {
   record_review "$used" "$verdict" cross-provider "$hits"
   if [ -s "$out.last" ]; then cat "$out.last"; else cat "$out"; fi
   echo ""
+  save_round "$verdict"
   echo "(reviewer=$used round=$ROUND strategy=cross-provider verdict=$verdict)"
   if [ "$verdict" = unparsed ]; then
     echo "VERDICT: unparsed — treat the review text above as findings"

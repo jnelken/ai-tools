@@ -1080,7 +1080,9 @@ if r.get("action") in ("dispatch_worker", "resume_worker"):
                                          "normal directive workflow.")
     if why:
         # Every actionable field goes too: no worker may touch another lane's repo.
-        r.update(action="blocked_no_item", outcome_token="blocked-no-item", repo=None, item=None,
+        # A refused dispatch is a failed check, not a finding that the repo has no work:
+        # its own outcome keeps it out of no-work counts and the carried verdict.
+        r.update(action="blocked_no_item", outcome_token="dispatch-rejected", repo=None, item=None,
                  branch=None, linear_id=None, directive_ticket=None, worker_brief=None,
                  archives=[], blockers=[], closeouts=[],
                  summary=(r.get("summary") or "") + f"\n({why} — not dispatched)")

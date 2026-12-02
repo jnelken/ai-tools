@@ -189,7 +189,7 @@ CHAIN_MINUTES=40 run health chain
 check "code-health dispatch records one row"  "$(wc -l < "$ROOT/runs.jsonl" | tr -d ' ')" 11
 check "code-health dispatch is refused"       "$(last action)" blocked_no_item
 check "code-health dispatch runs no worker"   "$(last worker)" none
-check "code-health dispatch records no work"  "$(last outcome)" blocked-no-item
+check "code-health dispatch is a failed check" "$(last outcome)" dispatch-rejected
 grep -q "no longer runs" "$ROOT/logs/latest.log" && echo "ok   code-health refusal logged" || { echo "FAIL: no code-health refusal line"; exit 1; }
 # Past the time cap, a shipped run does not chain.
 ADVANCE_ROADMAP_CHAIN_START=$(( $(date +%s) - 2401 )) CHAIN_MINUTES=40 run good file
@@ -209,7 +209,7 @@ check "busy repo is not dispatched"            "$(last action)" blocked_no_item
 grep -q "which another lane holds" "$ROOT/logs/latest.log" && echo "ok   refusal logged" || { echo "FAIL: no refusal line"; exit 1; }
 check "lane recorded"                          "$(last lane)" 2
 check "a refused dispatch runs no worker"      "$(last worker)" none
-check "and records no work"                    "$(last outcome)" blocked-no-item
+check "and records a failed check"              "$(last outcome)" dispatch-rejected
 # DEV-167: the repo's kernel lock, not the busy list, is what keeps a second lane off a repo.
 mkdir -p "$ROOT/repo-locks"; : >> "$ROOT/repo-locks/demo.lock"
 python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.lockf(f,fcntl.LOCK_EX); time.sleep(8)' "$ROOT/repo-locks/demo.lock" &

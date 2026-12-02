@@ -281,6 +281,14 @@ merge, and report exactly what failed with the error output. If what stopped you
 rather than a bug — the fix depends on a decision that's the user's to make — write it up per
 Step 2b and name the branch in the ticket comment so the question and work in flight stay linked.
 
+## Step 5a — Prove each new test can fail
+
+For every test the diff adds or edits: break the behavior it guards (or `git stash` the source
+change and keep the test), run that test, see it fail, restore, and rerun it green. A test that
+still passes without the change proves nothing: tighten it until it fails, or cut it. Record each
+in the result JSON, e.g. `"fail_first": [{"test": "tests/foo.test.ts > parses dates", "failed_without_change": true}]`.
+Skip this step for bookkeeping-only runs and diffs that add or edit no tests (`"fail_first": []`).
+
 ## Step 5b — Cross-provider review
 
 Before merging, commit the work and run the review command from your prompt against the branch diff:
@@ -296,7 +304,9 @@ requests it.
 
 - **`VERDICT: clean`** → go to Step 6.
 - **`VERDICT: findings`** or **`unparsed`** → assess the findings, fix real issues yourself,
-  rerun Step 5 verification, commit the fixes, and request the next cross-provider review. In a
+  rerun Step 5 verification, commit the fixes, write the response file the review output names
+  (each finding: `fixed in <sha>` or `declined: <reason>`), and request the next cross-provider
+  review. The next reviewer reads that file and does not re-raise a declined finding without new evidence. In a
   bounded incremental unit, preserve the evidence and yield for a separately scheduled review.
 - **`VERDICT: unavailable`** → stop before merge and report the unavailable reviewer; do not
   substitute Cursor or merge unreviewed.

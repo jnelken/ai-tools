@@ -193,6 +193,8 @@ def planner_failure(orch):
         return f"planner failed ({orch['planner_error'].get('kind') or 'error'})"
     if orch.get("parse_error"):
         return f"planner output unusable ({orch['parse_error']})"
+    if orch.get("outcome_token") == "dispatch-rejected":
+        return "its dispatch was rejected, so the repo was never checked for work"
     if limit_banner(orch.get("summary") or ""):
         return "its summary is a CLI limit banner"
     return None

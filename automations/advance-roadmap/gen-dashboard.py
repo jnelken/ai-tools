@@ -805,6 +805,7 @@ def waiting_html(snap, repos):
 CATEGORY = {"shipped": "shipped", "completed": "shipped", "archive-only": "shipped",
             "blocked-no-item": "blocked", "blocked": "blocked",
             "error": "error", "failed": "error", "incomplete": "error", "shipped-deploy-failed": "error",
+            "dispatch-rejected": "error",
             "quota-paused": "skipped"}
 
 
@@ -826,6 +827,7 @@ BADGE = {
     "blocked-no-item": ("unk", "◦ blocked"), "blocked": ("unk", "◦ blocked"),
     "skipped-quota": ("off", "⏸ quota skip"), "skipped-lock": ("off", "⏸ lock skip"),
     "quota-paused": ("off", "⏸ quota paused"),
+    "dispatch-rejected": ("fail", "✗ dispatch rejected"),
     "yielded": ("unk", "◦ yielded"),
     "skipped-backoff": ("off", "⏸ backoff skip"),
     "skipped-superset": ("off", "⏸ Superset down"),

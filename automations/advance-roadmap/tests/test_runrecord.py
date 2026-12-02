@@ -53,6 +53,23 @@ class RunRecordTest(unittest.TestCase):
         self.assertEqual(rec['assigned_repo'], 'actual')
         self.assertEqual(rec['reported_repo'], 'fallback')
 
+    def test_fail_first_evidence_is_carried_into_the_record(self):
+        ff = [{"test": "tests/x.test.ts > parses", "failed_without_change": True}]
+        rec = self.append({'action': 'dispatch_worker', 'repo': 'r'}, {'used': 'codex', 'exit': 0},
+                          {'outcome': 'shipped', 'repo': 'r', 'fail_first': ff})
+        self.assertEqual(rec['fail_first'], ff)
+        rec = self.append({'action': 'dispatch_worker', 'repo': 'r'}, {'used': 'codex', 'exit': 0},
+                          {'outcome': 'shipped', 'repo': 'r', 'fail_first': 'yes'})
+        self.assertIsNone(rec['fail_first'])
+
+    def test_rejected_dispatch_is_an_error_with_its_reason(self):
+        rec = self.append({'action': 'blocked_no_item', 'outcome_token': 'dispatch-rejected', 'summary': 's'},
+                          {'used': 'none', 'exit': 0},
+                          {'outcome': 'bookkeeping', 'summary': 'orchestrator named an invalid repo None'})
+        self.assertEqual(rec['outcome'], 'dispatch-rejected')
+        self.assertIn('invalid repo', rec['detail'])
+        self.assertIn('dispatch-rejected', runrecord.ERROR_OUTCOMES)
+
     def test_no_worker_bookkeeping_keeps_the_planner_reason(self):
         rec = self.append({'action': 'blocked_no_item', 'summary': 'Candidates require input'},
                           {'used': 'none', 'exit': 0},

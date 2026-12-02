@@ -84,6 +84,14 @@ class VerdictTest(unittest.TestCase):
                 self.save(orch, worker)
                 self.assertFalse(self.verdict.exists())
 
+    def test_rejected_dispatch_is_never_saved_as_no_work(self):
+        self.write_verdict()
+        p = self.save({"action": "blocked_no_item", "outcome_token": "dispatch-rejected",
+                       "summary": "nothing\n(orchestrator picked x, which another lane holds — not dispatched)"},
+                      {"outcome": "bookkeeping", "summary": "orchestrator picked x, which another lane holds"})
+        self.assertIn("not carried forward", p.stdout)
+        self.assertFalse(self.verdict.exists())
+
     # ── check ─────────────────────────────────────────────────────────────────
 
     def test_unchanged_valid_verdict_still_skips(self):

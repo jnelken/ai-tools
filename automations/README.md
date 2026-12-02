@@ -259,6 +259,11 @@ orchestrator result — `kind: quota` with the provider, its limit text and rese
 bookkeeping, no pending plan and no carried-forward verdict. A valid `blocked-no-item` /
 `nothing-qualified` plan still keeps its bookkeeping.
 
+**A refused dispatch is a failed check, not "no work".** When `run.sh` refuses a planner's
+assignment (invalid or busy repo, wrong ticket, retired code-health pass, changed decision), the
+result's `outcome_token` is `dispatch-rejected`. The run records that outcome with the reason as its
+detail, counts it toward the error alert, and never saves it as a carried-forward no-work verdict.
+
 Skill sources of truth: [`SKILL.md`](../skills/advance-roadmap/SKILL.md) (router),
 [`ORCHESTRATOR.md`](../skills/conductor/ORCHESTRATOR.md),
 [`WORKER.md`](../skills/advance-roadmap/WORKER.md),

@@ -23,7 +23,8 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tokens  # noqa: E402
 
-ERROR_OUTCOMES = ("error", "failed", "incomplete", "shipped-deploy-failed")
+# dispatch-rejected: run.sh refused the planner's assignment, so nothing was checked or shipped.
+ERROR_OUTCOMES = ("error", "failed", "incomplete", "shipped-deploy-failed", "dispatch-rejected")
 SKIP_OUTCOMES = ("skipped-backoff", "skipped-quota", "skipped-lock", "skipped-unchanged", "skipped-superset")
 # A provider's usage ran out mid-run (planner banner, every worker over its gate or limited).
 # Not a tooling failure: it neither counts toward nor breaks an error streak, and never alerts.
@@ -145,7 +146,8 @@ def derive(a, orch, wstatus, wresult):
     if wresult:
         o = wresult.get("outcome") or ""
         if o == "bookkeeping":
-            return (orch.get("outcome_token") or "blocked-no-item"), ""
+            token = orch.get("outcome_token") or "blocked-no-item"
+            return token, (wresult.get("summary") or "")[:200] if token == "dispatch-rejected" else ""
         if o == "blocked-branch-left":
             return "blocked", wresult.get("summary", "")[:200]
         if o == "limit_hit":
@@ -322,6 +324,8 @@ def cmd_append(a):
         "review_sessions": [r["session_id"] for r in reviews if r.get("session_id")],
         "review_unresolved": (w.get("review") or {}).get("unresolved"),
         "review_limits": review_limits(reviews),
+        # WORKER.md Step 5a: each added/edited test shown to fail without the change.
+        "fail_first": w.get("fail_first") if isinstance(w.get("fail_first"), list) else None,
         "summary": ((o.get("summary") if w.get("provider") == "none" and w.get("outcome") == "bookkeeping"
                      else w.get("summary")) or o.get("summary") or "")[:1000],
         "slack_summary": (w.get("slack_summary") or "")[:400] or None,
