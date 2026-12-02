@@ -1,0 +1,1 @@
+{ "name": "agent-model-badge", "version": "0.1.0", "description": "Prefixes each agent row with its model and effort, e.g. 🤖 Opus 5 ⚡high · name" }
