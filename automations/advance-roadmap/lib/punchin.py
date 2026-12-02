@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sqlite3
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def primary_checkout(path):
     raise ValueError('workspace must be inside a Git checkout')
 
 
-def punch_in(workspace, ticket, session, model, provider):
+def punch_in(workspace, ticket, session, model, provider, *, automatic=False):
     # Record ownership in the primary checkout even when handed a linked worktree.
     root = primary_checkout(workspace)
     if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', session):
@@ -42,7 +43,18 @@ def punch_in(workspace, ticket, session, model, provider):
     # Follow the same precedence as pick-up. Never write through an existing symlink.
     claude = root / '.claude' / 'IN_PROGRESS.md'
     target = claude if claude.exists() or claude.is_symlink() else root / 'IN_PROGRESS.md'
-    if target.is_symlink():
+    if automatic:
+        def ignored(path):
+            return subprocess.run(
+                ['git', '-C', str(root), 'check-ignore', '-q', '--', str(path)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ).returncode == 0
+        if not ignored(target):
+            if not ignored(claude) or claude.parent.is_symlink():
+                return None
+            claude.parent.mkdir(exist_ok=True)
+            target = claude
+    if target.is_symlink() or target.parent.is_symlink():
         raise ValueError('IN_PROGRESS.md is a symlink')
     lock = Path(tempfile.gettempdir()) / ('agent-punch-in-' + hashlib.sha256(os.fsencode(root)).hexdigest() + '.lock')
     marker = f'<!-- agent-work:{session} -->'
@@ -57,6 +69,10 @@ def punch_in(workspace, ticket, session, model, provider):
             stop = original.find(end, start + len(marker))
             if stop < 0:
                 raise ValueError('incomplete existing session marker')
+            if automatic:
+                # The tool hook can run alongside the launcher or manual punch-in.
+                # Preserve the existing ticket, model selection and handoff details.
+                return target
             updated = original[:start] + entry + original[stop + len(end):]
         else:
             updated = original.rstrip() + '\n\n' + entry + '\n'

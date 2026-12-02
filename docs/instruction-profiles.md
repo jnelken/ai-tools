@@ -80,3 +80,19 @@ The supervisor inherits stdio/cwd, forwards termination signals, preserves the C
 exit status, and never adds model instructions or tools. Codex remains exec-based.
 See [quota snapshots](../hooks/README.md#claude-quota-snapshots) for log access,
 freshness, account-wide attribution and forced-kill limitations.
+
+## Work ownership hooks
+
+The development dotfiles register the shared `hooks/work-punchin.py` adapter for
+Codex patches, Claude file edits, Cursor file edits, and literal output redirects in
+simple shell commands. It records the provider session in the primary checkout only
+when an ignored handoff path is available. The hook leaves an existing entry intact.
+Use the shared development instructions to supply or correct the ticket and to cover
+writes performed by scripts or tools the hook cannot identify. Model aliases such as
+Cursor's `auto` are the selection reported by the harness. A missing model is recorded
+as `unknown`.
+
+Codex requires trust for a newly installed hook. Open `/hooks` in a fresh local
+Codex session and review the work ownership entry. Cursor cloud agents have their
+own configuration and do not inherit the local dotfiles. Explicit runtime profiles
+continue to disable development hooks.
