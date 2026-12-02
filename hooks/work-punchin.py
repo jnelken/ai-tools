@@ -6,6 +6,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -17,7 +18,44 @@ def git(cwd, *args):
     return subprocess.run(['git', '-C', str(cwd), *args], capture_output=True, text=True)
 
 
-def claude_model(data):
+def claude_model_cache(session):
+    if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', session) or session in ('.', '..'):
+        raise ValueError('invalid session ID')
+    return Path.home() / '.cache/agent-punchin/claude' / session
+
+
+def claude_lifecycle(data, session):
+    event = data.get('hook_event_name')
+    if event not in ('SessionStart', 'PostModelSwitch', 'SessionEnd'):
+        return False
+    path = claude_model_cache(session)
+    model = data.get('to_model') or data.get('model')
+    if event == 'SessionEnd' or not model:
+        path.unlink(missing_ok=True)
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as out:
+            temporary = Path(out.name)
+            try:
+                out.write(model)
+                out.close()
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
+    return True
+
+
+def claude_model(data, session):
+    model = transcript_model(data)
+    if model:
+        return model
+    try:
+        return claude_model_cache(session).read_text()
+    except FileNotFoundError:
+        return None
+
+
+def transcript_model(data):
     transcript = data.get('transcript_path')
     tool_id = data.get('tool_use_id')
     if not transcript or not tool_id:
@@ -66,8 +104,13 @@ def targets(tool, args):
 def record(provider, data):
     if os.environ.get('AGENT_PROFILE', '').startswith('runtime/'):
         return
+    # Cursor may also run this command as an imported Claude Code hook.
+    if data.get('cursor_version') and data.get('conversation_id'):
+        provider = 'cursor'
     session = data.get('conversation_id') if provider == 'cursor' else data.get('session_id')
     if not session:
+        return
+    if provider == 'claude' and claude_lifecycle(data, session):
         return
     args = data.get('tool_input') or {}
     roots = data.get('workspace_roots') or []
@@ -91,7 +134,7 @@ def record(provider, data):
         return
     model = data.get('model_id') or data.get('model')
     if not model and provider == 'claude':
-        model = claude_model(data)
+        model = claude_model(data, session)
     for workspace in workspaces:
         punch_in(workspace, 'none', session, model or 'unknown', provider, automatic=True)
 
