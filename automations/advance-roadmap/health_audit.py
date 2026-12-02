@@ -121,8 +121,10 @@ def review(activity):
     prompt = (
         "Review these advance-roadmap health metrics in at most four short sentences. "
         "Name operational failures, distinguish normal idle/quota states from failures, and "
-        "suggest a concrete follow-up if needed. Use only this evidence. Missing dated events "
-        "do not establish that the scheduler did not run.\n" + json.dumps(activity)
+        "suggest a concrete follow-up if needed. Use only this evidence. A scheduler unit can "
+        "include multiple attempts, and blocked-no-item does not establish that the roadmap is "
+        "empty. Missing dated events do not establish that the scheduler did not run.\n"
+        + json.dumps(activity)
     )
     for name, command in (
         ("Opus", ["claude", "-p", "--model", "opus", prompt]),
