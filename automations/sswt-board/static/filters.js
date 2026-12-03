@@ -72,6 +72,21 @@
     SB.render();
   };
 
+  // Drop host and repo filters that no longer have a chip (a repo whose last card was
+  // reaped, a host removed), so nothing stays hidden behind a filter Jake can't see.
+  F.prune = function () {
+    const d = SB.data;
+    if (!d) return;
+    const hosts = new Set((d.hosts || []).map((x) => x.name));
+    const repos = new Set(SB.cards().map((c) => c.project).filter(Boolean));
+    const keepH = [...F.hosts].filter((n) => hosts.has(n));
+    const keepR = [...F.repos].filter((n) => repos.has(n));
+    if (keepH.length === F.hosts.size && keepR.length === F.repos.size) return;
+    F.hosts = new Set(keepH);
+    F.repos = new Set(keepR);
+    save();
+  };
+
   function toggle(set, value) {
     const next = new Set(set);
     if (next.has(value)) next.delete(value); else next.add(value);

@@ -170,6 +170,7 @@
       if (!r.ok) throw new Error(d.error || r.status);
       SB.data = d;
       SB.fetchedAt = Date.now();
+      SB.filters.prune();
       SB.render();
     } catch (e) {
       document.getElementById("banners").replaceChildren(h("div", { class: "banner" }, "Board unreachable: " + e.message));
