@@ -85,9 +85,29 @@ For the style count, fold a value used once into its neighbour unless a source s
 - Never write "screenshots confirm" for something the screenshot cannot show. A screenshot is evidence only when the changed element appears beside its siblings with populated data.
 - State the counts: surfaces measured, findings fixed, findings answered as purposeful (with the source), surfaces not measured.
 
+## Evidence checklist (before any "ready" or "done" report on UI work)
+
+Applies to your own work and to work a dispatched agent hands back. A pile of screenshots is not coverage: woodrow #2067 came back with 14, and none showed the menu it had changed.
+
+1. List every visible change that was asked for, one row each, from the request, the brief and the PR description: not from the screenshots.
+2. Beside each, name the one screenshot, story or measured surface that shows it, and open that file. A name such as `filter-dropdown.png` proves nothing until you have looked at it.
+3. A row counts as shown only if the changed element is visible beside its siblings with populated data. Otherwise mark it `not checked`, then check it (preview, story, census) or report it as not checked.
+4. Put the table in the report:
+
+```
+| change asked for | shown by | result |
+|---|---|---|
+| Owner as an Add filter row | story: addfiltermenu--open-with-every-dimension (census) | uniform, 5 rows |
+| Shared with me removed from the menu | shared-within-owner.png | shown |
+| Relation filter back | none | not checked |
+```
+
+Say "ready" only when no row is `not checked`, or name those rows in the same sentence.
+
 ## Briefing an implementing agent
 
-When handing UI work to another agent, include these two lines in the brief:
+When handing UI work to another agent, include these lines in the brief:
 
 - "A new item in an existing menu, list, chip row or toolbar must go through the same row component as its siblings. Add or update a story showing the control with every sibling present."
 - "Evidence screenshots must show the changed element beside its siblings with populated data."
+- "End your report with a table: each change asked for, beside the screenshot or story that shows it. A change with none is listed as not shown."

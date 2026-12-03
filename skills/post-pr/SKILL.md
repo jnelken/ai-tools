@@ -378,6 +378,7 @@ Per target, one block:
 Concentro-Inc/api#1271
 - Review: clean after 3 rounds
 - CI: 4 checks, all pass
+- Evidence: 4 of 4 visible changes shown (or: 3 of 4, not checked: <change>; n/a (no visible change))
 - Preview: woodrow only — set (or: already set, n/a (not visible in a preview))
 - Deferral: not deferrable (or: deferrable (docs only), new woodrow bundle, releases Fri 2026-11-20 16:00 EST; deferrable (tests only), today's woodrow bundle, releases …; own deferred entry (conflicts with bundle #N: …); skipped (--now); skipped (flusher not loaded))
 - Slack: queued for next :00/:30 window (or: deferred to the Fri 16:00 EST release, queued (holds for sibling woodrow#N), queued (paired with sibling api#N), posted (flusher not loaded — immediate), posted (--now), skipped, already in dedup state, not announced (internal-tools))
@@ -396,12 +397,15 @@ For a sub-PR (step 3.5 classified it internal-only), report the trunk merge in p
 Concentro-Inc/woodrow#1555
 - Review: clean after 2 rounds
 - CI: 1 check (label), pass — unit-tests/e2e-tests don't run against a non-main base
+- Evidence: 2 of 2 visible changes shown (or: not checked: <change>; n/a)
 - Base: feature/vde-airtable-parity (not the default branch) — sub-PR, not announced
 - Deferral: stacked into #1971 (today's woodrow bundle) — only when step 3.4 retargeted it; the bundle's body gained a Stacked follow-ups line
 - Merged into feature/vde-airtable-parity (merge commit abc1234); trunk PR #1500 now carries it
 - Queue / Product update: skipped (step 3.5 gate)
 - Reap: sswt + local branch deleted (or: skipped — <which check>)
 ```
+
+**Evidence line (PRs with a visible change).** Build it from [[ui-hygiene]]'s evidence checklist: every visible change the PR was asked to make, each beside the screenshot, story or measured surface that shows it beside its siblings with populated data. A change with nothing showing it is `not checked`, named in the line and in the PR comment. Never report a count of screenshots in its place (woodrow #2067: 14 screenshots, none of the changed menu).
 
 Post this report on the PR before the reap (step 3.7), since the reap closes the terminal it was printed in.
 

@@ -25,6 +25,10 @@ From Jake's replies to Decisions blocks, 2026-10-29 to 2026-11-20 (about 1,170 d
 Not automated, whatever the accept rate: spec or design choices, QA ownership, scope, flags and env, deploys, ticket filing, agent spawning, peer-review fallback, and anything touching secrets, vault recipients or prod data. internal-tools PRs are enqueued with the `merge-queued` label (`/post-pr` does it) and land in 15-minute slots (:00/:15/:30/:45) as one rollup PR, so Koyeb deploys once per slot: never merge an internal-tools PR individually to dodge the slot unless Jake explicitly says to, and `/release --merge-now` is the urgent escape hatch.
 
 
+## UI sign-off
+
+Before telling me UI work is ready, done or ready to QA, whether you built it or a dispatched agent did, run the `ui-hygiene` skill's evidence checklist: each visible change asked for, beside the screenshot, story or measurement that shows it next to its siblings with populated data. Open every file you cite. Anything without one is reported as not checked in the same message. If you notice sibling items built two different ways while reading code for any reason, say so then.
+
 ## Secrets and `.env` files
 
 Env-var secrets come from local, git-ignored `.env` files (the 1Password vault `ENV` is the source of truth). Never print values. **On an agent host (jake2, any Mac driven remotely), never run `op`**: it needs Touch ID at the keyboard and only times out; ask Jake to run `zsh-secrets scratch pull <NAME>` instead. Read `~/.ai-tools/instructions/reference/secrets-env.md` before pulling, rotating, moving or writing any secret.
