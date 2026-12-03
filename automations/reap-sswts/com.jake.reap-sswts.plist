@@ -13,11 +13,11 @@
 		<string>exec "$HOME/.ai-tools/bin/script-automation" reap-sswts reap.py</string>
 	</array>
 
-	<!-- Once a day at 07:00 (a missed run fires on wake). The 60-minute idle grace lives in reap.py (REAP_SSWTS_GRACE_MIN). -->
+	<!-- Once a day at 10:00 (a missed run fires on wake). The 60-minute idle grace lives in reap.py (REAP_SSWTS_GRACE_MIN). -->
 	<key>StartCalendarInterval</key>
 	<dict>
 		<key>Hour</key>
-		<integer>7</integer>
+		<integer>10</integer>
 		<key>Minute</key>
 		<integer>0</integer>
 	</dict>

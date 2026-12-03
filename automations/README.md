@@ -672,7 +672,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.pr-review-batch
 
 ## `reap-sswts`
 
-Once a day at 07:00 (a missed run fires on wake), `reap.py` looks at this machine's Superset tabs (local host only) and acts
+Once a day at 10:00 (a missed run fires on wake), `reap.py` looks at this machine's Superset tabs (local host only) and acts
 on Claude tabs whose transcript ends on a ⛏️ sign-off at least an hour old
 (`REAP_SSWTS_GRACE_MIN`), with the agent idle and nothing typed since. Replying to the
 session, even after the glyph, cancels it. No model calls; it is plain checks plus the CLI.

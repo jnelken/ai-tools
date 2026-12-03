@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reap Superset sessions whose work is done: a ⛏️ sign-off, or a merged PR.
 
-Launched once a day (07:00) by launchd (com.jake.reap-sswts). For every Claude tab
+Launched once a day (10:00) by launchd (com.jake.reap-sswts). For every Claude tab
 on this machine whose transcript ends on a ⛏️ sign-off that is at least
 --grace-min old (default 60), and that is idle, with nothing typed since:
 
