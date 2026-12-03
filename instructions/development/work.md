@@ -33,6 +33,10 @@ Before telling me UI work is ready, done or ready to QA, whether you built it or
 
 Env-var secrets come from local, git-ignored `.env` files (the 1Password vault `ENV` is the source of truth). Never print values. **On an agent host (jake2, any Mac driven remotely), never run `op`**: it needs Touch ID at the keyboard and only times out; ask Jake to run `zsh-secrets scratch pull <NAME>` instead. Read `~/.ai-tools/instructions/reference/secrets-env.md` before pulling, rotating, moving or writing any secret.
 
+## Launching Claude from a script or another agent
+
+Agents run Claude on the signed-in session, never on an API key. `~/.zsh_secrets` exports `ANTHROPIC_API_KEY` into every zsh, and print mode (`claude -p`) always uses that variable when it is set, so a plain `claude -p …` started by Codex or a script fails with "Invalid API key · Fix external API key". Launch it as `env -u ANTHROPIC_API_KEY claude -p …`. Claude Code has no setting that prefers the sign-in over the variable (checked against its docs, 2026-12-03). Do not try to repair or replace the key, and do not report the review as blocked on it.
+
 
 ## Datadog
 
