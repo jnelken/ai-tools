@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Orchestrator overrides for the sswt board.
+
+    sswt-board set <workspace|branch> <column> [--reason TEXT] [--ttl 24h]
+    sswt-board clear <workspace|branch>
+    sswt-board list [--json]
+
+An override pins a card to a column (shown with ✋) until its derived stage changes from what
+it was when the override was set, or the TTL passes, whichever comes first. The board server
+records the derived stage on its next poll. Columns: planning, prepr, implementing, pr_open,
+postpr, queued, posted, merged (or their labels, e.g. "PR open").
+Writes ~/.claude/state/sswt-board/overrides.json ($SSWT_BOARD_OVERRIDES).
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import stages as S  # noqa: E402
+
+
+def parse_ttl(text):
+    m = re.fullmatch(r"(\d+)\s*([smhd]?)", (text or "").strip().lower())
+    if not m:
+        raise argparse.ArgumentTypeError(f"bad --ttl {text!r}: use e.g. 90m, 24h, 2d")
+    return int(m.group(1)) * {"": 3600, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+
+
+def fmt_age(epoch, now):
+    s = int(epoch - now)
+    sign = "in " if s >= 0 else ""
+    s = abs(s)
+    span = (f"{s // 86400}d" if s >= 86400 else f"{s // 3600}h" + (f"{s % 3600 // 60}m" if s % 3600 >= 60 else "")
+            if s >= 3600 else f"{s // 60}m")
+    return sign + span + ("" if sign else " ago")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="sswt-board", description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("set", help="pin a card to a column")
+    p.add_argument("key", help="workspace id, branch or workspace name")
+    p.add_argument("column")
+    p.add_argument("--reason")
+    p.add_argument("--ttl", type=parse_ttl, default=parse_ttl("24h"), help="default 24h")
+    p = sub.add_parser("clear", help="drop a card's override")
+    p.add_argument("key")
+    p = sub.add_parser("list", help="show current overrides")
+    p.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+
+    data = S.load_overrides()
+    now = time.time()
+    if a.cmd == "set":
+        col = S.column_id(a.column)
+        if not col:
+            ap.error(f"unknown column {a.column!r}; one of: " + ", ".join(c for c, _ in S.COLUMNS))
+        data[a.key] = S.new_override(col, a.reason, a.ttl, now)
+        S.save_overrides(data)
+        print(f"✋ {a.key} held in {S.LABELS[col]} for {fmt_age(now + a.ttl, now)[3:]} or until its stage changes")
+    elif a.cmd == "clear":
+        if data.pop(a.key, None) is None:
+            print(f"no override for {a.key}", file=sys.stderr)
+            return 1
+        S.save_overrides(data)
+        print(f"cleared {a.key}")
+    elif a.json:
+        print(json.dumps(data, indent=2, sort_keys=True))
+    elif not data:
+        print("no overrides")
+    else:
+        for key, ov in sorted(data.items()):
+            exp = f"expires {fmt_age(ov['expires_at'], now)}" if ov.get("expires_at") else "no expiry"
+            since = ov.get("derived_at_set") or "(next poll)"
+            print(f"{key}  →  {S.LABELS.get(ov.get('column'), ov.get('column'))}  · derived at set: {since} · {exp}"
+                  + (f" · {ov['reason']}" if ov.get("reason") else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.jake.sswt-board</string>
+
+	<!-- Serves the sswt lifecycle board at http://127.0.0.1:8425/ (open it in the Superset
+	     right-sidebar browser pane). Optionally on the tailnet, read-only:
+	       tailscale serve --bg --set-path /board http://127.0.0.1:8425
+	     Install / reload (stop any hand-started serve.py on 8425 first):
+	       ln -sf ~/.ai-tools/automations/sswt-board/com.jake.sswt-board.plist ~/Library/LaunchAgents/
+	       launchctl bootout gui/$(id -u)/com.jake.sswt-board
+	       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.sswt-board.plist -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>/Users/jake/.claude/automations/sswt-board/serve.py</string>
+	</array>
+
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/Users/jake/.paradev/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Users/jake/.local/bin</string>
+	</dict>
+
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+
+	<key>StandardOutPath</key>
+	<string>/Users/jake/.claude/automations/sswt-board/server.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/jake/.claude/automations/sswt-board/server.log</string>
+</dict>
+</plist>

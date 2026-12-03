@@ -761,6 +761,13 @@ section_automations() {
       done
     done
   done
+  # sswt-board's override CLI has no extension, so the loop above skips it.
+  local board_cli="$SRC_ROOT/automations/sswt-board/sswt-board"
+  if [ -f "$board_cli" ]; then
+    link_one "$board_cli" "$CLAUDE_DIR/automations/sswt-board/sswt-board" "automation script"
+    mkdir -p "$HOME/.local/bin"
+    link_one "$board_cli" "$HOME/.local/bin/sswt-board" "sswt-board CLI"
+  fi
   if [ "$QUIET" -eq 0 ]; then
     echo ""
     echo "  Note: scheduling (launchd plists) isn't symlinked and doesn't auto-install —"

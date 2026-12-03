@@ -179,6 +179,7 @@ Hooks need extra wiring in `~/.claude/settings.json` — see [`hooks/README.md`]
 | [`machine-status`](automations/machine-status) | Always on (launchd) | A read-only page of this Mac's health — the dotfiles daemons, Tailscale, Superset, disk, uptime, power, sleep and AI provider gates — at `/status` on the tailnet |
 | [`pr-review-batch`](automations/pr-review-batch) | Every 5 min (launchd), posts on :00/:30 | Release PRs queued by `/post-pr` to `#pr-review` in batches, one message per PR, then badge, undraft and enable auto-merge; no model calls |
 | [`reap-sswts`](automations/reap-sswts) | Daily 10:00 (launchd) | Tear down sswts whose PR merged (tree clean, HEAD carried by the PR) once their Claude tabs are idle for an hour or signed off ⛏️, and close ⛏️ root-checkout tabs; no model calls |
+| [`sswt-board`](automations/sswt-board) | Always on (launchd) | A Trello-style board of every Superset workspace on every host in its lifecycle column (Planning → Merged), with Needs-Jake badges, Decisions answered from the card, and one-click Focus, /post-pr, Release and Reap, at `127.0.0.1:8425` |
 | [`wrapup-repos`](automations/wrapup-repos) | Sunday 2:45am, weekly (launchd) | Headlessly wrap up in-progress work in one repo via the `wrapup-repos` skill |
 
 Scheduling (the launchd plist) needs manual per-machine setup — see [`automations/README.md`](automations/README.md).

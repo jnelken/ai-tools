@@ -40,7 +40,7 @@ runner: it runs `claude -p "/<skill> unattended" --permission-mode dontAsk` from
   one-line wrapper around the runner, kept as the stable entry point that `post-pr` and
   `pr-review-gaps` call. A 5-minute flusher stays out of `claude -p` on purpose: that would be a
   model session per run.
-- **Neither yet:** `machine-status` (a server) and `advance-roadmap` (a scheduler with its own queue).
+- **Neither yet:** `machine-status` and `sswt-board` (servers) and `advance-roadmap` (a scheduler with its own queue).
 - **A skill's `allowed-tools` also applies when it runs on demand.** It only adds approvals, so a broad
   list (`wrapup-repos` allows all of `Bash`) pre-approves those tools for the whole interactive run too.
 
@@ -535,6 +535,45 @@ tailscale serve --bg --set-path /status http://127.0.0.1:8423
 
 Tests: `python3 -m unittest discover -s automations/machine-status/tests`.
 
+## `sswt-board`
+
+A read-only-by-default board at `http://127.0.0.1:8425/` (`serve.py`, stdlib only): every Superset
+worktree workspace (sswt) on every online host is a card in its lifecycle column. Open it in the
+Superset right-sidebar browser pane beside the orchestrator session. Root checkouts are left off.
+
+- **Columns** come from the ordered `RULES` table in `stages.py` (first match wins): Merged, Posted +
+  auto-merge (📣 badge or auto-merge), Queued for #pr-review (`<!-- pr-review-queued -->`, or
+  internal-tools' `merge-queued` label), /post-pr running (`post-pr-marks` in the git dir), PR open,
+  Pre-PR (a remote host's no-PR workspace), Implementing (net-new vs main or dirty), Planning.
+  Sub-PRs into a trunk skip the #pr-review columns; internal-tools never reaches Posted.
+- **Needs Jake** (any column): 🛑 in the tab title, a blocked agent, a host.db permission prompt, an
+  `AskUserQuestion` dialog, changes requested, or a pending `❖ Decisions` block.
+- **Data:** per host `paradev snapshot`, `workspaces list` and `projects list`; per repo two `gh pr
+  list` calls (open PRs with body and checks, all states without; one call with everything 502s),
+  cached 60 s; local host.db, git and transcript tails; remote screen reads (`terminals read`) for
+  Decisions. Recomputed in the background every 15 s; a failing host or repo is a banner and its last
+  good data is reused.
+- **Detail pane:** click a card or use ↑/↓ (←/→ between columns in Columns layout). It holds the full
+  Decisions with letter picks (type the letter), `go` (every recommended option) and Send (Enter),
+  the card's facts and its actions.
+- **Actions** (`POST /api/action`, per-launch token, exact Host and Origin, refused via `*.ts.net`):
+  Focus (`open superset://v2-workspace/<id>`), /post-pr and Send (`paradev terminals send` text, then
+  `--keys enter`, each under a 30 s timer; refused while the agent works or once the Decisions block
+  changed), Reap (`reap.py --workspace`, gates previewed first; this Mac only), Release (`release.py
+  <url>`; this Mac's queue only) and Clear hold. `SSWT_BOARD_DRY_RUN=1` logs each command instead of
+  running it. Actions are logged to `~/.claude/automations/sswt-board/actions.log`.
+- **Overrides:** `sswt-board set <workspace|branch> <column> [--reason …] [--ttl 24h]`, `clear`,
+  `list`. An override shows ✋ until the derived stage moves off what it was when set, or the TTL
+  passes (`~/.claude/state/sswt-board/overrides.json`).
+
+```sh
+ln -sf ~/.ai-tools/automations/sswt-board/com.jake.sswt-board.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.sswt-board.plist
+tailscale serve --bg --set-path /board http://127.0.0.1:8425   # optional, read-only
+```
+
+Tests: `python3 -m unittest discover -s automations/sswt-board/tests`.
+
 ## `pr-review-batch`
 
 The team's `#pr-review` capacity is limited, so `/post-pr` no longer posts a finished PR
@@ -689,6 +728,10 @@ session, even after the glyph, cancels it. No model calls; it is plain checks pl
   Root checkouts are never touched by this pass.
 - **Root checkout** (non-worktree type, the project's own path, or `main`/`master`): closes
   the ⛏️ tab's terminal only, like `/self-destruct` in a root checkout. The workspace and clone are never touched.
+
+`reap.py --workspace <id> [--check]` is the sswt board's one-click Reap: the same gates for one
+workspace minus the sign-off and grace (a worktree, no tab busy, the merged/clean/carried checks),
+printed as a JSON checklist. `--check` stops there and never tears down.
 
 Every skip is logged with its reason to `~/.claude/automations/reap-sswts/logs/reap.log`.
 Preview with `~/.claude/automations/reap-sswts/run.sh --dry-run` (prints to the terminal).
