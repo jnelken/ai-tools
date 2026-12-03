@@ -672,7 +672,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.pr-review-batch
 
 ## `reap-sswts`
 
-Every 10 minutes, `reap.py` looks at this machine's Superset tabs (local host only) and acts
+Once a day at 07:00 (a missed run fires on wake), `reap.py` looks at this machine's Superset tabs (local host only) and acts
 on Claude tabs whose transcript ends on a ⛏️ sign-off at least an hour old
 (`REAP_SSWTS_GRACE_MIN`), with the agent idle and nothing typed since. Replying to the
 session, even after the glyph, cancels it. No model calls; it is plain checks plus the CLI.
@@ -683,6 +683,10 @@ session, even after the glyph, cancels it. No model calls; it is plain checks pl
   reapable ⛏️ Claude tab or an idle shell prompt, the tree is clean, the branch has a
   MERGED PR and no OPEN one, `HEAD` is a commit that PR carried, and no gitignored
   `IN_PROGRESS.md` would go with it. It also drops the PR's `pr-review-posted.jsonl` entry.
+- **Merge-driven pass:** an sswt with no ⛏️ tab is still reaped when every Claude tab is idle
+  with no transcript activity for the grace period and the same merged/clean/carried gates
+  hold, so a PR announced to `#pr-review` that merges after its run ended gets cleaned up.
+  Root checkouts are never touched by this pass.
 - **Root checkout** (non-worktree type, the project's own path, or `main`/`master`): closes
   the ⛏️ tab's terminal only, like `/self-destruct` in a root checkout. The workspace and clone are never touched.
 
