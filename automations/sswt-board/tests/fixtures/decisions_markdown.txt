@@ -1,0 +1,14 @@
+**Verdict**
+The widget renders. Committed and pushed `abc1234`.
+
+`❖ Decisions ───────────────────────────────────`
+Ship the widget to everyone now? [IN_PROGRESS]
+  **`X`** Yes: flip the flag for all users (recommended)
+  **`Y`** Keep it behind the flag for a week
+  **`Z`** Drop it
+
+What should the cleanup job delete? (held)
+  **`A`** Only rows older than 30 days (recommended)
+  **`B`** Drop it
+
+🛑 Rollout needs your call

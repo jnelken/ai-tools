@@ -1,0 +1,934 @@
+[
+ {
+  "name": "merged",
+  "expect": "merged",
+  "card": {
+   "id": "00000000-0000-4000-8000-404797930704",
+   "name": "merged",
+   "branch": "feat/merged",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "MERGED",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "merged wins over badge",
+  "expect": "merged",
+  "card": {
+   "id": "00000000-0000-4000-8000-436874298563",
+   "name": "merged-badge",
+   "branch": "feat/merged-badge",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "MERGED",
+    "isDraft": false,
+    "body": "📣 **Posted to Slack**",
+    "autoMerge": true,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "posted by badge",
+  "expect": "posted",
+  "card": {
+   "id": "00000000-0000-4000-8000-093211492938",
+   "name": "badge",
+   "branch": "feat/badge",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "x\n📣 **Posted to Slack** in #pr-review",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "posted by auto-merge",
+  "expect": "posted",
+  "card": {
+   "id": "00000000-0000-4000-8000-684496644017",
+   "name": "automerge",
+   "branch": "feat/automerge",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": true,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "posted wins over queued marker",
+  "expect": "posted",
+  "card": {
+   "id": "00000000-0000-4000-8000-597333940678",
+   "name": "both",
+   "branch": "feat/both",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "<!-- pr-review-queued -->",
+    "autoMerge": true,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "queued by marker",
+  "expect": "queued",
+  "card": {
+   "id": "00000000-0000-4000-8000-826943968685",
+   "name": "queued",
+   "branch": "feat/queued",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "<!-- pr-review-queued -->",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "queued deferred",
+  "expect": "queued",
+  "card": {
+   "id": "00000000-0000-4000-8000-348798008652",
+   "name": "deferred",
+   "branch": "feat/deferred",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "<!-- pr-review-queued --><!-- pr-review-deferred -->",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "internal-tools queued by label",
+  "expect": "queued",
+  "card": {
+   "id": "00000000-0000-4000-8000-070698433240",
+   "name": "it-queued",
+   "branch": "feat/it-queued",
+   "project": "internal-tools",
+   "repo": "acme/internal-tools",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [
+     "merge-queued"
+    ],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "internal-tools never posted",
+  "expect": "pr_open",
+  "card": {
+   "id": "00000000-0000-4000-8000-227204519588",
+   "name": "it-auto",
+   "branch": "feat/it-auto",
+   "project": "internal-tools",
+   "repo": "acme/internal-tools",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": true,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "label alone does not queue outside internal-tools",
+  "expect": "pr_open",
+  "card": {
+   "id": "00000000-0000-4000-8000-459043178322",
+   "name": "label-elsewhere",
+   "branch": "feat/label-elsewhere",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [
+     "merge-queued"
+    ],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "post-pr marks with open PR",
+  "expect": "postpr",
+  "card": {
+   "id": "00000000-0000-4000-8000-143063169957",
+   "name": "postpr",
+   "branch": "feat/postpr",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "net-new",
+    "post_pr_marks": true
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "post-pr marks before the PR exists",
+  "expect": "postpr",
+  "card": {
+   "id": "00000000-0000-4000-8000-784325906967",
+   "name": "postpr-nopr",
+   "branch": "feat/postpr-nopr",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": null,
+   "git": {
+    "dirty": false,
+    "net_new": "net-new",
+    "post_pr_marks": true
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "queued wins over marks",
+  "expect": "queued",
+  "card": {
+   "id": "00000000-0000-4000-8000-169160840948",
+   "name": "queued-marks",
+   "branch": "feat/queued-marks",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "<!-- pr-review-queued -->",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": true
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "draft PR open",
+  "expect": "pr_open",
+  "card": {
+   "id": "00000000-0000-4000-8000-351538442825",
+   "name": "draft",
+   "branch": "feat/draft",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": true,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "ready PR open",
+  "expect": "pr_open",
+  "card": {
+   "id": "00000000-0000-4000-8000-178055366188",
+   "name": "ready",
+   "branch": "feat/ready",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "sub-PR with auto-merge stays PR open",
+  "expect": "pr_open",
+  "card": {
+   "id": "00000000-0000-4000-8000-510634820741",
+   "name": "sub-auto",
+   "branch": "feat/sub-auto",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": true,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "trunk/big",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "sub-PR with queued marker stays PR open",
+  "expect": "pr_open",
+  "card": {
+   "id": "00000000-0000-4000-8000-153481890397",
+   "name": "sub-queued",
+   "branch": "feat/sub-queued",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "<!-- pr-review-queued -->",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "trunk/big",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "sub-PR merged",
+  "expect": "merged",
+  "card": {
+   "id": "00000000-0000-4000-8000-117010813206",
+   "name": "sub-merged",
+   "branch": "feat/sub-merged",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": {
+    "number": 101,
+    "state": "MERGED",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "trunk/big",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "remote with no PR is Pre-PR",
+  "expect": "prepr",
+  "card": {
+   "id": "00000000-0000-4000-8000-500976267477",
+   "name": "remote",
+   "branch": "feat/remote",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac2",
+   "local": false,
+   "pr": null,
+   "git": null,
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "remote with open PR",
+  "expect": "pr_open",
+  "card": {
+   "id": "00000000-0000-4000-8000-317780750804",
+   "name": "remote-pr",
+   "branch": "feat/remote-pr",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": false,
+   "pr": {
+    "number": 101,
+    "state": "OPEN",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": null,
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "remote merged",
+  "expect": "merged",
+  "card": {
+   "id": "00000000-0000-4000-8000-750206765757",
+   "name": "remote-merged",
+   "branch": "feat/remote-merged",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": false,
+   "pr": {
+    "number": 101,
+    "state": "MERGED",
+    "isDraft": false,
+    "body": "Summary",
+    "autoMerge": false,
+    "reviewDecision": "REVIEW_REQUIRED",
+    "labels": [],
+    "baseRefName": "main",
+    "checks": "pass",
+    "url": "https://github.com/acme/app/pull/101"
+   },
+   "git": null,
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "implementing by net-new commits",
+  "expect": "implementing",
+  "card": {
+   "id": "00000000-0000-4000-8000-081323794630",
+   "name": "netnew",
+   "branch": "feat/netnew",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": null,
+   "git": {
+    "dirty": false,
+    "net_new": "net-new",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "implementing by dirty tree",
+  "expect": "implementing",
+  "card": {
+   "id": "00000000-0000-4000-8000-005701708406",
+   "name": "dirty",
+   "branch": "feat/dirty",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": null,
+   "git": {
+    "dirty": true,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "implementing by merge conflicts",
+  "expect": "implementing",
+  "card": {
+   "id": "00000000-0000-4000-8000-974585708372",
+   "name": "conflicts",
+   "branch": "feat/conflicts",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": null,
+   "git": {
+    "dirty": false,
+    "net_new": "conflicts",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "planning: clean, nothing new",
+  "expect": "planning",
+  "card": {
+   "id": "00000000-0000-4000-8000-598303173694",
+   "name": "fresh",
+   "branch": "feat/fresh",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": null,
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
+ },
+ {
+  "name": "planning with plan chip",
+  "expect": "planning",
+  "card": {
+   "id": "00000000-0000-4000-8000-193730841846",
+   "name": "plan",
+   "branch": "feat/plan",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": null,
+   "git": {
+    "dirty": false,
+    "net_new": "empty",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ],
+   "plan": true
+  }
+ },
+ {
+  "name": "closed PR falls back to implementing",
+  "expect": "implementing",
+  "card": {
+   "id": "00000000-0000-4000-8000-500227864901",
+   "name": "closed",
+   "branch": "feat/closed",
+   "project": "app",
+   "repo": "acme/app",
+   "host": "mac1",
+   "local": true,
+   "pr": null,
+   "git": {
+    "dirty": false,
+    "net_new": "net-new",
+    "post_pr_marks": false
+   },
+   "terminals": [
+    {
+     "id": "t-1",
+     "glyph": "✅",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ],
+   "closed_pr": 99
+  }
+ }
+]

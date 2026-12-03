@@ -1,0 +1,23 @@
+  Verdict
+  The widget renders. Committed and pushed abc1234.
+
+  ❖ Decisions ───────────────────────────────────
+  Ship the widget to everyone now, or hold it behind the flag until the second team has finished
+  their review of the copy?
+    D Yes: flip the flag for all users and announce it in the channel, since both teams signed off
+      already (recommended)
+    E Keep it behind the flag for a week
+    F Drop it
+
+  Rename the setting?
+    G Yes: call it "density" everywhere
+      (recommended)
+    H Drop it
+
+  ⏳  Rollout waiting on Jake
+
+✻ Worked for 2m 10s
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  🤖  Model ⚡high   │ ✅  clean
