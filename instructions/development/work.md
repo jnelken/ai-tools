@@ -35,7 +35,7 @@ Env-var secrets come from local, git-ignored `.env` files (the 1Password vault `
 
 ## Launching Claude from a script or another agent
 
-Agents run Claude on the signed-in session, never on an API key. `~/.zsh_secrets` exports `ANTHROPIC_API_KEY` into every zsh, and print mode (`claude -p`) always uses that variable when it is set, so a plain `claude -p …` started by Codex or a script fails with "Invalid API key · Fix external API key". Launch it as `env -u ANTHROPIC_API_KEY claude -p …`. Claude Code has no setting that prefers the sign-in over the variable (checked against its docs, 2026-12-03). Do not try to repair or replace the key, and do not report the review as blocked on it.
+Agents run Claude on the signed-in session, never on an API key. Print mode (`claude -p`) always uses `ANTHROPIC_API_KEY` when that variable is set, and Claude Code has no setting that prefers the sign-in (checked against its docs, 2026-12-03). So `~/.zsh_secrets` keeps Jake's Anthropic key as `ANTHROPIC_API_KEY_JAKE` (renamed 2026-12-03), and nothing exports the plain name into every shell. A script that needs the key maps it for its own process: `ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY_JAKE" <command>`. A terminal or session started before the rename still carries the old variable until it restarts: if `claude -p` fails with "Invalid API key · Fix external API key", launch it as `env -u ANTHROPIC_API_KEY claude -p …`. Do not try to repair or replace the key, and do not report a review as blocked on it.
 
 
 ## Datadog
