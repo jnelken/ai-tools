@@ -90,6 +90,20 @@ class Guards(unittest.TestCase):
             actions.check(merged["id"], "release")
         self.assertEqual(actions.check(merged["id"], "reap")["id"], merged["id"])
 
+    def test_typing_needs_an_idle_tab(self):
+        card = next(c for col in board._state["board"]["columns"] for c in col["cards"] if c["column"] == "implementing")
+        real = actions.fresh_terminal
+        try:
+            for state in ("blocked", "working", "starting", None):
+                actions.fresh_terminal = lambda c, t, s=state: {"id": t, "title": "", "agent": "claude", "state": s}
+                with self.assertRaisesRegex(actions.Refused, "only an idle tab"):
+                    actions.typed_into(card, "t-1", "/post-pr")
+            actions.fresh_terminal = lambda c, t: {"id": t, "title": "", "agent": "claude", "state": "idle"}
+            cmds, text = actions.typed_into(card, "t-1", "/post-pr")
+            self.assertEqual((cmds[0][-3:], cmds[1][-2:]), (["--text", "/post-pr", "--no-submit"], ["--keys", "enter"]))
+        finally:
+            actions.fresh_terminal = real
+
     def test_dry_run_reap_runs_nothing(self):
         merged = next(c for col in board._state["board"]["columns"] for c in col["cards"] if c["column"] == "merged")
         os.environ["SSWT_BOARD_DRY_RUN"] = "1"

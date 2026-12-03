@@ -79,8 +79,9 @@ def send_cmds(card, term_id, text):
 
 def typed_into(card, term_id, text, need_hash=None):
     term = fresh_terminal(card, term_id)
-    if term["state"] in ("working", "starting"):
-        raise Refused(f"the agent is {term['state']}; try again when it stops")
+    if term["state"] != "idle":
+        # A blocked tab has a dialog open: typed text plus Enter would answer it, not the session.
+        raise Refused(f"the agent is {term['state'] or 'not running'}; only an idle tab takes typed input")
     if need_hash is not None:
         parsed = fresh_decisions(card, term)
         if not parsed or parsed["hash"] != need_hash:

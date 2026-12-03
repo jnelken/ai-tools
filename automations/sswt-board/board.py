@@ -131,18 +131,20 @@ def collect_cards(now):
 
 
 def build(cards, overrides, now):
-    """Classify, merge overrides, and lay the cards out. Returns (board, overrides_changed)."""
-    changed = False
+    """Classify, merge overrides, and lay the cards out. Returns (board, override changes):
+    changes maps key -> (set_at of the override it applied to, the filled override or None to drop).
+    `overrides` is updated in place."""
+    changed = {}
     for card in cards:
         derived = S.classify(card)
         key, ov = S.match_override(overrides, card)
         col, kept, change = S.resolve_override(derived, ov, now, card.get("complete", True))
         if change == "drop":
             overrides.pop(key, None)
-            changed = True
+            changed[key] = (ov.get("set_at"), None)
         elif change == "fill":
             overrides[key] = kept
-            changed = True
+            changed[key] = (ov.get("set_at"), kept)
         card.update(column=col, derived=derived, manual=({"key": key, **kept} if kept else None))
         card["needs_jake"] = S.needs_jake(card)
         card["actions"] = S.actions_for(card)
@@ -163,7 +165,16 @@ def compute(now=None):
     overrides = S.load_overrides()
     board, changed = build(cards, overrides, now)
     if changed:
-        S.save_overrides(overrides)
+        # Re-read first: a `sswt-board set` during the slow collect must not be clobbered.
+        latest = S.load_overrides()
+        for key, (set_at, ov) in changed.items():
+            if key not in latest or latest[key].get("set_at") != set_at:
+                continue  # replaced or cleared meanwhile; leave it be
+            if ov is None:
+                del latest[key]
+            else:
+                latest[key] = ov
+        S.save_overrides(latest)
     board.update(generatedAt=now, banners=banners, hosts=hosts)
     return board
 

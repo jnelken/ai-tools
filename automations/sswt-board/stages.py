@@ -193,7 +193,7 @@ def actions_for(card):
         acts.append("reap")
     if col == "queued" and card.get("local") and not internal_tools(card):
         acts.append("release")
-    if col in ("implementing", "prepr") and primary_state(card) == "idle" and card.get("agent_terminal"):
+    if col == "implementing" and primary_state(card) == "idle" and card.get("agent_terminal"):
         acts.append("post_pr")
     if (card.get("decisions") or {}).get("questions") and card.get("decisions_terminal"):
         acts.append("send")
