@@ -51,6 +51,16 @@ Run from the repo (Playwright is resolved from the current directory), one brows
 
 The report has two parts: **sibling groups with differences** (items in one container that share a role or tag, compared on typography, colour, box, height and text markup, with the majority value and each outlier) and **distinct values on this surface** (how many font sizes, weights, line heights and colours, and which are used once).
 
+For Storybook stories there is a wrapper that starts Storybook on a private port if needed, measures each story and stops it again:
+
+```bash
+~/.claude/skills/ui-hygiene/scripts/census-stories.sh --out "$OUT" \
+  'plugins-aiquerycard-addfiltermenu--open-with-every-dimension=[data-radix-popper-content-wrapper]' \
+  plugins-aiquerycard-threadfilterbar--every-kind-of-chip
+```
+
+Each argument is a story id, optionally `=<scope css>` (default `#storybook-root`). On a remote host with no browser window (jake2) this is the way to measure: it is headless.
+
 Check the script still catches the original case: `--url file://…/scripts/fixtures/menu-outlier.html --scope "#menu"` must list "Owner" as a typography and markup outlier.
 
 ### 3. Run the agent
