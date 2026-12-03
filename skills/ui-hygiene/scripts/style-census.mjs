@@ -112,16 +112,22 @@ function measure(scopeSelector) {
     return style.visibility !== "hidden" && style.display !== "none";
   };
 
+  // The element holding an item's main label: its longest run of visible
+  // text. (The first run is often avatar initials or a count badge.)
   const firstTextHolder = (el) => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let best = null;
+    let bestLength = 0;
     let node = walker.nextNode();
     while (node) {
-      if (node.textContent && node.textContent.trim() && node.parentElement && visible(node.parentElement)) {
-        return node.parentElement;
+      const length = node.textContent ? node.textContent.trim().length : 0;
+      if (length > bestLength && node.parentElement && visible(node.parentElement)) {
+        best = node.parentElement;
+        bestLength = length;
       }
       node = walker.nextNode();
     }
-    return null;
+    return best;
   };
 
   const pick = (el, props) => {
