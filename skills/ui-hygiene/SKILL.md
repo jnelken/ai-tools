@@ -29,7 +29,7 @@ Skip it for a diff with no visual change (types, hooks, tests only).
 
 In order of preference:
 
-1. **A Storybook story** of the composed state (menu open, all rows; every kind of chip). No login, no data dependency. Start Storybook in the worktree if it is not running, and use the story's iframe URL: `http://localhost:6006/iframe.html?id=<story-id>&viewMode=story`. If the changed component lives under a `ui/` folder and has no such story, that is itself a finding: ask for the story.
+1. **A Storybook story** of the composed state (menu open, all rows; every kind of chip). No login, no data dependency. Start Storybook in the worktree if it is not running, and use the story's iframe URL: `http://localhost:6006/iframe.html?id=<story-id>&viewMode=story`. All UI gets a story, colocated beside the component wherever it lives (not only under `components/ui`), so a changed component with no such story is itself a finding: ask for the story. A measured story with every sibling present counts as shown; when the preview's test data is too thin to fill a control, add or extend the story. Do not propose seeding data, and do not report "preview not checked" as a gap for a surface a story already shows.
 2. **The deploy preview**, logged in as the repo's test user, when the surface only exists composed in the app. Check the test account actually has data that fills the control. A menu showing one row is not a measurement.
 3. **A local dev server** for a sub-PR into a trunk (no preview of its own).
 
