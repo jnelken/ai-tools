@@ -1,0 +1,198 @@
+# sswt lifecycle board
+
+## Context
+Jake runs many Superset (Paradev) workspaces ("sswts") in parallel from one orchestrator
+session. He wants a read-only, Trello-style board beside that session: every sswt is a card
+in its product-lifecycle column, and he never opens a card. The OSS tools we looked at
+(vibe-kanban, agtx, claude-squad) all own the worktree and agent lifecycle and can't read
+Superset workspaces, so they're inspiration only (agtx's columns, vibe's PR/CI chips).
+
+**Decisions**
+- **K, hybrid ownership:** status is set automatically, and the orchestrator can override it.
+- **N, refined:** the per-turn glyph is *turn* status, not lifecycle. The lifecycle should be
+  detected programmatically, and the glyph becomes a chip on the card.
+- **Change for Jake to approve: v1 has no new Stop hook.** Exploration found nearly every
+  stage already recorded on GitHub (PR body markers, draft, auto-merge, review, merged) and
+  in Superset. The turn glyph already reaches `paradev snapshot` through the terminal titles
+  `superset-tab-title.py` sets. So a **poller derives** each card's stage, rather than every
+  session declaring it each turn. "Hybrid" becomes: derived stage + orchestrator override.
+  A hook can be added later if a stage ever needs session-declared input.
+
+## Columns (ordered rule table, one config so Jake can redefine them)
+The first matching rule from the top wins:
+
+| # | Column | Signal |
+|---|---|---|
+| 7 | Merged | PR `state == MERGED` |
+| 6 | Posted + auto-merge | PR body has `📣 **Posted to Slack**` badge, or `autoMergeRequest` set |
+| 5 | Queued for #pr-review | PR body has `<!-- pr-review-queued -->` (`<!-- pr-review-deferred -->` → "4 PM" chip); internal-tools: `merge-queued` label |
+| 4 | /post-pr running | `<git-dir>/post-pr-marks` exists (local only) |
+| 3 | PR open | open PR, `isDraft` either way (draft shown as a chip) |
+| 2 | Implementing | no PR; net-new commits vs main (squash-safe `git merge-tree`) or dirty tree (local only) |
+| 1 | Planning | no PR, no net-new commits, clean tree; transcript has `plan_file_reference`/`ExitPlanMode` (chip) |
+
+Remote-host workspaces with no PR can't be split into 1 or 2, so they land in one **Pre-PR** column.
+
+**How these differ from the stages Jake named.** On woodrow, api and folio-platform, one
+flusher pass posts to Slack, adds the badge and enables auto-merge, so "published to Slack"
+and "in merge queue" are a single moment (column 6). Jake's "merge queue" step maps to the
+#pr-review window queue (column 5). "Needs approval/QA" can happen at any stage, so it's a
+badge, not a column.
+
+**Needs Jake badge** (any column), set by any of:
+- 🛑 glyph in the terminal title
+- snapshot `agent.state == "blocked"`
+- host.db `last_event_type = 'PermissionRequest'` with `ended_at IS NULL`
+- `reviewDecision == CHANGES_REQUESTED`
+
+**Other chips:** project, PR#, CI (`statusCheckRollup`), review decision, draft, turn glyph,
+last-activity age.
+
+**Stages skipped by design:** a sub-PR into a trunk goes PR open → Merged. internal-tools
+PRs never reach column 6.
+
+## Override rule (orchestrator)
+- **CLI:** `sswt-board set <workspace|branch> <column> [--reason …] [--ttl 24h]` and
+  `sswt-board clear <…>`. It writes `~/.claude/state/sswt-board/overrides.json` with
+  `{column, reason, set_at, derived_at_set, expires_at}`.
+- The override shows (marked as ✋ manual) **until the derived stage changes from
+  `derived_at_set`, or the TTL expires**, whichever is first; then it's dropped.
+- Plain "newest wins" would never hold, because the poller recomputes the derived stage on
+  every poll.
+
+## Layouts (both supported)
+- **Rows:** lanes stacked vertically, one line plus a chip row per card. For the Superset sidebar pane.
+- **Columns:** the classic kanban grid, scrolling sideways when needed. For a wide pane.
+- A header toggle switches between them. The choice is saved in localStorage and
+  defaults by width (rows under 900px).
+- Mockup: https://claude.ai/artifact/1CrCakYj4AMAMjGyQuQSD7
+
+## One-click actions
+Actions come from a small allowlist and are a `POST /api/action {workspaceId, action, token}`.
+
+**Safety:**
+- The server binds 127.0.0.1 and checks Host/Origin.
+- The page carries a per-launch token.
+- Actions are refused when the page is reached through `*.ts.net` (read-only over the tailnet).
+- Destructive actions first call `GET /api/action/preview`, which returns gate results for
+  the confirm panel.
+
+| Card state | Button | Runs |
+|---|---|---|
+| Merged, reapable | **Reap** (confirm with gate checklist) | `reap.py` gates for one workspace (new `--workspace <id>` flag reusing `worktree_blocker`), then self-destruct's `scripts/teardown.sh`, the same path the nightly reap uses. A failed gate is shown and nothing is deleted. |
+| Needs Jake | **Focus** | Brings the workspace's tab forward in Superset (`paradev panes`, or a deeplink; verify which) |
+| Implementing, idle | **/post-pr** | `paradev terminals send` types `/post-pr` into that workspace's Claude tab |
+| Queued | **Release** | the `/release <url>` path for that one PR (flush.py's release; verify its CLI entry) |
+| Overridden | **Clear hold** | `sswt-board clear` |
+| PR open | **Open PR** | plain link |
+
+## Decisions taken (2026-12-03)
+- **D:** each card sends only its own batch. There is no send-all across cards.
+- **G:** Reap runs the nightly reap's code path for one workspace (`reap.py` gates, then
+  `teardown.sh`), not `/self-destruct` typed into the tab.
+- **J:** build v1.
+
+## Selection, detail pane and keys
+- **The card shows the question without a click.** A card with pending Decisions shows its
+  first question on one truncated line, plus `+N` when more follow.
+- **Detail pane:** clicking a card selects it and opens a detail pane on the right. The pane
+  holds:
+  - every question in full, untruncated
+  - the letter buttons, with recommended options marked
+  - `go` and **Send**
+  - the stage/PR/CI facts and the card's action buttons (Reap confirm, Focus, Release…)
+
+  The answer form lives in the pane, not inside the card.
+- **Layout:**
+  - At 720px and wider, the board and the pane sit side by side.
+  - Narrower than that (the sidebar), the pane slides over the board from the right, and the
+    selected card stays highlighted underneath.
+- **Keys:** a page-level handler, ignored while focus is in an input.
+  - **↑/↓** move the selection to the previous/next card in reading order, through Rows lanes
+    top to bottom, or down the column in Columns layout. The pane follows and stays open.
+  - **←/→** move between columns, in Columns layout only.
+  - **A–Z** pick or un-pick that letter for its question. **Enter** sends the batch, and
+    **Esc** closes the pane.
+  - The selected card scrolls into view.
+- Selection is kept by workspace id across the 15s refreshes, so a moving card doesn't lose focus.
+
+## Answering Decisions from the board
+- **Parse:** read the `❖ Decisions` block from each session's last message.
+  - Local: the transcript tail, via host.db `transcript_path`, reusing `reap.py:tail_entries`.
+  - Remote: `paradev terminals read --host <h>`.
+  - Each question becomes `{text, opts:[{letter, text, recommended}]}`. Keep the block's
+    message hash so stale answers can be caught.
+- **Card:** the first question shows inline, with `+N` when more follow. A card with
+  Decisions counts as Needs Jake.
+- **Expanded card:**
+  - Picking letters queues one per question; clicking a picked letter again un-picks it.
+  - Typing a letter picks it, Enter sends, Esc closes.
+  - `go` picks every recommended option.
+- **Send** batches every picked letter in that card into one reply (`D G`), matching how Zen
+  reads replies, through `paradev terminals send --host <h> --workspace <w> --terminal <t> --text "D G"`.
+- **Remote hosts:** sends run as two calls, `--text` then `--keys enter`, each wrapped in a
+  30s kill timer. A remote `terminals send` can hang, as `reference_superset_agent_dispatch.md` notes.
+- **Guards:** the server refuses to send when the agent is `working`, or when the Decisions
+  hash changed since the page rendered ("question moved on, refreshed").
+- An `AskUserQuestion` dialog is a terminal UI, not text. v1 shows its question with
+  **Focus** only.
+
+## Data sources (multi-host)
+- **Backbone:** `paradev snapshot --json` for each host from `paradev hosts list --json`,
+  so jake2 workspaces are included. It gives workspace id/name/project/branch, terminals,
+  and agent state.
+- **PRs:** one `gh pr list --state all --limit 200 --json number,headRefName,state,isDraft,body,autoMergeRequest,reviewDecision,statusCheckRollup,labels,baseRefName,mergedAt,url`
+  per repo, joined on `headRefName` with `best_pr` preference (open > merged > closed).
+  Cached for 60s.
+- **Local-only extras**, skipped for remote hosts:
+  - the host.db join (`~/.superset/host/*/host.db`) for worktree path, transcript path and `PermissionRequest`
+  - `git status --porcelain`, `merge-tree`, and the post-pr marks file
+- The page is recomputed at most every 15s, and the browser polls `/api/board` every 15s.
+
+## Files (ai-tools, public: the code holds no data; the helpers it mirrors live there)
+`~/code/ai-tools/automations/sswt-board/`:
+- `collect.py`: snapshots for each host, gh per repo, host.db and git extras. Each
+  subprocess has a timeout, and a failing host shows as a banner, not a crash.
+- `stages.py`: `RULES` table, `classify(card) -> column`, `needs_jake(card)`, override merge.
+- `serve.py`: stdlib `ThreadingHTTPServer` on 127.0.0.1:**8425**, `GET /` (inline HTML/CSS,
+  columns + cards, light/dark) and `GET /api/board`. Host/Origin check as in
+  `dotfiles/automations/paradev/serve.py`. No write endpoints.
+- `sswt-board`: CLI for `set` / `clear` / `list` (overrides only).
+- `com.jake.sswt-board.plist`: RunAtLoad, KeepAlive, logs at `~/.claude/automations/sswt-board/server.log`.
+- `tests/test_stages.py` and `tests/fixtures/*.json` (unittest, loaded through `importlib`, machine-status style).
+- Docs: `automations/README.md` row and top-level `README.md` row. `install.sh` symlinks to `~/.claude/automations/sswt-board/`.
+
+Each file stays under 300 lines, stdlib only.
+
+**Helpers copied, not imported** (copying is less brittle across repos):
+- `best_pr` / `bulk_prs_by_branch`, from `skills/reap-adv-roadmap-sswts/scripts/survey.py`
+- `net_new_vs_main`, from the same `survey.py`
+- `glyph_of`, from `skills/unblock-sessions/unblock.py`
+- `cli_snapshot`, from `apps/agent-count/collector.py`
+- the host.db SQL, from `automations/advance-roadmap/lib/workspaces.py:merged_workspaces`
+- the server skeleton, from `automations/machine-status/serve.py`
+
+**Viewing it beside the orchestrator:** open `http://127.0.0.1:8425` in the Superset
+right-sidebar browser pane (`paradev panes`). Optionally `tailscale serve --set-path /board`.
+
+## Steps
+1. Punch in (ai-tools IN_PROGRESS) and work in `~/code/ai-tools` on a branch.
+2. `stages.py` and its tests first: one fixture per column, plus Needs-Jake, sub-PR, remote
+   Pre-PR, and the override-expiry case.
+3. `collect.py`, then `serve.py` and the CLI. Then the plist, install.sh and README rows.
+4. Commit and push ai-tools (standing approval), run `install.sh`, bootstrap the plist.
+
+## Verification
+- `python3 -m unittest discover -s automations/sswt-board/tests`, covering every rule row and:
+  - an override that holds until the derived stage changes
+  - an override that drops at the TTL
+- Live:
+  - `curl -s 127.0.0.1:8425/api/board | jq` shows all hosts.
+  - woodrow#2068 lands in **Posted + auto-merge**.
+  - A draft PR lands in **PR open** with the draft chip, and a recently merged PR in **Merged**.
+  - A fresh workspace with no commits lands in **Planning**.
+  - A tab ending in `AskUserQuestion` shows the Needs-Jake badge.
+- Override:
+  - `sswt-board set <branch> "PR open" --reason test` shows ✋.
+  - Moving that branch's PR to a new stage drops the override.
+- Open the page in the Superset sidebar pane and screenshot it in light and dark mode.
