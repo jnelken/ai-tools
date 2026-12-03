@@ -11,6 +11,7 @@
 # is held until `release`, or until its lease expires (default 900s) and the
 # next waiter reclaims it. The same label re-acquiring renews the lease, so a
 # long MCP session re-runs `acquire` to keep its hold. `run` renews for you.
+# A `run` nested inside another `run` (any label) passes straight through.
 #
 # Exit codes: 0 ok, 1 not the holder / lock held (status), 75 timed out waiting.
 # State lives outside every worktree: PLAYWRIGHT_LOCK_DIR, default
@@ -122,13 +123,22 @@ cmd_status() {
 
 cmd_run() {
   [ "$#" -gt 0 ] || { usage; return 2; }
+  # Nested inside another `run` that still holds the lock (a wrapped
+  # census-stories.sh, which takes the lock per story): the outer run owns the
+  # lease, so just run the command. Acquiring here would wait on our own parent
+  # under a different label, or release the parent's lock under the same one.
+  if [ -n "${PLAYWRIGHT_LOCK_HELD:-}" ] && [ -d "$lock" ] &&
+    [ "$(read_field holder)" = "$PLAYWRIGHT_LOCK_HELD" ]; then
+    "$@"
+    return $?
+  fi
   cmd_acquire || return $?
   local renewer rc
   ( while sleep $(( ttl / 3 > 5 ? ttl / 3 : 5 )); do write_lease; done ) &
   renewer=$!
   trap 'kill "$renewer" 2>/dev/null; cmd_release >/dev/null' EXIT
   trap 'exit 130' INT TERM HUP
-  "$@"
+  PLAYWRIGHT_LOCK_HELD="$label" "$@"
   rc=$?
   kill "$renewer" 2>/dev/null
   cmd_release >/dev/null
