@@ -94,7 +94,9 @@ async function runSteps(page, steps) {
 // Runs in the page. Returns { groups, census }.
 function measure(scopeSelector) {
   const TYPE_PROPS = ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform"];
-  const BOX_PROPS = ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "columnGap", "minHeight", "borderRadius"];
+  const BOX_PROPS = ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "minHeight"];
+  // Not compared: border radius (first and last segments differ by design)
+  // and gap (an item with an icon has one, a text-only item does not).
   const ROW_ROLES = new Set(["option", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "listitem", "row", "treeitem", "radio", "checkbox", "button", "link"]);
   const ROW_TAGS = new Set(["LI", "BUTTON", "A", "TR", "LABEL", "DT", "DD", "TH", "TD"]);
 
@@ -142,6 +144,12 @@ function measure(scopeSelector) {
     if (role && ROW_ROLES.has(role)) return "role:" + role;
     if (el.dataset && el.dataset.slot) return "slot:" + el.dataset.slot;
     if (ROW_TAGS.has(el.tagName)) return "tag:" + el.tagName;
+    // Unlabelled wrappers laid out in a row or grid (chips, cards, tiles).
+    const parent = el.parentElement;
+    if (parent && (el.tagName === "DIV" || el.tagName === "SPAN")) {
+      const display = getComputedStyle(parent).display;
+      if (display.includes("flex") || display.includes("grid")) return "laid-out:" + el.tagName;
+    }
     return null;
   };
 
@@ -172,7 +180,8 @@ function measure(scopeSelector) {
         buckets.get(key).push({ child, holder });
       }
       for (const [key, members] of buckets) {
-        if (members.length < 2) continue;
+        // Unlabelled wrappers need three alike before they count as a set.
+        if (members.length < (key.startsWith("laid-out:") ? 3 : 2)) continue;
         const items = members.map(({ child, holder }) => {
           const type = pick(holder, TYPE_PROPS);
           const box = pick(child, BOX_PROPS);
