@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- One menu whose last row prints bare text and inherits a larger size.
+     style-census must report "Owner" as a typography and markup outlier. -->
+<meta charset="utf-8" />
+<style>
+  body { font: 16px/24px sans-serif; }
+  [role="option"] { display: flex; gap: 8px; padding: 6px 12px; }
+  .body { font-size: 14px; line-height: 20px; flex: 1; }
+</style>
+<div id="menu" role="listbox" aria-label="Add filter">
+  <div role="option"><span class="body">Record</span></div>
+  <div role="option"><span class="body">Type</span></div>
+  <div role="option">Owner</div>
+</div>

@@ -58,6 +58,7 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 | [`superset-config`](skills/superset-config) | Configure superset.sh (agentic IDE) project scripts — setup/run/teardown |
 | [`tab-triage`](skills/tab-triage) | Flush open Chrome tabs through chrome-tab-org, then triage the JSON log into vault notes and ClickUp tasks |
 | [`unblock-roadmap`](skills/unblock-roadmap) | Interactive sweep of the repos `advance-roadmap` is blocked on — asks how to resolve each, records answers as directives for a later run |
+| [`ui-hygiene`](skills/ui-hygiene) | Measure changed UI for rendered inconsistencies (sibling rows with different fonts, spacing or markup; one-off style values) with `style-census.mjs` on Storybook or a preview, then have the `ui-hygiene` agent return each as a "purposeful or oversight?" question. Runs in `/peer-review` step 2.6 and before a conductor reports a preview ready |
 | [`unblock-sessions`](skills/unblock-sessions) | Walk every Claude session in a Superset tab on any online host (or one via `--host`) one at a time, ask Jake (with full context) about whatever each is waiting on, relay the answer or `reap`, and rescan for follow-ups; Skip for now / Skip forever on every prompt |
 | [`use-spark`](skills/use-spark) | Query the Spark email client CLI — emails, calendar, contacts, scheduling |
 | [`weekly-product-changelog-and-announcement`](skills/weekly-product-changelog-and-announcement) | Generate + post a weekly per-engineer changelog (internal) and a customer-facing product announcement (external) from cross-repo git history; also adds the week to the team demo checklist artifact |
@@ -147,6 +148,7 @@ deletes proven legacy create-pr backfills when explicitly run with `--delete` an
 | [`researcher`](agents/researcher.md) | Investigate code, prior decisions, documentation, branches, and PRs read-only with source evidence |
 | [`ops-investigator`](agents/ops-investigator.md) | Investigate Datadog, Koyeb, and GitHub Actions read-only with reproducible evidence and observability gaps |
 | [`prod-reader`](agents/prod-reader.md) | Answer read-only production tenant-data questions through the audited api query script — aggregate/anonymized results, exact SQL in the report, never raw PII |
+| [`ui-hygiene`](agents/ui-hygiene.md) | Measure changed UI surfaces read-only and return each visual inconsistency as a question for the caller, plus a count of distinct styles |
 
 ### Hooks (`hooks/`)
 

@@ -88,7 +88,7 @@ fi
   if [ "$(cat "$GIT_DIR/peer-review-pr" 2>/dev/null)" != "$PR_KEY" ]; then
     rm -f "$GIT_DIR"/peer-review-rounds "$GIT_DIR"/peer-review-last-p1 \
           "$GIT_DIR"/peer-review-escalate "$GIT_DIR"/peer-review-focus \
-          "$GIT_DIR"/peer-review-lenses "$GIT_DIR"/peer-review-models.tsv
+          "$GIT_DIR"/peer-review-lenses "$GIT_DIR"/peer-review-models.tsv "$GIT_DIR"/peer-review-ui-hygiene
     echo "$PR_KEY" > "$GIT_DIR/peer-review-pr"
   fi
   ```
@@ -275,6 +275,15 @@ printf '%s\t%s\t%s\t%s\t%s\n' \
 The agents' `reviewer:` lines are the source of truth for the reviewer model/effort: Codex's values come from its transcript header, not the wrapper's model. Keep the returned `log:` paths for Codex and the returned block for Claude as this round's evidence. Do **not** attribute the orchestrating agent's model or launch effort to the reviewer, and do not infer reviewer settings from a config file after the run. If either value is absent, record `unknown` rather than guessing.
 
 Both files are scoped to the worktree the same way the lock, are keyed to the current PR (step 0 clears them when the PR changes), and survive between iterations. The rounds file is the running total for step 8; the TSV is an append-only, one-row-per-completed-round ledger with columns `round`, `reviewer model`, `reviewer effort`, `reviewee model`, and `reviewee effort`.
+
+### 2.6. UI hygiene pass (diffs that change UI)
+
+When the diff touches `.tsx`, `.css` or `*.stories.*` and changes something visible, run [[ui-hygiene]] **once per PR**, in the first round, alongside the code reviewer: dispatch `subagent_type: "ui-hygiene"` in the same message (see that skill for where to render the surface and how to measure it). Code reviewers read diffs and cannot see that one row of a menu renders in a different font (woodrow #2067).
+
+- Its findings join step 3's triage table as questions. Each needs an answer: **purposeful** with a source (spec, named design-system variant, the user's words), recorded as a `Decided … — do not re-report` line, or **oversight**, which is an `apply` row. No source means oversight.
+- Surfaces it lists as `not measured` are reported as not checked in step 6 and in the step-8 comment. They never count as clean.
+- Run it again in a later round only when that round's fixes changed a surface it flagged. Record it in the step-8 comment as `ui-hygiene: N surfaces measured, M findings, K not measured`.
+- Skip it when the marker `$GIT_DIR/peer-review-ui-hygiene` already names this PR, and write the PR number there after the pass, so a `/loop` does not repeat it. `local` mode runs it the same way against a local dev server or Storybook.
 
 ### 3. Triage findings — DO NOT edit yet
 
