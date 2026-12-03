@@ -1,5 +1,5 @@
 // sswt board: state, polling and the board itself (Rows and Columns layouts).
-// pane.js renders the detail pane; keys.js owns the keyboard. All text goes in through
+// filters.js narrows the cards (SB.view); pane.js renders the detail pane; keys.js owns the keyboard. All text goes in through
 // textContent, never innerHTML.
 (function () {
   "use strict";
@@ -97,15 +97,17 @@
 
   function renderBoard() {
     const d = SB.data;
+    const F = SB.filters;
     const board = document.getElementById("board");
     board.className = "board " + SB.layout;
-    board.replaceChildren(...d.columns.map((col) => {
-      col.cards.forEach((c) => { c.column_label = col.label; });
+    board.replaceChildren(...SB.view.map((col) => {
+      const n = F.active() ? col.cards.length + " of " + col.total : col.total;
       return h("section", { class: "lane" + (col.cards.length ? "" : " empty-lane"), "data-col": col.id },
-        h("h2", null, col.label, " ", h("span", { class: "n" }, col.cards.length)),
+        h("h2", null, col.label, " ", h("span", { class: "n" }, n)),
         col.cards.map(renderCard));
     }));
     if (!d.columns.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, "No workspaces."));
+    else if (!SB.view.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, "No cards match. Esc clears the search."));
   }
 
   function renderHeader() {
@@ -118,7 +120,8 @@
     document.getElementById("counts").replaceChildren(...[
       n.needs_jake ? h("span", { class: "pill red" }, n.needs_jake + " need you") : null,
       n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
-      h("span", { class: "pill" }, (n.total || 0) + " workspaces"),
+      SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, SB.view.flatMap((c) => c.cards).length + " of " + (n.total || 0))
+        : h("span", { class: "pill" }, (n.total || 0) + " workspaces"),
       d.dryRun ? h("span", { class: "pill amber", title: "SSWT_BOARD_DRY_RUN=1: actions log their commands only" }, "dry run") : null,
       d.readOnly ? h("span", { class: "pill", title: "Actions only run from this Mac's page" }, "read-only") : null].filter(Boolean));
     const banners = (d.banners || []).map((b) => h("div", { class: "banner" },
@@ -127,10 +130,28 @@
     document.getElementById("banners").replaceChildren(...banners);
   }
 
+  // Keep the selection on a visible card: if a filter hides it, take the nearest visible
+  // card in reading order (forward first), or clear it when nothing is visible.
+  function keepSelectionVisible() {
+    if (!SB.selected) return;
+    const all = SB.data.columns.flatMap((c) => c.cards.map((x) => x.id));
+    const shown = new Set(SB.view.flatMap((c) => c.cards.map((x) => x.id)));
+    const i = all.indexOf(SB.selected);
+    if (i < 0) { SB.selected = null; return; }
+    if (shown.has(SB.selected)) return;
+    for (let d = 1; d < all.length; d++) {
+      for (const j of [i + d, i - d]) if (j >= 0 && j < all.length && shown.has(all[j])) { SB.selected = all[j]; return; }
+    }
+    SB.selected = null;
+  }
+
   SB.render = function () {
     if (!SB.data) return;
-    if (SB.selected && !SB.card(SB.selected)) SB.selected = null;
+    SB.data.columns.forEach((col) => col.cards.forEach((c) => { c.column_label = col.label; }));
+    SB.view = SB.filters.view(SB.data.columns);
+    keepSelectionVisible();
     renderHeader();
+    SB.filters.renderChips();
     renderBoard();
     SB.pane.render();
   };
@@ -181,6 +202,7 @@
       const cur = store.get("sswt-board-theme") || "auto";
       setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
     });
+    SB.filters.load();
     SB.refresh();
     setInterval(SB.refresh, 15000);
     setInterval(() => { const a = document.getElementById("ago"); if (a && SB.data) a.textContent = SB.ago(SB.data.generatedAt) === "now" ? "just now" : SB.ago(SB.data.generatedAt) + " ago"; }, 5000);

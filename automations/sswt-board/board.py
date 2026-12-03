@@ -146,6 +146,7 @@ def build(cards, overrides, now):
             overrides[key] = kept
             changed[key] = (ov.get("set_at"), kept)
         card.update(column=col, derived=derived, manual=({"key": key, **kept} if kept else None))
+        card["ticket"] = S.ticket_of(card)
         card["needs_jake"] = S.needs_jake(card)
         card["actions"] = S.actions_for(card)
         card["chips"] = S.chips(card)

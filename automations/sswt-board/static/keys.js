@@ -1,13 +1,15 @@
 // sswt board: the keyboard. ↑/↓ move the selection in reading order (Rows: lanes top to
-// bottom; Columns: down the column), ←/→ move between columns (Columns only), A–Z pick a
-// letter on the open card, Enter sends, Esc closes. Ignored while typing in a field and
-// whenever a modifier is held, so browser shortcuts keep working.
+// bottom; Columns: down the column), ←/→ move between columns (Columns only), all over the
+// visible cards only (SB.view, after search and filters). A–Z pick a letter on the open card,
+// Enter sends, / focuses search, Esc closes a confirm, then clears the search, then closes the
+// pane. Ignored while typing in a field and whenever a modifier is held, so browser shortcuts
+// keep working.
 (function () {
   "use strict";
   const SB = window.SB;
 
   function lanes() {
-    return (SB.data ? SB.data.columns : []).filter((c) => c.cards.length);
+    return (SB.view || []).filter((c) => c.cards.length);
   }
 
   function position(id) {
@@ -48,8 +50,15 @@
     } else if ((k === "ArrowLeft" || k === "ArrowRight") && SB.layout === "columns") {
       e.preventDefault();
       move(0, k === "ArrowRight" ? 1 : -1);
+    } else if (k === "/") {
+      e.preventDefault();
+      const input = document.getElementById("search");
+      input.focus();
+      input.select();
     } else if (k === "Escape") {
-      if (SB.pane.confirm) { SB.pane.confirm = null; SB.pane.render(); } else if (SB.selected) SB.pane.close();
+      if (SB.pane.confirm) { SB.pane.confirm = null; SB.pane.render(); }
+      else if (SB.filters.q.trim()) SB.filters.clearSearch();
+      else if (SB.selected) SB.pane.close();
     } else if (k === "Enter" && SB.selected) {
       if (t && t.tagName === "BUTTON" && !t.classList.contains("card")) return; // let the button click
       e.preventDefault();

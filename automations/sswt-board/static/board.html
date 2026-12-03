@@ -21,6 +21,7 @@
       </div>
       <div class="row">
         <div class="counts" id="counts"></div>
+        <input type="search" id="search" class="search" placeholder="Search  /" aria-label="Search cards" autocomplete="off" spellcheck="false">
         <div class="controls">
           <nav class="seg" aria-label="Layout" id="layout">
             <button type="button" data-layout="rows">Rows</button>
@@ -29,6 +30,7 @@
           <button type="button" class="icon-btn" id="theme" title="Theme: auto" aria-label="Toggle theme">◐</button>
         </div>
       </div>
+      <div class="row fchips" id="fchips" aria-label="Filters"></div>
     </header>
     <div id="banners"></div>
     <main id="board" class="board" aria-live="polite"><div class="empty">Collecting workspaces…</div></main>
@@ -36,6 +38,7 @@
   <aside class="pane" id="pane" aria-label="Card detail" hidden></aside>
 </div>
 <script src="board.js"></script>
+<script src="filters.js"></script>
 <script src="pane.js"></script>
 <script src="keys.js"></script>
 </body>

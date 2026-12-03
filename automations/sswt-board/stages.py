@@ -10,6 +10,7 @@ ask_user, decisions, plan.
 """
 import json
 import os
+import re
 import tempfile
 import time
 
@@ -34,6 +35,19 @@ QUEUED = "<!-- pr-review-queued -->"
 DEFERRED = "<!-- pr-review-deferred -->"
 MAIN_BRANCHES = {"main", "master"}
 STOP = "🛑"
+
+
+NOT_TICKETS = {"PR", "RC", "UTF", "SHA", "ISO", "TOP", "PART", "STEP", "ROUND"}  # pr-1-2-api is not a ticket
+TICKET = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{2,10}-\d{1,6})(?![0-9])")
+
+
+def ticket_of(card):
+    """'CON-1234' from the branch (jake/con-1234-slug), else the PR title, else the name; None if none."""
+    for text in (card.get("branch"), (card.get("pr") or {}).get("title"), card.get("name")):
+        for m in TICKET.finditer(text or ""):
+            if m.group(1).split("-")[0].upper() not in NOT_TICKETS:
+                return m.group(1).upper()
+    return None
 
 
 def pr_open(c):

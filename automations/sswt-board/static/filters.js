@@ -1,0 +1,128 @@
+// sswt board: search and filter chips. Search is a case-insensitive substring match over a
+// card's name, branch, ticket, PR number and title, repo, host, column and pending question;
+// host and repo chips are multi-select; Focusable keeps only cards that need Jake. They
+// combine with AND. State lives in the URL (?q=&host=&repo=&focus=1, which wins on load)
+// and in localStorage.
+(function () {
+  "use strict";
+  const SB = window.SB;
+  const h = SB.h;
+  const KEY = "sswt-board-filters";
+  const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), focus: false });
+
+  F.active = function () {
+    return !!(F.q.trim() || F.hosts.size || F.repos.size || F.focus);
+  };
+
+  function haystack(c, label) {
+    const pr = c.pr || {};
+    const qs = ((c.decisions && c.decisions.questions) || []).map((q) => q.text);
+    return [c.name, c.branch, c.ticket, pr.number ? `#${pr.number}` : "", pr.title, c.repo, c.project, c.host,
+      label, c.ask_user, ...qs].filter(Boolean).join("\n").toLowerCase();
+  }
+
+  F.matches = function (c, label) {
+    if (F.hosts.size && !F.hosts.has(c.host)) return false;
+    if (F.repos.size && !F.repos.has(c.project)) return false;
+    if (F.focus && !(c.needs_jake || []).length) return false;
+    const q = F.q.trim().toLowerCase();
+    return !q || haystack(c, label).includes(q);
+  };
+
+  // Columns with only the visible cards, plus each column's full count.
+  F.view = function (columns) {
+    return columns.map((col) => Object.assign({}, col, { total: col.cards.length, cards: col.cards.filter((c) => F.matches(c, col.label)) }));
+  };
+
+  function save() {
+    const state = { q: F.q, host: [...F.hosts], repo: [...F.repos], focus: F.focus };
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+    const p = new URLSearchParams(location.search);
+    for (const k of ["q", "host", "repo", "focus"]) p.delete(k);
+    if (F.q.trim()) p.set("q", F.q.trim());
+    if (F.hosts.size) p.set("host", [...F.hosts].join(","));
+    if (F.repos.size) p.set("repo", [...F.repos].join(","));
+    if (F.focus) p.set("focus", "1");
+    const qs = p.toString();
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+  }
+
+  function apply(state) {
+    F.q = String(state.q || "");
+    F.hosts = new Set(state.host || []);
+    F.repos = new Set(state.repo || []);
+    F.focus = !!state.focus;
+  }
+
+  F.load = function () {
+    const p = new URLSearchParams(location.search);
+    const list = (k) => (p.get(k) || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (["q", "host", "repo", "focus"].some((k) => p.has(k))) {
+      apply({ q: p.get("q"), host: list("host"), repo: list("repo"), focus: p.get("focus") === "1" });
+    } else {
+      try { apply(JSON.parse(localStorage.getItem(KEY) || "{}") || {}); } catch (e) { apply({}); }
+    }
+    document.getElementById("search").value = F.q;
+    save(); // the URL's state becomes the remembered one; a stored state shows up in the URL
+  };
+
+  F.set = function (patch) {
+    Object.assign(F, patch);
+    save();
+    SB.render();
+  };
+
+  function toggle(set, value) {
+    const next = new Set(set);
+    if (next.has(value)) next.delete(value); else next.add(value);
+    return next;
+  }
+
+  function chip(label, on, onclick, title) {
+    return h("button", { type: "button", class: "fchip", "aria-pressed": String(on), title, onclick }, label);
+  }
+
+  F.renderChips = function () {
+    const d = SB.data;
+    if (!d) return;
+    const hosts = (d.hosts || []).map((x) => x.name);
+    const repos = [...new Set(SB.cards().map((c) => c.project).filter(Boolean))].sort();
+    const kids = [
+      chip("Focusable", F.focus, () => F.set({ focus: !F.focus }), "Only cards that need you"),
+      h("span", { class: "fsep" }),
+      ...hosts.map((n) => chip(n, F.hosts.has(n), () => F.set({ hosts: toggle(F.hosts, n) }))),
+      h("span", { class: "fsep" }),
+      ...repos.map((n) => chip(n, F.repos.has(n), () => F.set({ repos: toggle(F.repos, n) }))),
+    ];
+    if (F.active()) kids.push(h("button", { type: "button", class: "fclear", onclick: F.clear }, "Clear"));
+    document.getElementById("fchips").replaceChildren(...kids);
+  };
+
+  F.clear = function () {
+    document.getElementById("search").value = "";
+    F.set({ q: "", hosts: new Set(), repos: new Set(), focus: false });
+  };
+
+  F.clearSearch = function () {
+    document.getElementById("search").value = "";
+    F.set({ q: "" });
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const input = document.getElementById("search");
+    input.addEventListener("input", () => F.set({ q: input.value }));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (input.value) F.clearSearch();
+        else { input.blur(); if (SB.selected) SB.pane.close(); }
+      } else if (e.key === "ArrowDown" || e.key === "Enter") {
+        e.preventDefault();
+        input.blur();
+        const first = (SB.view || []).flatMap((c) => c.cards)[0];
+        if (first) SB.select(first.id);
+      }
+    });
+  });
+})();

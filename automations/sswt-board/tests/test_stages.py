@@ -60,6 +60,19 @@ class ColumnRules(unittest.TestCase):
         self.assertIsNone(st.column_id("nope"))
 
 
+class Ticket(unittest.TestCase):
+    def test_from_branch_title_or_name(self):
+        self.assertEqual(st.ticket_of({"branch": "jake/con-4570-git-probe"}), "CON-4570")
+        self.assertEqual(st.ticket_of({"branch": "fix/DEV-12"}), "DEV-12")
+        self.assertEqual(st.ticket_of({"branch": "jake/tidy", "pr": {"title": "Tidy tables (CON-4628)"}}), "CON-4628")
+        self.assertEqual(st.ticket_of({"branch": "x", "name": "#7 CON-1 thing"}), "CON-1")
+
+    def test_branch_wins_and_non_tickets_are_ignored(self):
+        self.assertEqual(st.ticket_of({"branch": "jake/con-1-a", "pr": {"title": "CON-2 b"}}), "CON-1")
+        for branch in ("jake/help-center-guide-metrics", "ai-chat-v2", "jake/con4570", "x/a-12", "pr-1-2-api"):
+            self.assertIsNone(st.ticket_of({"branch": branch}), branch)
+
+
 class NeedsJake(unittest.TestCase):
     def base(self):
         return case("ready PR open")
