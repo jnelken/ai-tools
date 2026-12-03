@@ -1,0 +1,188 @@
+// sswt board: state, polling and the board itself (Rows and Columns layouts).
+// pane.js renders the detail pane; keys.js owns the keyboard. All text goes in through
+// textContent, never innerHTML.
+(function () {
+  "use strict";
+  const SB = (window.SB = {
+    data: null, fetchedAt: 0, selected: null, picks: {}, layout: null,
+    token: (document.querySelector('meta[name="sswt-token"]') || {}).content || "",
+  });
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+  };
+  SB.store = store;
+
+  SB.h = function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  };
+  const h = SB.h;
+
+  SB.ago = function (epoch) {
+    if (!epoch) return "";
+    const s = Math.max(0, Date.now() / 1000 - epoch);
+    if (s < 60) return "now";
+    if (s < 3600) return Math.floor(s / 60) + "m";
+    if (s < 86400) return Math.floor(s / 3600) + "h";
+    return Math.floor(s / 86400) + "d";
+  };
+
+  SB.cards = function () {
+    return SB.data ? SB.data.columns.flatMap((c) => c.cards) : [];
+  };
+  SB.card = function (id) {
+    return SB.cards().find((c) => c.id === id) || null;
+  };
+
+  function statusOf(c) {
+    const states = (c.terminals || []).map((t) => t.state).filter(Boolean);
+    if (c.needs_jake && c.needs_jake.length) return ["asked you", "asked"];
+    if (states.includes("blocked")) return ["blocked", "blocked"];
+    if (states.includes("working") || states.includes("starting")) return ["working", "working"];
+    if (states.includes("idle")) return ["idle", ""];
+    return ["no agent", ""];
+  }
+  SB.statusOf = statusOf;
+
+  const ACTION_LABEL = { focus: "Focus", reap: "Reap", release: "Release", post_pr: "/post-pr", clear_hold: "Clear hold", open_pr: "Open PR" };
+  SB.ACTION_LABEL = ACTION_LABEL;
+
+  function primaryButton(c) {
+    const needs = (c.needs_jake || []).length > 0;
+    const act = (c.actions || []).find((a) => a !== "send" && (a !== "focus" || needs));
+    if (!act) return null;
+    if (act === "open_pr") {
+      return h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", onclick: (e) => e.stopPropagation() }, "Open PR");
+    }
+    const cls = act === "focus" ? "btn focus" : act === "reap" ? "btn reap" : "btn";
+    return h("button", {
+      type: "button", class: cls, disabled: SB.data.readOnly && act !== "open_pr",
+      onclick: (e) => { e.stopPropagation(); SB.select(c.id); SB.pane.startAction(c.id, act); },
+    }, ACTION_LABEL[act] || act);
+  }
+
+  function renderCard(c) {
+    const [status, scls] = statusOf(c);
+    const needs = (c.needs_jake || []).length > 0;
+    const qs = (c.decisions && c.decisions.questions) || [];
+    const cls = ["card", needs ? "needs" : c.manual ? "manual" : "", SB.selected === c.id ? "selected" : "", c.stale ? "stale" : ""].join(" ");
+    const note = needs && !qs.length ? h("div", { class: "note red" }, c.ask_user ? "Question: " + c.ask_user : c.needs_jake.join(" · "))
+      : c.manual ? h("div", { class: "note purple" }, "✋ held in " + (c.column_label || c.column) + (c.manual.reason ? ": " + c.manual.reason : ""))
+      : null;
+    return h("article", {
+      class: cls, tabindex: "-1", "data-id": c.id, role: "button", "aria-pressed": SB.selected === c.id ? "true" : "false",
+      onclick: () => SB.select(c.id),
+    },
+      h("div", { class: "l1" },
+        h("span", { class: "name", title: c.branch }, c.name),
+        h("span", { class: "status " + scls }, h("span", { class: "dot" }), status),
+        h("span", { class: "age" }, SB.ago(c.last_activity))),
+      h("div", { class: "chips" }, (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
+        h("span", { class: "spacer" }), primaryButton(c)),
+      note,
+      qs.length ? h("div", { class: "q" }, h("span", { class: "qmark" }, "?"), h("span", { class: "qt" }, qs[0].text),
+        qs.length > 1 ? h("span", { class: "more" }, "+" + (qs.length - 1)) : null) : null);
+  }
+
+  function renderBoard() {
+    const d = SB.data;
+    const board = document.getElementById("board");
+    board.className = "board " + SB.layout;
+    board.replaceChildren(...d.columns.map((col) => {
+      col.cards.forEach((c) => { c.column_label = col.label; });
+      return h("section", { class: "lane" + (col.cards.length ? "" : " empty-lane"), "data-col": col.id },
+        h("h2", null, col.label, " ", h("span", { class: "n" }, col.cards.length)),
+        col.cards.map(renderCard));
+    }));
+    if (!d.columns.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, "No workspaces."));
+  }
+
+  function renderHeader() {
+    const d = SB.data;
+    document.getElementById("hosts").replaceChildren(
+      ...(d.hosts || []).map((x) => h("span", { title: x.online ? (x.ok ? "online" : "stale data") : "offline" },
+        h("span", { class: "dot " + (x.ok ? "ok" : x.online ? "stale" : "down") }), x.name)),
+      h("span", { id: "ago" }, SB.ago(d.generatedAt) === "now" ? "just now" : SB.ago(d.generatedAt) + " ago"));
+    const n = d.counts || {};
+    document.getElementById("counts").replaceChildren(...[
+      n.needs_jake ? h("span", { class: "pill red" }, n.needs_jake + " need you") : null,
+      n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
+      h("span", { class: "pill" }, (n.total || 0) + " workspaces"),
+      d.dryRun ? h("span", { class: "pill amber", title: "SSWT_BOARD_DRY_RUN=1: actions log their commands only" }, "dry run") : null,
+      d.readOnly ? h("span", { class: "pill", title: "Actions only run from this Mac's page" }, "read-only") : null].filter(Boolean));
+    const banners = (d.banners || []).map((b) => h("div", { class: "banner" },
+      b.kind === "host" ? `Host ${b.host}: ${b.error} (showing its last known cards)` : `GitHub ${b.repo}: ${b.error} (PR data may be stale)`));
+    if (d.error) banners.push(h("div", { class: "banner" }, "Last refresh failed: " + d.error));
+    document.getElementById("banners").replaceChildren(...banners);
+  }
+
+  SB.render = function () {
+    if (!SB.data) return;
+    if (SB.selected && !SB.card(SB.selected)) SB.selected = null;
+    renderHeader();
+    renderBoard();
+    SB.pane.render();
+  };
+
+  SB.select = function (id, opts) {
+    SB.selected = id;
+    SB.render();
+    const el = document.querySelector(`.card[data-id="${CSS.escape(id || "")}"]`);
+    if (el) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); if (!opts || !opts.noFocus) el.focus({ preventScroll: true }); }
+  };
+
+  SB.refresh = async function () {
+    try {
+      const r = await fetch("api/board", { cache: "no-store" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      SB.data = d;
+      SB.fetchedAt = Date.now();
+      SB.render();
+    } catch (e) {
+      document.getElementById("banners").replaceChildren(h("div", { class: "banner" }, "Board unreachable: " + e.message));
+    }
+  };
+
+  function setLayout(layout) {
+    SB.layout = layout;
+    store.set("sswt-board-layout", layout);
+    document.querySelectorAll("#layout button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.layout === layout)));
+    if (SB.data) SB.render();
+  }
+  SB.setLayout = setLayout;
+
+  const THEMES = ["auto", "light", "dark"];
+  function setTheme(t) {
+    if (t === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", t);
+    const btn = document.getElementById("theme");
+    btn.title = "Theme: " + t;
+    btn.textContent = t === "light" ? "☀" : t === "dark" ? "☾" : "◐";
+    store.set("sswt-board-theme", t);
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    setLayout(store.get("sswt-board-layout") || (window.innerWidth < 900 ? "rows" : "columns"));
+    setTheme(THEMES.includes(store.get("sswt-board-theme")) ? store.get("sswt-board-theme") : "auto");
+    document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.layout)));
+    document.getElementById("theme").addEventListener("click", () => {
+      const cur = store.get("sswt-board-theme") || "auto";
+      setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
+    });
+    SB.refresh();
+    setInterval(SB.refresh, 15000);
+    setInterval(() => { const a = document.getElementById("ago"); if (a && SB.data) a.textContent = SB.ago(SB.data.generatedAt) === "now" ? "just now" : SB.ago(SB.data.generatedAt) + " ago"; }, 5000);
+  });
+})();

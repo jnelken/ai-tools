@@ -1,0 +1,209 @@
+"""Assemble cards from collect.py's facts, classify them, apply overrides, and keep the latest
+board in memory. A background thread recomputes it at most every 15 s; /api/board serves
+the last result immediately.
+"""
+import os
+import threading
+import time
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+
+import collect as C
+import stages as S
+
+INTERVAL_S = 15
+_state = {"board": None, "at": 0.0, "error": None}
+_cond = threading.Condition()
+_kick = threading.Event()
+
+
+def same_path(a, b):
+    try:
+        return os.path.realpath(a) == os.path.realpath(b)
+    except (OSError, TypeError):
+        return a == b
+
+
+def terminals_of(ws):
+    out = []
+    for t in ws.get("terminals") or []:
+        agent = t.get("agent") or {}
+        out.append({"id": t["id"], "title": t.get("title") or "", "glyph": C.glyph_of(t.get("title")),
+                    "agent": agent.get("id"), "state": agent.get("state")})
+    return out
+
+
+def skeletons(host, data, prs_by_slug, pr_errors):
+    """One card per sswt (worktree workspace, not a root checkout) on this host."""
+    projects = {p["id"]: p for p in data["projects"]}
+    snap = {w["id"]: w for w in data["snapshot"].get("workspaces", [])}
+    cards = []
+    for m in data["workspaces"]:
+        proj = projects.get(m.get("projectId")) or {}
+        branch, wt = m.get("branch") or "", m.get("worktreePath")
+        if m.get("type") != "worktree" or branch in C.ROOT_BRANCHES or m.get("archivedAt"):
+            continue
+        if wt and proj.get("path") and same_path(wt, proj["path"]):
+            continue
+        slug = C.repo_slug(proj.get("repo"))
+        prs = (prs_by_slug.get(slug) or {}).get(branch, []) if slug else []
+        best = C.best_pr(prs)
+        card = {
+            "id": m["id"], "name": m.get("name") or branch, "branch": branch, "project": m.get("projectName") or proj.get("name"),
+            "repo": slug, "host": host.name, "host_id": "local" if host.local else host.id, "local": host.local,
+            "path": wt, "root": proj.get("path"), "url": m.get("url") or f"superset://v2-workspace/{m['id']}",
+            "last_activity": (m.get("lastActivityAt") or 0) / 1000, "terminals": terminals_of(snap.get(m["id"], {})),
+            "pr": best if best and best["state"] != "CLOSED" else None,
+            "closed_pr": best["number"] if best and best["state"] == "CLOSED" else None,
+            "pr_unknown": bool(slug and pr_errors.get(slug) and prs_by_slug.get(slug) is None),
+            "complete": not (slug and pr_errors.get(slug)) and not data.get("stale"),
+            "stale": bool(data.get("stale")),
+        }
+        cards.append(card)
+    return cards
+
+
+def enrich(card, host, binds):
+    """Local git facts, host.db prompts and the Decisions block of the most relevant agent tab."""
+    agents = [t for t in card["terminals"] if t["agent"]]
+    if host.local:
+        card["git"] = C.git_facts(card["path"], card["branch"], need_net_new=not card["pr"])
+        card["permission_request"] = any(
+            (binds.get(t["id"]) or {}).get("event") == "PermissionRequest" and not (binds.get(t["id"]) or {}).get("ended")
+            for t in agents)
+    else:
+        card["git"] = None
+    found = []
+    for t in agents:
+        b = binds.get(t["id"]) or {}
+        facts = C.transcript_facts(b.get("path")) if host.local and t["agent"] == "claude" and b.get("path") else None
+        if facts:
+            card["plan"] = card.get("plan") or facts["plan"]
+            if facts["ask_user"] and t["state"] != "working":
+                card["ask_user"] = facts["ask_user"]
+        if t["state"] not in ("idle", "blocked"):
+            continue
+        parsed = facts["decisions"] if facts else C.screen_decisions(host, card["id"], t)
+        if parsed:
+            found.append((facts["at"] if facts else 0, t["id"], parsed))
+    if found:
+        found.sort(key=lambda x: x[0], reverse=True)
+        card["decisions"], card["decisions_terminal"] = found[0][2], found[0][1]
+        card["decision_tabs"] = len(found)
+    pick = ([t for t in agents if t["id"] == card.get("decisions_terminal")]
+            or [t for t in agents if t["agent"] == "claude" and t["state"] == "idle"]
+            or [t for t in agents if t["agent"] == "claude"] or agents)
+    card["agent_terminal"] = pick[0]["id"] if pick else None
+    return card
+
+
+def collect_cards(now):
+    banners, hosts_info, cards = [], [], []
+    hosts = C.list_hosts()
+    datas = {}
+    with ThreadPoolExecutor(max(1, len(hosts))) as pool:
+        futs = {h.id: pool.submit(C.host_data, h) for h in hosts if h.online}
+        for h in hosts:
+            try:
+                if not h.online:
+                    raise RuntimeError("offline")
+                datas[h.id] = futs[h.id].result(timeout=60)
+                C._host_cache[h.id] = datas[h.id]
+            except Exception as e:  # one bad host must not take the board down
+                banners.append({"kind": "host", "host": h.name, "error": str(e)[:200]})
+                if h.id in C._host_cache:
+                    datas[h.id] = dict(C._host_cache[h.id], stale=True)
+            hosts_info.append({"name": h.name, "local": h.local, "online": h.online, "ok": h.id in datas and not datas[h.id].get("stale")})
+    slugs = {C.repo_slug(p.get("repo")) for d in datas.values() for p in d["projects"]} - {None}
+    prs, errors = {}, {}
+    with ThreadPoolExecutor(max(1, min(8, len(slugs)))) as pool:
+        for slug, (data, err) in zip(sorted(slugs), pool.map(lambda s: C.prs_for(s, now), sorted(slugs))):
+            prs[slug] = data
+            if err:
+                errors[slug] = err
+                banners.append({"kind": "github", "repo": slug, "error": err})
+    binds = C.bindings()
+    by_host = {h.id: h for h in hosts}
+    jobs = [(c, by_host[hid]) for hid, d in datas.items() for c in skeletons(by_host[hid], d, prs, errors)]
+    with ThreadPoolExecutor(8) as pool:
+        cards = list(pool.map(lambda j: enrich(j[0], j[1], binds), jobs))
+    return cards, banners, hosts_info
+
+
+def build(cards, overrides, now):
+    """Classify, merge overrides, and lay the cards out. Returns (board, overrides_changed)."""
+    changed = False
+    for card in cards:
+        derived = S.classify(card)
+        key, ov = S.match_override(overrides, card)
+        col, kept, change = S.resolve_override(derived, ov, now, card.get("complete", True))
+        if change == "drop":
+            overrides.pop(key, None)
+            changed = True
+        elif change == "fill":
+            overrides[key] = kept
+            changed = True
+        card.update(column=col, derived=derived, manual=({"key": key, **kept} if kept else None))
+        card["needs_jake"] = S.needs_jake(card)
+        card["actions"] = S.actions_for(card)
+        card["chips"] = S.chips(card)
+        if card.get("pr"):
+            card["pr"] = {k: v for k, v in card["pr"].items() if k != "body"}
+    order = {cid: i for i, (cid, _) in enumerate(S.COLUMNS)}
+    cards.sort(key=lambda c: (order[c["column"]], not c["needs_jake"], -(c.get("last_activity") or 0)))
+    columns = [{"id": cid, "label": label, "cards": [c for c in cards if c["column"] == cid]} for cid, label in S.COLUMNS]
+    counts = {"total": len(cards), "needs_jake": sum(1 for c in cards if c["needs_jake"]),
+              "manual": sum(1 for c in cards if c["manual"])}
+    return {"columns": columns, "counts": counts}, changed
+
+
+def compute(now=None):
+    now = now or time.time()
+    cards, banners, hosts = collect_cards(now)
+    overrides = S.load_overrides()
+    board, changed = build(cards, overrides, now)
+    if changed:
+        S.save_overrides(overrides)
+    board.update(generatedAt=now, banners=banners, hosts=hosts)
+    return board
+
+
+def find_card(workspace_id):
+    board = _state["board"] or {}
+    for col in board.get("columns", []):
+        for c in col["cards"]:
+            if c["id"] == workspace_id:
+                return c
+    return None
+
+
+def get(wait_s=90):
+    with _cond:
+        if _state["board"] is None:
+            _kick.set()
+            _cond.wait_for(lambda: _state["board"] is not None or _state["error"], timeout=wait_s)
+        return _state["board"], _state["error"]
+
+
+def refresh_soon():
+    _kick.set()
+
+
+def loop():
+    while True:
+        try:
+            board = compute()
+            with _cond:
+                _state.update(board=board, at=time.time(), error=None)
+                _cond.notify_all()
+        except Exception as e:
+            traceback.print_exc()
+            with _cond:
+                _state["error"] = str(e)[:300]
+                _cond.notify_all()
+        _kick.wait(INTERVAL_S)
+        _kick.clear()
+
+
+def start():
+    threading.Thread(target=loop, name="sswt-board-refresh", daemon=True).start()

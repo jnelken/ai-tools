@@ -1,0 +1,185 @@
+"""The board's one-click actions: a fixed allowlist, each turned into argv lists (never a shell).
+
+    SSWT_BOARD_DRY_RUN=1   log and return each command instead of running it
+
+Every action is checked against the card's own `actions` list (stages.actions_for) and,
+for anything typed into a session, against fresh state: the agent must not be working, and
+a Decisions reply must match the block the page rendered (same hash, letters that exist).
+"""
+import json
+import os
+import re
+import sys
+import time
+
+import board
+import collect as C
+import decisions as D
+import stages as S
+
+HOME = os.path.expanduser("~")
+REAP_PY = os.environ.get("SSWT_BOARD_REAP", os.path.join(HOME, ".claude/automations/reap-sswts/reap.py"))
+RELEASE_PY = os.environ.get("SSWT_BOARD_RELEASE", os.path.join(HOME, ".claude/skills/release/scripts/release.py"))
+PYTHON = os.environ.get("SSWT_BOARD_PYTHON", sys.executable or "python3")
+LOG = os.environ.get("SSWT_BOARD_ACTION_LOG", os.path.join(HOME, ".claude/automations/sswt-board/actions.log"))
+UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+ALLOWED = {"focus", "post_pr", "send", "reap", "release", "clear_hold"}
+SEND_TIMEOUT_S = 30
+
+
+class Refused(Exception):
+    pass
+
+
+def dry_run():
+    return os.environ.get("SSWT_BOARD_DRY_RUN") == "1"
+
+
+def log(msg):
+    line = f"{time.strftime('%F %T')} {msg}"
+    print(line, flush=True)
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def host_of(card):
+    local = card["host_id"] == "local"
+    return C.Host(card["host_id"], card["host"], local, True)
+
+
+def fresh_terminal(card, term_id):
+    """The tab's state right now, from a fresh snapshot of its host."""
+    snap = C.cli_snapshot(host_of(card))
+    ws = next((w for w in snap.get("workspaces", []) if w["id"] == card["id"]), None)
+    t = next((t for t in (ws or {}).get("terminals", []) if t["id"] == term_id), None)
+    if not t:
+        raise Refused("that tab is gone; refreshed")
+    agent = t.get("agent") or {}
+    return {"id": t["id"], "title": t.get("title") or "", "agent": agent.get("id"), "state": agent.get("state")}
+
+
+def fresh_decisions(card, term):
+    if card["local"] and term["agent"] == "claude":
+        b = C.bindings().get(term["id"]) or {}
+        facts = C.transcript_facts(b.get("path")) if b.get("path") else None
+        if facts:
+            return facts["decisions"]
+    return C.screen_decisions(host_of(card), card["id"], term, refresh=True)
+
+
+def send_cmds(card, term_id, text):
+    """Type text, then press Enter: two calls, each under a 30 s kill timer."""
+    base = [C.PARADEV, "terminals", "send", *host_of(card).flags, "--workspace", card["id"], "--terminal", term_id]
+    return [[*base, "--text", text, "--no-submit"], [*base, "--keys", "enter"]]
+
+
+def typed_into(card, term_id, text, need_hash=None):
+    term = fresh_terminal(card, term_id)
+    if term["state"] in ("working", "starting"):
+        raise Refused(f"the agent is {term['state']}; try again when it stops")
+    if need_hash is not None:
+        parsed = fresh_decisions(card, term)
+        if not parsed or parsed["hash"] != need_hash:
+            board.refresh_soon()
+            raise Refused("question moved on, refreshed")
+        text = D.reply_text(text, parsed)
+        if not text:
+            raise Refused("those letters aren't options in this block")
+    return send_cmds(card, term_id, text), text
+
+
+def plan(card, action, payload):
+    """(argv lists, note). Raises Refused when the action may not run."""
+    if action == "focus":
+        return [["open", f"superset://v2-workspace/{card['id']}"]], "focus"
+    if action == "post_pr":
+        cmds, _ = typed_into(card, card["agent_terminal"], "/post-pr")
+        return cmds, "/post-pr"
+    if action == "send":
+        letters = payload.get("letters") or []
+        if not isinstance(letters, list) or len(letters) > 26:
+            raise Refused("bad letters")
+        cmds, text = typed_into(card, card["decisions_terminal"], [str(x) for x in letters], payload.get("hash") or "")
+        return cmds, text
+    if action == "reap":
+        return [[PYTHON, REAP_PY, "--workspace", card["id"]]], "reap"
+    if action == "release":
+        url = (card.get("pr") or {}).get("url") or ""
+        if not re.match(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+$", url):
+            raise Refused("no PR url")
+        return [[PYTHON, "-I", RELEASE_PY, url]], "release"
+    if action == "clear_hold":
+        return [], "clear hold " + ((card.get("manual") or {}).get("key") or "?")
+    raise Refused("unknown action")
+
+
+def check(workspace_id, action):
+    if action not in ALLOWED:
+        raise Refused("action not allowed")
+    if not UUID.match(workspace_id or ""):
+        raise Refused("bad workspace id")
+    card = board.find_card(workspace_id)
+    if not card:
+        raise Refused("no such card; refreshed")
+    if action not in card.get("actions", []):
+        raise Refused(f"{action} isn't available on this card")
+    if action in ("reap", "release") and not card["local"]:
+        raise Refused(f"{action} runs on this Mac only")
+    return card
+
+
+def run_action(workspace_id, action, payload):
+    card = check(workspace_id, action)
+    cmds, note = plan(card, action, payload)
+    label = f"{action} {card['host']}/{card['project']}/{card['branch']}"
+    if dry_run():
+        for c in cmds:
+            log(f"DRY {label}: {json.dumps(c)}")
+        if action == "clear_hold":
+            log(f"DRY {label}: {note}")
+        return {"ok": True, "dryRun": True, "commands": cmds, "note": note}
+    if action == "clear_hold":
+        data = S.load_overrides()
+        data.pop((card.get("manual") or {}).get("key"), None)
+        S.save_overrides(data)
+        log(f"{label}: {note}")
+        board.refresh_soon()
+        return {"ok": True, "commands": [], "note": note}
+    outputs = []
+    for c in cmds:
+        rc, out, err = C.run(c, timeout=SEND_TIMEOUT_S if action in ("send", "post_pr", "focus") else 300)
+        log(f"{label}: {json.dumps(c)} -> {rc}")
+        outputs.append({"argv": c, "rc": rc, "out": (out + err).strip()[-2000:]})
+        if rc != 0:
+            board.refresh_soon()
+            return {"ok": False, "error": f"{c[0]} failed ({rc}): {(err or out).strip()[:300]}", "outputs": outputs}
+    board.refresh_soon()
+    return {"ok": True, "commands": cmds, "note": note, "outputs": outputs}
+
+
+def preview(workspace_id, action):
+    """What an action would run, and for Reap the live gate checklist (read-only)."""
+    card = check(workspace_id, action)
+    out = {"action": action, "dryRun": dry_run(), "workspace": card["name"], "branch": card["branch"]}
+    if action == "reap":
+        rc, stdout, err = C.run([PYTHON, REAP_PY, "--workspace", card["id"], "--check"], timeout=90)
+        line = next((ln for ln in stdout.splitlines() if ln.startswith("{")), None)
+        try:
+            res = json.loads(line) if line else None
+        except ValueError:
+            res = None
+        out["gates"] = (res or {}).get("gates") or [["gate check ran", False, (err or stdout).strip()[-300:] or f"exit {rc}"]]
+        out["ok"] = bool(res and res.get("ok"))
+        out["commands"] = [[PYTHON, REAP_PY, "--workspace", card["id"]]]
+        out["tabs"] = len(card.get("terminals") or [])
+    else:
+        try:
+            out["commands"], out["note"] = plan(card, action, {}) if action not in ("send",) else ([], "send")
+            out["ok"] = True
+        except Refused as e:
+            out.update(ok=False, error=str(e))
+    return out
