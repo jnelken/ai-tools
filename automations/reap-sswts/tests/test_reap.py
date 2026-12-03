@@ -112,7 +112,7 @@ class ReapTest(unittest.TestCase):
         with open(os.path.join(self.fake, name), "w") as f:
             f.write(obj if isinstance(obj, str) else json.dumps(obj))
 
-    def reap(self, *args):
+    def reap(self, *args, rc=0):
         snapshot = {"workspaces": [
             {"id": WS, "name": "#7 feat", "project": "app", "branch": "feat", "terminals": self.terminals},
             {"id": ROOT_WS, "name": "local", "project": "app", "branch": "main", "terminals": self.root_terminals},
@@ -137,7 +137,7 @@ class ReapTest(unittest.TestCase):
             "REAP_SSWTS_NOW": str(NOW), "REAP_SSWTS_TEARDOWN": self.teardown,
         }
         res = subprocess.run([sys.executable, "-I", REAP, *args], env=env, capture_output=True, text=True)
-        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(res.returncode, rc, res.stdout + res.stderr)
         return res.stdout
 
     def torn_down(self):
@@ -254,6 +254,44 @@ class ReapTest(unittest.TestCase):
         self.assertIn("DRY: superset workspaces archive ws-1 --local", out)
         self.assertIn("DRY: git -C %s branch -D feat" % self.root, out)
         self.assertTrue(os.path.isdir(self.wt))
+
+
+    # --workspace: the sswt board's one-click Reap.
+
+    def gates(self, out):
+        return json.loads(next(ln for ln in out.splitlines() if ln.startswith("{")))
+
+    def test_workspace_check_never_tears_down(self):
+        self.terminals[0]["title"] = "✅ not a reap sign-off"
+        g = self.gates(self.reap("--workspace", WS, "--check"))
+        self.assertTrue(g["ok"])
+        self.assertTrue(all(ok for _, ok, _ in g["gates"]))
+        self.assertIsNone(self.torn_down())
+
+    def test_workspace_reaps_without_a_signoff(self):
+        self.signoff(TERM, "✅ Done", age_min=1)
+        self.reap("--workspace", WS)
+        self.assertEqual(self.torn_down(), [WS, TERM, self.root, self.wt, "feat", self.head])
+
+    def test_workspace_open_pr_blocks(self):
+        self.prs = [{"number": 8, "state": "OPEN", "headRefOid": self.head}]
+        g = self.gates(self.reap("--workspace", WS, rc=1))
+        self.assertFalse(g["ok"])
+        self.assertIn("OPEN PR", g["gates"][2][2])
+        self.assertIsNone(self.torn_down())
+
+    def test_workspace_busy_tab_blocks(self):
+        self.terminals.append({"id": "term-2", "title": "◐ busy", "agent": {"id": "claude", "state": "working"}})
+        self.assertFalse(self.gates(self.reap("--workspace", WS, rc=1))["gates"][1][1])
+        self.assertIsNone(self.torn_down())
+
+    def test_workspace_refuses_root_checkout(self):
+        g = self.gates(self.reap("--workspace", ROOT_WS, rc=1))
+        self.assertFalse(g["gates"][0][1])
+        self.assertIsNone(self.torn_down())
+
+    def test_check_needs_workspace(self):
+        self.reap("--check", rc=2)
 
 
 if __name__ == "__main__":

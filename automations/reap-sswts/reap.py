@@ -23,6 +23,11 @@ on this machine whose transcript ends on a ⛏️ sign-off that is at least
 Anything that fails a check is logged and left alone. Local host only.
 
     reap.py [--dry-run] [--grace-min N]
+    reap.py --workspace ID [--check] [--dry-run]   # one workspace, for the sswt board's Reap
+
+--workspace skips the sign-off and grace checks (Jake clicked Reap) but keeps every other
+gate: a worktree, no tab busy, and worktree_blocker. It prints the gate checklist as JSON;
+--check stops there and never tears down.
 
 Env (tests): REAP_SSWTS_NOW (epoch seconds), REAP_SSWTS_TEARDOWN (script path).
 """
@@ -295,11 +300,51 @@ def sweep(dry, grace_min):
         subprocess.run(["sh", TEARDOWN, ws["id"], reapable[0]["id"], root, wt, branch, sha], env=env)
 
 
+def reap_one(ws_id, dry, check):
+    """The board's one-click Reap: gates for one workspace, then the sweep's teardown."""
+    ws = next((w for w in sjson("snapshot").get("workspaces", []) if w["id"] == ws_id), {})
+    w = next((x for x in sjson("workspaces", "list", "--local") if x["id"] == ws_id), None)
+    if not w:
+        print(json.dumps({"ok": False, "gates": [["workspace on this Mac", False, "not found"]]}))
+        return 1
+    root = {p["id"]: p.get("path") for p in sjson("projects", "list", "--local")}.get(w.get("projectId"))
+    wt, branch, terms = w.get("worktreePath"), w.get("branch"), ws.get("terminals", [])
+    is_root = (w.get("type") != "worktree" or not wt or not root
+               or os.path.realpath(wt) == os.path.realpath(root) or branch in ROOT_BRANCHES)
+    busy = [t.get("title") for t in terms if (t.get("agent") or {}).get("state") in ("working", "starting", "blocked")
+            or (not t.get("agent") and not SHELL_PROMPT.match(t.get("title") or ""))]
+    reason, pr = ("root checkout", None) if is_root else worktree_blocker(wt, root, branch)
+    gates = [["worktree, not a root checkout", not is_root, wt or "-"],
+             ["no tab working, waiting or running a command", not busy, f"busy: {busy[0]!r}" if busy else f"{len(terms)} tab(s) idle"],
+             ["clean tree, nothing to lose, PR merged, none open, HEAD carried", reason is None,
+              reason or f"{pr[0]}#{pr[1]} merged"]]
+    ok = all(g[1] for g in gates)
+    print(json.dumps({"ok": ok, "workspace": ws_id, "branch": branch, "gates": gates}), flush=True)
+    if check or not ok:
+        return 0 if ok else 1
+    sha = run("git", "-C", wt, "rev-parse", "HEAD").stdout.strip()
+    log(f"{'DRY ' if dry else ''}reap {ws.get('project') or '-'}/{w.get('name')}: {branch} (#{pr[1]} merged, board) @ {sha[:9]}")
+    drop_ledger_entry(pr[0], pr[1], dry)
+    env = dict(os.environ, SELF_DESTRUCT_DELAY="0")
+    if dry:
+        env.update(SELF_DESTRUCT_DRY_RUN="1", SELF_DESTRUCT_LOG="/dev/stdout")
+    if terms:
+        subprocess.run(["sh", TEARDOWN, ws_id, terms[0]["id"], root, wt, branch, sha], env=env)
+    else:  # teardown.sh needs a tab; with none, call the script it hands off to
+        env.update(REAP_DRY_RUN=env.get("SELF_DESTRUCT_DRY_RUN", ""))
+        subprocess.run(["sh", os.path.join(os.path.dirname(TEARDOWN), "reap-workspace.sh"), ws_id, root, wt, branch, "", sha], env=env)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--grace-min", type=int, default=int(os.environ.get("REAP_SSWTS_GRACE_MIN", "60")))
+    ap.add_argument("--workspace", help="reap just this workspace id (the sswt board's Reap)")
+    ap.add_argument("--check", action="store_true", help="with --workspace: print the gates, never tear down")
     args = ap.parse_args()
+    if args.check and not args.workspace:
+        ap.error("--check needs --workspace")
     os.makedirs(STATE, exist_ok=True)
     with open(os.path.join(STATE, "reap-sswts.lock"), "w") as lock:
         try:
@@ -308,6 +353,8 @@ def main():
             log("another sweep is running")
             return 0
         try:
+            if args.workspace:
+                return reap_one(args.workspace, args.dry_run, args.check)
             sweep(args.dry_run, args.grace_min)
         except (RuntimeError, json.JSONDecodeError) as e:
             log(f"sweep aborted: {e}")
