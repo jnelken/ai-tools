@@ -82,10 +82,17 @@ def skeletons(host, data, prs_by_slug, pr_errors, binds=None):
     return cards
 
 
+def target_facts(card, host):
+    """Git and stage belong to the work item; all sessions sharing it reuse these facts."""
+    card["git"] = C.git_facts(card.get("path"), card.get("branch"), need_net_new=not card.get("pr")) if host.local else None
+    card["column"] = S.classify(card)
+    return card
+
+
 def enrich(card, host, binds):
     """Local git facts, host.db prompts and the Decisions block of the most relevant agent tab."""
     agents = [t for t in card["terminals"] if t["agent"]]
-    if host.local and card.get("path"):
+    if "git" not in card and host.local and card.get("path"):
         card["git"] = C.git_facts(card["path"], card["branch"], need_net_new=not card["pr"])
     if host.local:
         card["permission_request"] = any(
@@ -144,7 +151,13 @@ def collect_cards(now):
                 banners.append({"kind": "github", "repo": slug, "error": err})
     binds, registry = C.bindings(), SS.registry()
     by_host = {h.id: h for h in hosts}
-    jobs = [(c, by_host[hid]) for hid, d in datas.items() for c in SS.cards_for(by_host[hid], d, skeletons(by_host[hid], d, prs, errors, binds), binds, registry)]
+    catalogs = {hid: skeletons(by_host[hid], d, prs, errors, binds) for hid, d in datas.items()}
+    targets = [(c, by_host[hid]) for hid, catalog in catalogs.items() for c in catalog]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda j: target_facts(*j), targets))
+    jobs = [(c, by_host[hid]) for hid, d in datas.items()
+            for c in SS.cards_for(by_host[hid], d, catalogs[hid], binds, registry,
+                                  SS.reference_catalog(by_host[hid], d, prs, errors, catalogs[hid]))]
     with ThreadPoolExecutor(8) as pool:
         cards = list(pool.map(lambda j: enrich(j[0], j[1], binds), jobs))
     return cards, banners, hosts_info
@@ -170,6 +183,10 @@ def build(cards, overrides, now):
         card["needs_jake"] = S.needs_jake(card)
         card["actions"] = S.actions_for(card)
         card["chips"] = S.chips(card)
+        for target in card.get("targets") or []:
+            target["column"] = S.classify(target)
+            if target.get("pr"):
+                target["pr"] = {k: v for k, v in target["pr"].items() if k != "body"}
         if card.get("pr"):
             card["pr"] = {k: v for k, v in card["pr"].items() if k != "body"}
     order = {cid: i for i, (cid, _) in enumerate(S.COLUMNS)}

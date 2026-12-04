@@ -1,11 +1,14 @@
 """One card per live agent terminal; work items without sessions retain a worktree card."""
 import glob
+from contextlib import closing
 import json
 import os
 import sqlite3
 
 import attribute as A
 import collect as C
+import stages as S
+import worktrees as W
 
 
 def bindings():
@@ -13,7 +16,7 @@ def bindings():
     out = {}
     for db in glob.glob(os.path.join(C.HOME, ".superset", "host", "*", "host.db")):
         try:
-            with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as conn:
+            with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
                 rows = conn.execute("select b.terminal_id, b.workspace_id, b.transcript_path, b.agent_session_id, "
                                     "b.last_event_type, b.ended_at, b.last_event_at, t.ended_at, t.dispose_requested_at "
                                     "from terminal_agent_bindings b left join terminal_sessions t on t.id=b.terminal_id").fetchall()
@@ -51,7 +54,27 @@ def terminals(ws):
              "ws": ws["id"]} for t in ws.get("terminals") or []]
 
 
-def cards_for(host, data, catalog, binds, live_registry):
+def reference_catalog(host, data, prs, errors, catalog):
+    """PR references can link a session even after its worktree is gone. They aren't vacant cards."""
+    out = list(catalog)
+    known = {(t.get('repo'), (t.get('pr') or {}).get('number')) for t in catalog}
+    for proj in data['projects']:
+        slug = C.repo_slug(proj.get('repo'))
+        for branch, rows in (prs.get(slug) or {}).items():
+            for pr in rows:
+                if (slug, pr['number']) in known:
+                    continue
+                known.add((slug, pr['number']))
+                out.append({'id': W.card_id(host.id, f"{slug}#{pr['number']}"), 'kind': 'pr',
+                            'workspace_id': None, 'name': pr.get('title') or branch, 'branch': branch,
+                            'project': proj.get('name'), 'repo': slug, 'pr': pr, 'path': None,
+                            'root': proj.get('path'), 'local': host.local, 'git': None,
+                            'column': S.classify({'pr': pr, 'repo': slug, 'git': None}),
+                            'terminals': [], 'complete': not errors.get(slug) and not data.get('stale')})
+    return out
+
+
+def cards_for(host, data, catalog, binds, live_registry, refs=None):
     metas = {w["id"]: w for w in data["workspaces"]}
     projects = {p["id"]: p for p in data["projects"]}
     cards, occupied = [], set()
@@ -68,9 +91,10 @@ def cards_for(host, data, catalog, binds, live_registry):
             sid = b.get("session")
             live = live_registry.get(sid) or {} if host.local else {}
             glyph, title = split_glyph(t["title"])
-            info = {"workspace_id": ws["id"], "cwd": live.get("cwd"), "title": t["title"],
+            info = {"workspace_id": ws["id"], "cwd": live.get("cwd"), "title": t["title"], "local": host.local,
+                    "entries": A.scan(b.get("path")) if host.local and b.get("path") else [],
                     "session_name": live.get("name"), "name_source": live.get("nameSource")}
-            targets, link = A.resolve(info, catalog)
+            targets, link = A.resolve(info, refs if refs is not None else catalog)
             occupied.update(x["id"] for x in targets)
             role = "worker" if len(targets) == 1 else "orchestrator" if targets else "unlinked"
             primary = targets[0] if len(targets) == 1 else {}
@@ -91,5 +115,6 @@ def cards_for(host, data, catalog, binds, live_registry):
             cards.append(card)
     for target in catalog:
         if target["id"] not in occupied:
-            cards.append(dict(target, kind="worktree", worktree_kind=target["kind"], worktree_id=target["id"]))
+            cards.append(dict(target, kind="worktree", worktree_kind=target["kind"], worktree_id=target["id"],
+                              ws_terminals=target.get("terminals") or [], terminals=[]))
     return cards

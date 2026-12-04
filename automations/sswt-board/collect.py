@@ -1,4 +1,4 @@
-"""Facts for every sswt on every online Superset host, one dict per workspace (a "card").
+"""Host snapshots, GitHub facts and local extras for session and worktree cards.
 
 Per host: `paradev snapshot`, `workspaces list` and `projects list`. Per repo: two light
 `gh pr list` calls (open PRs with body and checks; every state without them), cached 60 s.

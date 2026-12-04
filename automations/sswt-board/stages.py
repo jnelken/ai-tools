@@ -77,7 +77,7 @@ def reap_ready(card):
     return (card.get("column") == "merged" and bool(card.get("local")) and card.get("worktree_kind", card.get("kind")) != "git_worktree"
             and card.get("kind") != "session"
             and (card.get("git") or {}).get("dirty") is False
-            and not any(busy_tab(t) for t in card.get("terminals") or []))
+            and not any(busy_tab(t) for t in card.get("ws_terminals", card.get("terminals")) or []))
 
 
 def internal_tools(c):
@@ -234,7 +234,7 @@ def actions_for(card):
     if col == "queued" and card.get("local") and not internal_tools(card):
         acts.append("release")
     if (col == "implementing" and primary_state(card) == "idle" and card.get("agent_terminal")
-            and (card.get("kind") != "session" or (card.get("role") == "worker"
+            and (card.get("kind") not in ("session", "worktree") or (card.get("role") == "worker"
                  and (card.get("link") or {}).get("confidence") in ("certain", "high")))):
         acts.append("post_pr")
     if (card.get("decisions") or {}).get("questions") and card.get("decisions_terminal"):

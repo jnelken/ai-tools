@@ -191,6 +191,7 @@
       confirmBox(c),
       h("section", null, h("h3", null, "Actions"), actionsRow(c)),
       h("section", null, h("h3", null, "Facts"), facts(c)),
+      SB.evidence.block(c),
       h("section", null, h("h3", null, "Tabs"), (c.terminals || []).map((t) => h("div", { class: "tab" },
         h("span", { class: "tt" }, t.title || t.id), h("span", { class: "note" }, t.agent ? `${t.agent} ${t.state || ""}` : "shell"))))].filter(Boolean));
   };

@@ -2,6 +2,8 @@
 
 > **Suggested execution:** Sonnet with high reasoning; the approved phases specify the behavior and acceptance checks. Step up to Opus for ambiguous attribution; step down to Haiku for isolated copy changes.
 
+Current design: [cards are sessions](#redesign-2026-12-04-cards-are-sessions-not-worktrees-current-task). The earlier sections record v1.
+
 ## Context
 Jake runs many Superset (Paradev) workspaces ("sswts") in parallel from one orchestrator
 session. He wants a read-only, Trello-style board beside that session: every sswt is a card
@@ -330,3 +332,5 @@ Monitor for pushes and `API Error`/`ENOTFOUND`, re-armed until phase 4 lands.
 ### Redesign delivery status
 - Phase 1: session identity, leftmost lane, failed-turn reason and vacant-worktree setting verified with 59 Python checks and locked dry-run Playwright (Rows, Columns, Priority and Focus). Both hosts: 42/42 live terminals represented at the acceptance snapshot.
 - Jake's real-session action QA remains in the primary checkout's `.claude/IN_PROGRESS.md`.
+
+- Phase 2: weighted attribution and the evidence pane verified with 69 Python tests and locked dry-run Playwright, including #95 in PR open. The six-hour transcript window ends at the session's latest recorded activity, preserving idle-session targets. #95's original terminal was disposed before this run; its no-repo, transcript-only path is covered by a synthetic integration fixture.

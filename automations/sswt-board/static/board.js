@@ -95,6 +95,7 @@
       h("div", { class: "chips" }, SB.priority.on() ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
         (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
         h("span", { class: "spacer" }), cardButtons(c)),
+      SB.evidence ? SB.evidence.targets(c) : null,
       note,
       qs.length ? h("div", { class: "q" }, h("span", { class: "qmark" }, "?"), h("span", { class: "qt" }, qs[0].text),
         qs.length > 1 ? h("span", { class: "more" }, "+" + (qs.length - 1)) : null) : null);

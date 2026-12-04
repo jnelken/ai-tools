@@ -167,3 +167,5 @@ a { color: inherit; }
   @keyframes slidein { from { transform: translateX(100%); } to { transform: none; } }
 }
 @media (prefers-reduced-motion: reduce) { .pane { animation: none; } }
+
+.evidence-line { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; margin-top: 6px; }

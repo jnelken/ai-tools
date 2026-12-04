@@ -44,6 +44,29 @@ const fs = require('node:fs');
     await page.getByRole('button', { name: 'Columns', exact: true }).click();
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.screenshot({ path: '/tmp/sswt-columns.png', fullPage: true });
+    if (await page.evaluate(() => !!SB.evidence)) {
+      await page.locator('.card').first().click();
+      assert(await page.getByRole('heading', { name: 'Attribution', exact: true }).isVisible());
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      const fixture = await page.evaluate(() => {
+        const data = structuredClone(SB.data);
+        const c = structuredClone(SB.cards().find(c => c.kind === "session"));
+        Object.assign(c, { id: '00000000-0000-4000-8000-000000000095', name: 'folio-platform#95',
+          role: 'worker', column: 'pr_open', worktree_id: '00000000-0000-4000-8000-000000000096',
+          pr: { number: 95, state: 'OPEN', url: 'https://github.com/acme/folio-platform/pull/95' },
+          link: { source: 'transcript', confidence: 'high', evidence: ['command (+3): acme/folio-platform updates'] } });
+        data.columns.forEach(col => { col.cards = col.id === 'pr_open' ? [c] : []; });
+        return data;
+      });
+      await page.route('**/api/board', route => route.fulfill({ json: fixture }));
+      await page.reload();
+      await page.waitForFunction(() => SB.data && SB.card('00000000-0000-4000-8000-000000000095'));
+      const pr95 = page.locator('.card').filter({ hasText: 'folio-platform#95' });
+      assert.equal(await pr95.evaluate(e => e.closest('.lane').dataset.col), 'pr_open');
+      await pr95.click();
+      assert.match(await page.locator('.attribution').innerText(), /transcript.*high confidence/s);
+      assert.match(await page.locator('.attribution').innerText(), /command \(\+3\)/);
+    }
     assert.deepEqual(errors, []);
     console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows and Columns');
   } finally { await browser.close(); }

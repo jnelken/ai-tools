@@ -86,6 +86,30 @@ class Sessions(unittest.TestCase):
             c = next(c for c in cards if c["id"] == "supademo")
             self.assertEqual(c["session_name"], "the session name")
 
+    def test_pr95_in_no_repo_workspace_uses_transcript_worktree_reference(self):
+        target = dict(self.target, id="plain95", workspace_id="root", kind="git_worktree",
+                      path="/worktrees/folio-platform", repo="acme/folio-platform",
+                      pr={"number": 95, "state": "OPEN"})
+        self.binds["pr95"] = {"session": "7267dd20", "path": "fixture.jsonl"}
+        entry = {"type": "assistant", "timestamp": 1796399000, "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {
+                "command": "cd /worktrees/folio-platform && gh pr view 95"}}]}}
+        with mock.patch.object(SS.A, "scan", return_value=[entry]):
+            cards = SS.cards_for(self.host, self.data, [self.target, target], self.binds, {})
+        c = next(c for c in cards if c["id"] == "pr95")
+        self.assertEqual((c["role"], c["pr"]["number"], S.classify(c)), ("worker", 95, "pr_open"))
+        self.assertEqual(c["link"]["source"], "transcript")
+        self.assertNotIn("plain95", [c["id"] for c in cards])
+
+    def test_post_pr_requires_a_certain_or_high_worker_session(self):
+        worker = next(c for c in self.cards() if c["id"] == "worker")
+        worker.update(column="implementing", agent_terminal="worker", terminals=[{"agent":"claude", "state":"idle"}])
+        for confidence in ("certain", "high", "medium", None):
+            worker["link"] = {"confidence": confidence}
+            self.assertEqual("post_pr" in S.actions_for(worker), confidence in ("certain", "high"))
+        worker.update(kind="worktree", role=None)
+        self.assertNotIn("post_pr", S.actions_for(worker))
+
     def test_remote_sessions_do_not_join_local_binding_ids(self):
         self.host.local = False
         c = next(c for c in self.cards() if c["id"] == "supademo")

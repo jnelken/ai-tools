@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sswt lifecycle board: every Superset workspace as a card in its product-lifecycle column.
+"""sswt lifecycle board: every live agent terminal as a card, with worktrees retained when idle.
 
     serve.py [--port 8425]
 
