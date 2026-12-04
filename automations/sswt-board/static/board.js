@@ -1,5 +1,6 @@
 // sswt board: state, polling and the board itself (Rows and Columns layouts).
-// filters.js narrows the cards (SB.view); pane.js renders the detail pane; keys.js owns the keyboard. All text goes in through
+// settings.js picks what's on the board, priority.js the Rows order, filters.js narrows the
+// cards (SB.view); pane.js renders the detail pane; keys.js owns the keyboard. All text goes in through
 // textContent, never innerHTML.
 (function () {
   "use strict";
@@ -58,18 +59,21 @@
   const ACTION_LABEL = { focus: "Focus", reap: "Reap", release: "Release", post_pr: "/post-pr", clear_hold: "Clear hold", open_pr: "Open PR" };
   SB.ACTION_LABEL = ACTION_LABEL;
 
-  function primaryButton(c) {
-    const needs = (c.needs_jake || []).length > 0;
-    const act = (c.actions || []).find((a) => a !== "send" && (a !== "focus" || needs));
-    if (!act) return null;
-    if (act === "open_pr") {
-      return h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", onclick: (e) => e.stopPropagation() }, "Open PR");
-    }
-    const cls = act === "focus" ? "btn focus" : act === "reap" ? "btn reap" : "btn";
-    return h("button", {
-      type: "button", class: cls, disabled: SB.data.readOnly && act !== "open_pr",
-      onclick: (e) => { e.stopPropagation(); SB.select(c.id); SB.pane.startAction(c.id, act); },
-    }, ACTION_LABEL[act] || act);
+  // The card's stage action (Reap, Release, /post-pr, Open PR, Clear hold) plus a neutral
+  // Focus whenever the card has a workspace to open (worktree cards open their root's).
+  function cardButtons(c) {
+    const acts = c.actions || [];
+    const stage = acts.find((a) => a !== "send" && a !== "focus");
+    const button = (act) => {
+      if (act === "open_pr") {
+        return h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", onclick: (e) => e.stopPropagation() }, "Open PR");
+      }
+      return h("button", {
+        type: "button", class: act === "reap" ? "btn reap" : "btn", "data-act": act, disabled: SB.data.readOnly,
+        onclick: (e) => { e.stopPropagation(); SB.select(c.id); SB.pane.startAction(c.id, act); },
+      }, ACTION_LABEL[act] || act);
+    };
+    return h("span", { class: "card-acts" }, stage ? button(stage) : null, acts.includes("focus") ? button("focus") : null);
   }
 
   function renderCard(c) {
@@ -88,8 +92,9 @@
         h("span", { class: "name", title: c.branch }, c.name),
         h("span", { class: "status " + scls }, h("span", { class: "dot" }), status),
         h("span", { class: "age" }, SB.ago(c.last_activity))),
-      h("div", { class: "chips" }, (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
-        h("span", { class: "spacer" }), primaryButton(c)),
+      h("div", { class: "chips" }, SB.priority.on() ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
+        (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
+        h("span", { class: "spacer" }), cardButtons(c)),
       note,
       qs.length ? h("div", { class: "q" }, h("span", { class: "qmark" }, "?"), h("span", { class: "qt" }, qs[0].text),
         qs.length > 1 ? h("span", { class: "more" }, "+" + (qs.length - 1)) : null) : null);
@@ -99,14 +104,16 @@
     const d = SB.data;
     const F = SB.filters;
     const board = document.getElementById("board");
-    board.className = "board " + SB.layout + (F.active() ? " filtered" : "");
-    board.replaceChildren(...SB.view.map((col) => {
+    board.className = "board " + SB.layout + (F.active() ? " filtered" : "") + (SB.priority.on() ? " flat" : "");
+    if (SB.priority.on()) {
+      board.replaceChildren(h("section", { class: "lane", "data-col": "priority" }, SB.view[0].cards.map(renderCard)));
+    } else board.replaceChildren(...SB.view.map((col) => {
       const n = F.active() ? col.cards.length + " of " + col.total : col.total;
       return h("section", { class: "lane" + (col.cards.length ? "" : " empty-lane"), "data-col": col.id },
         h("h2", null, col.label, " ", h("span", { class: "n" }, n)),
         col.cards.map(renderCard));
     }));
-    if (!d.columns.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, "No workspaces."));
+    if (!SB.base.length) board.append(h("div", { class: "empty" }, "No workspaces."));
     else if (!SB.view.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, F.q.trim() ? "No cards match. Esc clears the search." : "No cards match these filters."));
   }
 
@@ -119,13 +126,18 @@
       onclick: () => SB.filters.set({ [key]: !on }) }, (count || 0) + label);
   }
 
+  function counts(cards) {
+    return { total: cards.length, needs_jake: cards.filter((c) => (c.needs_jake || []).length).length,
+      reapable: cards.filter((c) => (c.actions || []).includes("reap")).length, manual: cards.filter((c) => c.manual).length };
+  }
+
   function renderHeader() {
     const d = SB.data;
     document.getElementById("hosts").replaceChildren(
       ...(d.hosts || []).map((x) => h("span", { title: x.online ? (x.ok ? "online" : "stale data") : "offline" },
         h("span", { class: "dot " + (x.ok ? "ok" : x.online ? "stale" : "down") }), x.name)),
       h("span", { id: "ago" }, SB.ago(d.generatedAt) === "now" ? "just now" : SB.ago(d.generatedAt) + " ago"));
-    const n = d.counts || {};
+    const n = counts(SB.base);
     document.getElementById("counts").replaceChildren(...[
       toggle("focus", n.needs_jake, " need you", "red", "Show only the cards that need you"),
       toggle("reap", n.reapable, " reapable", "green", "Show only the cards offering Reap"),
@@ -144,7 +156,7 @@
   // card in reading order (forward first), or clear it when nothing is visible.
   function keepSelectionVisible() {
     if (!SB.selected) return;
-    const all = SB.data.columns.flatMap((c) => c.cards.map((x) => x.id));
+    const all = SB.lanes.flatMap((c) => c.cards.map((x) => x.id));
     const shown = new Set(SB.view.flatMap((c) => c.cards.map((x) => x.id)));
     const i = all.indexOf(SB.selected);
     if (i < 0) { SB.selected = null; return; }
@@ -158,7 +170,12 @@
   SB.render = function () {
     if (!SB.data) return;
     SB.data.columns.forEach((col) => col.cards.forEach((c) => { c.column_label = col.label; }));
-    SB.view = SB.filters.view(SB.data.columns);
+    // base: what the settings let on the board (agent worktrees hidden by default); lanes:
+    // Stage columns, or one Priority list in Rows; view: lanes after search and filters.
+    const cols = SB.data.columns.map((col) => Object.assign({}, col, { cards: col.cards.filter(SB.settings.shows) }));
+    SB.base = cols.flatMap((c) => c.cards);
+    SB.lanes = SB.priority.lanes(cols);
+    SB.view = SB.filters.view(SB.lanes);
     keepSelectionVisible();
     renderHeader();
     SB.filters.renderChips();
@@ -191,6 +208,7 @@
     SB.layout = layout;
     store.set("sswt-board-layout", layout);
     document.querySelectorAll("#layout button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.layout === layout)));
+    if (SB.priority) SB.priority.sync();
     if (SB.data) SB.render();
   }
   SB.setLayout = setLayout;
@@ -214,6 +232,8 @@
       setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
     });
     SB.filters.load();
+    SB.priority.load();
+    SB.settings.load();
     SB.refresh();
     setInterval(SB.refresh, 15000);
     setInterval(() => { const a = document.getElementById("ago"); if (a && SB.data) a.textContent = SB.ago(SB.data.generatedAt) === "now" ? "just now" : SB.ago(SB.data.generatedAt) + " ago"; }, 5000);

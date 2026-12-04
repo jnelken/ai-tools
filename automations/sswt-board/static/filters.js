@@ -34,7 +34,7 @@
 
   // Columns with only the visible cards, plus each column's full count.
   F.view = function (columns) {
-    return columns.map((col) => Object.assign({}, col, { total: col.cards.length, cards: col.cards.filter((c) => F.matches(c, col.label)) }));
+    return columns.map((col) => Object.assign({}, col, { total: col.cards.length, cards: col.cards.filter((c) => F.matches(c, c.column_label || col.label)) }));
   };
 
   function save() {
@@ -83,7 +83,7 @@
     const d = SB.data;
     if (!d) return;
     const hosts = new Set((d.hosts || []).map((x) => x.name));
-    const repos = new Set(SB.cards().map((c) => c.project).filter(Boolean));
+    const repos = new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean));
     const keepH = [...F.hosts].filter((n) => hosts.has(n));
     const keepR = [...F.repos].filter((n) => repos.has(n));
     if (keepH.length === F.hosts.size && keepR.length === F.repos.size) return;
@@ -106,7 +106,7 @@
     const d = SB.data;
     if (!d) return;
     const hosts = (d.hosts || []).map((x) => x.name);
-    const repos = [...new Set(SB.cards().map((c) => c.project).filter(Boolean))].sort();
+    const repos = [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort();
     const kids = [
       ...hosts.map((n) => chip(n, F.hosts.has(n), () => F.set({ hosts: toggle(F.hosts, n) }))),
       h("span", { class: "fsep" }),

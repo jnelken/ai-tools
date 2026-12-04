@@ -1,0 +1,70 @@
+// sswt board: the More settings menu (the ⋯ button in the header). Display toggles live here;
+// each is a boolean in SB.settings, persisted in localStorage and mirrored in the URL
+// (?agentwt=1; the URL wins on load). Add a future toggle by adding a row to TOGGLES.
+(function () {
+  "use strict";
+  const SB = window.SB;
+  const h = SB.h;
+  const S = (SB.settings = { agentwt: false, open: false });
+  const TOGGLES = [
+    { key: "agentwt", param: "agentwt", label: "Show agent worktrees",
+      hint: "Short-lived worktrees under .claude/worktrees, .claude/jobs/*/tmp, /tmp or a scratchpad" },
+  ];
+
+  // Whether a card is on the board at all, before search and filters.
+  S.shows = function (c) {
+    return S.agentwt || !c.agent_worktree;
+  };
+
+  function save() {
+    const p = new URLSearchParams(location.search);
+    for (const t of TOGGLES) {
+      SB.store.set("sswt-board-" + t.key, S[t.key] ? "1" : "0");
+      if (S[t.key]) p.set(t.param, "1"); else p.delete(t.param);
+    }
+    const qs = p.toString();
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+  }
+
+  S.load = function () {
+    const p = new URLSearchParams(location.search);
+    for (const t of TOGGLES) S[t.key] = p.has(t.param) ? p.get(t.param) === "1" : SB.store.get("sswt-board-" + t.key) === "1";
+    save();
+    render();
+  };
+
+  S.set = function (key, value) {
+    S[key] = value;
+    save();
+    render();
+    SB.render();
+  };
+
+  function render() {
+    const menu = document.getElementById("settings-menu");
+    const btn = document.getElementById("settings");
+    btn.setAttribute("aria-expanded", String(S.open));
+    menu.hidden = !S.open;
+    const hidden = SB.data ? SB.cards().filter((c) => c.agent_worktree).length : null;
+    menu.replaceChildren(h("div", { class: "menu-title" }, "More settings"), ...TOGGLES.map((t) =>
+      h("label", { class: "menu-row", title: t.hint },
+        h("input", { type: "checkbox", checked: S[t.key], onchange: (e) => S.set(t.key, e.target.checked) }),
+        h("span", null, t.label, t.key === "agentwt" && hidden !== null ? h("span", { class: "menu-n" }, " " + hidden) : null))));
+  }
+
+  S.toggle = function (open) {
+    S.open = open === undefined ? !S.open : open;
+    render();
+    if (S.open) { const first = document.querySelector("#settings-menu input"); if (first) first.focus(); }
+  };
+
+  document.addEventListener("DOMContentLoaded", () => {
+    const btn = document.getElementById("settings");
+    btn.addEventListener("click", (e) => { e.stopPropagation(); S.toggle(); });
+    document.getElementById("settings-menu").addEventListener("click", (e) => e.stopPropagation());
+    document.addEventListener("click", () => { if (S.open) S.toggle(false); });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && S.open) { e.stopImmediatePropagation(); S.toggle(false); btn.focus(); }
+    }, true);
+  });
+})();

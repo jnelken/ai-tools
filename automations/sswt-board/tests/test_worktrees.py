@@ -107,6 +107,15 @@ class Enumerate(Fixture):
         remote = C.Host("r1", "mac2", False, True)
         self.assertEqual(W.cards_for(remote, self.data, [(self.data["workspaces"][0], {})], set(), [], {}, None), [])
 
+    def test_agent_worktree_paths(self):
+        for p in ("/Users/j/code/woodrow/.claude/worktrees/agent-a83", "/Users/j/.claude/jobs/fee5a2cd/tmp/ev-sort-bar",
+                  "/private/tmp/claude-501/x/scratchpad/wt-woodrow-4616", "/tmp/wt", "/Users/j/s/scratchpad/wt"):
+            self.assertTrue(W.agent_path(p), p)
+        for p in ("/Users/j/code/worktrees/folio-platform-updates-dec-3", "/Users/j/code/worktrees/api/jake/x",
+                  "/Users/j/code/tmpfiles/wt", "/Users/j/.claude/jobs/fee5a2cd/out"):
+            self.assertFalse(W.agent_path(p), p)
+        self.assertEqual(self.plain[0]["agent_worktree"], W.agent_path(self.wt))  # tmp dirs vary by machine
+
     def test_codex_rollout_cwd(self):
         path = os.path.join(self.base, "rollout.jsonl")
         with open(path, "w") as f:

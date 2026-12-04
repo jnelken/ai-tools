@@ -160,6 +160,19 @@ class Actions(unittest.TestCase):
         self.assertEqual(self.acts("merged")[0], "reap")
         self.assertNotIn("reap", self.acts("remote merged"))
 
+    def test_reap_needs_a_clean_tree_and_no_busy_tab(self):
+        clean = {"dirty": False, "net_new": "empty", "post_pr_marks": False}
+        self.assertIn("reap", self.acts("merged", git=clean))
+        self.assertNotIn("reap", self.acts("merged", git=dict(clean, dirty=True)))
+        self.assertNotIn("reap", self.acts("merged", git=dict(clean, dirty=None, missing=True)))
+        for state in ("working", "starting", "blocked"):
+            self.assertNotIn("reap", self.acts("merged", terminals=[{"id": "t", "agent": "claude", "state": state}]), state)
+        # a plain tab running a command is busy; one at the zsh prompt is not (reap.py's rule)
+        self.assertNotIn("reap", self.acts("merged", terminals=[{"id": "t", "agent": None, "title": "npm test"}]))
+        self.assertIn("reap", self.acts("merged", terminals=[{"id": "t", "agent": None, "title": "jake@mac1:~/code/app"}]))
+        self.assertIn("reap", self.acts("merged", terminals=[{"id": "t", "agent": "claude", "state": "idle"}]))
+        self.assertNotIn("reap", self.acts("merged", kind="git_worktree"))
+
     def test_release_only_local_queued(self):
         self.assertIn("release", self.acts("queued by marker"))
         self.assertNotIn("release", self.acts("queued by marker", local=False, git=None))

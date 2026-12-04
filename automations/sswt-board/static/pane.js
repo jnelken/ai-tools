@@ -168,7 +168,7 @@
     const ro = SB.data.readOnly;
     const btns = (c.actions || []).filter((a) => a !== "send").map((a) => a === "open_pr"
       ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener" }, "Open PR")
-      : h("button", { type: "button", class: "btn" + (a === "focus" ? " focus" : a === "reap" ? " reap" : ""),
+      : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""),
         disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, SB.ACTION_LABEL[a] || a));
     return h("div", { class: "acts" }, btns);
   }

@@ -59,6 +59,25 @@ def sub_pr(c):
     return bool(c.get("pr")) and (c["pr"].get("baseRefName") or "main") not in MAIN_BRANCHES
 
 
+SHELL_PROMPT = re.compile(r"^\S+@\S+:")  # zsh's idle-prompt tab title; copied from automations/reap-sswts/reap.py
+
+
+def busy_tab(t):
+    """reap.py's busy gate: an agent working, starting or blocked, or a plain tab running a
+    command (its title isn't the idle shell prompt)."""
+    if t.get("agent"):
+        return t.get("state") in ("working", "starting", "blocked")
+    return not SHELL_PROMPT.match(t.get("title") or "")
+
+
+def reap_ready(card):
+    """Reap is offered (and counted) only when reap.py's local gates would pass: an sswt on
+    this Mac, Merged, a clean worktree, and no busy tab. reap.py still re-checks the PR."""
+    return (card.get("column") == "merged" and bool(card.get("local")) and card.get("kind") != "git_worktree"
+            and (card.get("git") or {}).get("dirty") is False
+            and not any(busy_tab(t) for t in card.get("terminals") or []))
+
+
 def internal_tools(c):
     return (c.get("repo") or "").endswith("/internal-tools") or c.get("project") == "internal-tools"
 
@@ -203,7 +222,7 @@ def actions_for(card):
         acts.append("focus")
     if card.get("manual"):
         acts.append("clear_hold")
-    if col == "merged" and card.get("local") and card.get("kind") != "git_worktree":
+    if reap_ready(card):
         acts.append("reap")
     if col == "queued" and card.get("local") and not internal_tools(card):
         acts.append("release")

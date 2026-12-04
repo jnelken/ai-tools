@@ -8,6 +8,7 @@ cwd: a live tab whose session transcript last ran inside the worktree belongs to
 """
 import json
 import os
+import re
 import uuid
 
 import collect as C
@@ -52,6 +53,14 @@ def plain_worktrees(root, owned):
     return [w for w in parse_porcelain(out)
             if not (w["bare"] or w["prunable"] or w["detached"]) and w["branch"]
             and w["branch"] not in C.ROOT_BRANCHES and real(w["path"]) not in owned and os.path.isdir(w["path"])]
+
+
+AGENT_PATH = re.compile(r"(/\.claude/worktrees/|/\.claude/jobs/[^/]+/tmp/|/scratchpad/|^/(private/)?tmp/)")
+
+
+def agent_path(path):
+    """A short-lived agent worktree: Claude's subagent worktrees, a job's tmp, a scratchpad or /tmp."""
+    return bool(AGENT_PATH.search((path or "") + "/") or AGENT_PATH.search((real(path) or "") + "/"))
 
 
 def card_id(root_ws_id, path):
@@ -108,7 +117,7 @@ def cards_for(host, data, roots, owned, all_terms, binds, base):
             terms = [t for t in all_terms if inside(cwds.get(t["id"]), w["path"])]
             card = base(ws, proj, w["branch"], w["path"])
             ats = [(binds.get(t["id"]) or {}).get("at", 0) / 1000 for t in terms]
-            card.update(id=card_id(ws["id"], w["path"]), workspace_id=ws["id"], kind="git_worktree", name=w["branch"],
+            card.update(id=card_id(ws["id"], w["path"]), workspace_id=ws["id"], kind="git_worktree", name=w["branch"], agent_worktree=agent_path(w["path"]),
                         terminals=terms, last_activity=max(ats + [index_mtime(w["path"])]))
             cards.append(card)
     return cards
