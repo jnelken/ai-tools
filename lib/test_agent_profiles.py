@@ -162,6 +162,12 @@ class Profiles(unittest.TestCase):
         self.assertTrue(dest.is_symlink());self.assertEqual(dest.resolve(),p.ROOT/'instructions/bootstrap/CLAUDE.md')
         backups=list(dest.parent.glob('*.before-profiles-*'));self.assertEqual(backups[0].read_text(),'local edits')
         module.install(p.ROOT,self.home);self.assertEqual(len(list(dest.parent.glob('*.before-profiles-*'))),1)
+        from unittest.mock import patch
+        custom_codex = self.home / 'alternate codex'
+        with patch.dict(os.environ, {'CODEX_HOME': str(custom_codex)}):
+            module.install(p.ROOT, self.home)
+        self.assertEqual((custom_codex / 'AGENTS.md').resolve(),
+                         p.ROOT / 'instructions/bootstrap/AGENTS.md')
 
     @unittest.skipIf(os.name == 'nt', 'Windows cannot exec a shebang script')
     def test_fake_cli_is_execed_and_exit_status_is_preserved(self):
@@ -221,7 +227,7 @@ class Profiles(unittest.TestCase):
         zen = (p.ROOT/'output-styles/zen.md').read_text(encoding='utf-8')
         for glyph in glyphs:
             self.assertIn(glyph, bootstrap)
-            self.assertNotIn(glyph, codex_bootstrap)
+            self.assertIn(glyph, codex_bootstrap)
             self.assertIn(glyph, zen, 'Zen status line must list glyph: '+glyph)
 
 if __name__=='__main__':unittest.main()

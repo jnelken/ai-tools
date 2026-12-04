@@ -66,9 +66,9 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 
 Each skill is a directory with a `SKILL.md` (required) plus optional `scripts/`, `references/`, `assets/`.
 
-### Codex skills
+### Codex setup
 
-Normal `install.sh` runs also link four skills into `${CODEX_HOME:-$HOME/.codex}/skills`
+Normal `install.sh` runs link the Codex bootstrap, skills, and native agent definitions into `${CODEX_HOME:-$HOME/.codex}`
 from the deploy clone (`${AI_TOOLS_HOME:-$HOME/.ai-tools}`):
 
 | Codex skill | Maintained source |
@@ -77,6 +77,14 @@ from the deploy clone (`${AI_TOOLS_HOME:-$HOME/.ai-tools}`):
 | `handoff` | [`skills/handoff`](skills/handoff), which still creates a **Claude** successor |
 | `close-out` | [`skills/close-out/public`](skills/close-out/public) |
 | `pick-up` | [`skills/pick-up/public`](skills/pick-up/public) |
+| `instruction-profile-maintenance`, `post-pr` | [Profile maintenance](skills/instruction-profile-maintenance), [PR workflow](skills/post-pr) |
+| `resolve-conflict`, `tighten`, `validate` | Explicit Codex skills using the shared [command procedures](commands) |
+
+The [Codex bootstrap](instructions/bootstrap/AGENTS.md) uses [Zen](output-styles/zen.md)
+for interactive development replies. Explicit runtime profiles stay isolated. The
+[agent catalog](agents/codex/README.md) describes the three native roles and the
+Claude roles available for future ports. Dotfiles owns Codex settings defaults and
+the native hook registrations.
 
 The public subdirectories expose one skill each, avoiding discovery of both personal
 and public entrypoints with the same name. This installation does not build or publish
@@ -85,7 +93,7 @@ in `agents/openai.yaml`; Claude's `disable-model-invocation` frontmatter alone d
 set Codex's invocation policy. Invoke it explicitly with `$self-destruct`.
 See [OpenAI's skill documentation](https://learn.chatgpt.com/docs/build-skills).
 
-To install only these Codex skills from an existing deploy clone, without updating it
+To install the Codex skills and roles from an existing deploy clone, without updating it
 or configuring Claude, run:
 
 ```bash
@@ -97,7 +105,7 @@ even when launched from a dev checkout, and needs only Python 3. Repeated instal
 leave correct links untouched. Existing files, directories, and different symlinks
 (including dangling links) are preserved: the helper reports all occupied destinations
 and exits nonzero before creating any Codex links. Review and move a conflicting local
-adapter or link outside the scanned skills directory, then rerun. This includes the
+adapter or link outside the scanned directory, then rerun. This includes the
 temporary self-destruct adapter previously installed by hand. There is no force option.
 
 Normal installation reports a Codex failure after finishing the other installation

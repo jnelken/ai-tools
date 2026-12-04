@@ -32,7 +32,7 @@ Direct CLI and desktop starts retain short global bootstraps that tell the agent
 
 Instructions required by always-active enforcement must be available before optional profile resolution. The bootstrap may therefore contain the minimum contract for a hook that runs on every turn, including a safe default for trivial turns. It should still defer full policy meanings and situational procedures to their maintained fragments.
 
-Claude's development Stop hook checks every final response, whereas the resolver is only required before substantive work. A first-turn `ping` can therefore reach the hook without the provider fragment having been loaded. The Claude bootstrap carries the status-line format, accepted glyphs, and the answer-only default; the provider fragment remains authoritative for meanings and priorities. A contract check compares the advertised glyphs with the provider table and actual hook acceptance. Codex's bootstrap does not acquire this Claude-specific rule.
+Both development bootstraps carry Zen's minimum reply sign-off format, accepted glyphs, and the answer-only default for a trivial first turn. The shared Zen style owns the layout and decision protocol. Claude's separate Stop hook warns about pending Claude session schedules. Explicit runtime profiles exclude development presentation instructions and hooks.
 
 Wrapped development launches can still load the global bootstrap; an already-composed profile prevents redundant resolution. Only explicit runtime launches suppress the bootstrap and development hooks. Do not interpret all `agent-run` launches as bypassing global instructions.
 

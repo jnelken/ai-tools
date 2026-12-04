@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bootstrap ai-tools into ~/.claude/ and selected skills into Codex.
+# Bootstrap ai-tools into ~/.claude/ and selected assets into Codex.
 #
 # Deploy model: the dev checkout (e.g. ~/code/ai-tools) is for development only. What's
 # on origin/main is what actually gets deployed — identically on every
@@ -81,7 +81,7 @@ Usage: install.sh [--dev] [--no-update] [--quiet] [-h|--help]
 Symlinks ai-tools content (skills, commands, agents, hooks, automations,
 statusline) into ~/.claude/, sourced from a deploy clone that tracks
 origin/main — never from an uncommitted dev checkout, unless --dev is given.
-Also links self-destruct, handoff, close-out, and pick-up into Codex's skills directory.
+Also links the Codex bootstrap, selected skills, and native agent definitions.
 
 Invocation modes:
   curl -fsSL https://raw.githubusercontent.com/jnelken/ai-tools/main/install.sh | bash
@@ -109,7 +109,7 @@ Flags:
   -h, --help    Show this help and exit.
 
 Environment variables:
-  CODEX_HOME     Codex home (default: \$HOME/.codex); skills go in its skills/ directory
+  CODEX_HOME     Codex home (default: \$HOME/.codex); bootstrap, skills/, and agents/
   AI_TOOLS_HOME   Deploy clone location (default: \$HOME/.ai-tools)
   AI_TOOLS_REPO   Git remote to clone/update from
                   (default: https://github.com/jnelken/ai-tools.git)
@@ -504,6 +504,7 @@ section_skills() {
   local skill name
   for skill in "$SRC_ROOT/skills"/*/; do
     [ -d "$skill" ] || continue
+    if [ -d "$skill/codex" ] && [ ! -f "$skill/SKILL.md" ]; then continue; fi
     name="$(basename "${skill%/}")"
     if skip_personal_only "$name"; then unlink_personal_only "$CLAUDE_DIR/skills/$name"; continue; fi
     link_one "$SRC_ROOT/skills/$name" "$CLAUDE_DIR/skills/$name" "skill directory"
@@ -884,7 +885,7 @@ if [ "$DEV_MODE" -eq 0 ] && [ -d "$AI_TOOLS_HOME/.git" ]; then
   clone_lock lock -q || echo "⚠ Could not lock $AI_TOOLS_HOME — continuing."
 fi
 if [ "$CODEX_INSTALL_STATUS" -ne 0 ]; then
-  echo "Finished with Codex skill installation errors; see above." >&2
+  echo "Finished with Codex asset installation errors; see above." >&2
   exit "$CODEX_INSTALL_STATUS"
 fi
 echo "Done."

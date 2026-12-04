@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Link four maintained ai-tools skills into CODEX_HOME without replacing user content."""
+"""Link maintained ai-tools skills and agent definitions into CODEX_HOME without replacing user content."""
 import argparse
 import os
 from pathlib import Path
@@ -11,22 +11,39 @@ SKILLS = {
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
+    'instruction-profile-maintenance': 'skills/instruction-profile-maintenance',
+    'post-pr': 'skills/post-pr',
+    'resolve-conflict': 'skills/resolve-conflict/codex',
+    'tighten': 'skills/tighten/codex',
+    'validate': 'skills/validate/codex',
 }
+
+
+AGENTS = ('researcher', 'ui-hygiene', 'implementer')
+EXPLICIT_SKILLS = ('self-destruct', 'resolve-conflict', 'tighten', 'validate')
 
 
 def install(root, codex_home):
     root = root.expanduser().resolve(strict=True)
-    destinations = codex_home.expanduser() / 'skills'
-    pairs = [(root / source, destinations / name) for name, source in SKILLS.items()]
-    # Validate everything before writing, including the adapter's live dependencies.
-    required = [source / 'SKILL.md' for source, _ in pairs]
-    required += [root / 'skills/self-destruct/SKILL.md',
-                 root / 'skills/self-destruct/codex/agents/openai.yaml',
-                 root / 'skills/self-destruct/scripts/teardown.sh',
-                 root / 'skills/self-destruct/scripts/reap-workspace.sh',
-                 root / 'skills/self-destruct/scripts/close-tab.sh',
-                 root / 'skills/self-destruct/scripts/random-art.py',
-                 root / 'skills/self-destruct/assets/art/bomb.txt']
+    skills = codex_home.expanduser() / 'skills'
+    agents = codex_home.expanduser() / 'agents'
+    skill_pairs = [(root / source, skills / name) for name, source in SKILLS.items()]
+    agent_pairs = [(root / 'agents/codex' / f'{name}.toml', agents / f'{name}.toml')
+                   for name in AGENTS]
+    pairs = skill_pairs + agent_pairs
+    required = [source / 'SKILL.md' for source, _ in skill_pairs]
+    required += [root / SKILLS[name] / 'agents/openai.yaml' for name in EXPLICIT_SKILLS]
+    required += [source for source, _ in agent_pairs]
+    required += [root / name for name in (
+        'skills/self-destruct/SKILL.md',
+        'skills/self-destruct/scripts/teardown.sh',
+        'skills/self-destruct/scripts/reap-workspace.sh',
+        'skills/self-destruct/scripts/close-tab.sh',
+        'skills/self-destruct/assets/art/bomb.txt',
+        'commands/resolve-conflict.md', 'commands/tighten.md', 'commands/validate.md',
+        'agents/researcher.md', 'agents/ui-hygiene.md', 'agents/codex/README.md',
+        'skills/ui-hygiene/scripts/style-census.mjs',
+    )]
     for source in required:
         if not source.is_file():
             raise FileNotFoundError(f'Missing maintained source: {source}')
@@ -42,15 +59,15 @@ def install(root, codex_home):
         else:
             pending.append((source, dest))
     if conflicts:
-        raise FileExistsError('Preserved occupied Codex skill destinations; move them aside '
+        raise FileExistsError('Preserved occupied Codex destinations; move them aside '
                               'after review and rerun:\n  ' + '\n  '.join(conflicts))
 
-    destinations.mkdir(parents=True, exist_ok=True)
     for source, dest in pending:
-        dest.symlink_to(source, target_is_directory=True)
-        if not dest.is_dir() or dest.resolve() != source.resolve():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.symlink_to(source, target_is_directory=source.is_dir())
+        if not dest.exists() or dest.resolve() != source.resolve():
             raise OSError(f'Installed link does not resolve to its source: {dest}')
-        print(f'Codex skill: {dest} -> {source}')
+        print(f'Codex: {dest} -> {source}')
 
 
 def main():
@@ -61,7 +78,7 @@ def main():
     try:
         install(root, codex_home)
     except OSError as error:
-        print(f'Codex skills: {error}', file=sys.stderr)
+        print(f'Codex assets: {error}', file=sys.stderr)
         return 1
     return 0
 

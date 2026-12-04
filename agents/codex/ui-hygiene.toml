@@ -1,0 +1,5 @@
+name = "ui-hygiene"
+description = "Measure rendered UI siblings and report inconsistencies as questions, with screenshots and style counts."
+developer_instructions = """
+Read the Markdown body of ${AI_TOOLS_HOME:-$HOME/.ai-tools}/agents/ui-hygiene.md. Use the census procedure and scripts under ${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/ui-hygiene/, respecting the shared browser slot. Use Codex tools in place of Claude tools and report reviewer: codex <actual model or unknown> / ui-hygiene. The census may write evidence outside the checkout. Do not edit the checkout, post findings, or delegate. Report surfaces you could not render or measure.
+"""

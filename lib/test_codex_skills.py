@@ -12,6 +12,11 @@ TARGETS = {
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
+    'instruction-profile-maintenance': 'skills/instruction-profile-maintenance',
+    'post-pr': 'skills/post-pr',
+    'resolve-conflict': 'skills/resolve-conflict/codex',
+    'tighten': 'skills/tighten/codex',
+    'validate': 'skills/validate/codex',
 }
 
 
@@ -24,6 +29,8 @@ class CodexSkillTests(unittest.TestCase):
         self.deploy = self.home / '.ai-tools'
         for name in TARGETS:
             shutil.copytree(ROOT / 'skills' / name, self.deploy / 'skills' / name)
+        for directory in ('agents', 'commands', 'skills/ui-hygiene'):
+            shutil.copytree(ROOT / directory, self.deploy / directory)
         self.codex = self.home / '.codex'
         self.env = dict(os.environ, HOME=str(self.home))
         for key in ('AI_TOOLS_HOME', 'CODEX_HOME'):
@@ -45,6 +52,11 @@ class CodexSkillTests(unittest.TestCase):
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_installed()
+        roles = self.codex / 'agents'
+        self.assertCountEqual((p.name for p in roles.iterdir()),
+                              ['researcher.toml', 'ui-hygiene.toml', 'implementer.toml'])
+        for role in roles.iterdir():
+            self.assertEqual(role.resolve(), self.deploy / 'agents/codex' / role.name)
         # Mirror recursive discovery, following skill links. Each name appears once.
         discovered = []
         for folder, _, files in os.walk(self.codex / 'skills', followlinks=True):
@@ -126,6 +138,16 @@ class CodexSkillTests(unittest.TestCase):
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual(str(dest.readlink()), relative)
         self.assert_installed()
+
+    def test_occupied_agent_preserves_local_definition(self):
+        existing = self.codex / 'agents/researcher.toml'
+        existing.parent.mkdir(parents=True)
+        existing.write_text('name = "local-researcher"')
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(existing), result.stderr)
+        self.assertEqual(existing.read_text(), 'name = "local-researcher"')
+        self.assertFalse((self.codex / 'skills').exists())
 
     def test_missing_source_fails_before_installing_anything(self):
         (self.deploy / 'skills/self-destruct/scripts/teardown.sh').unlink()

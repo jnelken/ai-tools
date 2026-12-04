@@ -33,8 +33,12 @@ class InstallerTests(unittest.TestCase):
         # The actual clone-lock helper is part of the integration, including read-only relocking.
         shutil.copy2(ROOT / 'bin/ai-tools-clone-lock', self.author / 'bin/ai-tools-clone-lock')
         shutil.copy2(ROOT / 'bin/install-codex-skills', self.author / 'bin/install-codex-skills')
-        for name in ('self-destruct', 'handoff', 'close-out', 'pick-up'):
+        for name in ('self-destruct', 'handoff', 'close-out', 'pick-up',
+                     'instruction-profile-maintenance', 'post-pr', 'resolve-conflict',
+                     'tighten', 'validate', 'ui-hygiene'):
             shutil.copytree(ROOT / 'skills' / name, self.author / 'skills' / name)
+        for directory in ('agents', 'commands'):
+            shutil.copytree(ROOT / directory, self.author / directory)
         (self.author / 'bin/install-agent-profiles').write_text('pass\n')
         (self.author / 'tracked file.py').write_text('original\n')
         (self.author / '.gitignore').write_text('__pycache__/\n')
