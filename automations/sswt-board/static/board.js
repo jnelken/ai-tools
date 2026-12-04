@@ -43,7 +43,7 @@
     return SB.data ? SB.data.columns.flatMap((c) => c.cards) : [];
   };
   SB.card = function (id) {
-    return SB.cards().find((c) => c.id === id) || null;
+    return SB.cards().find((c) => c.id === id) || (SB.data?.worktrees || []).find(w => w.id === id) || null;
   };
 
   function statusOf(c) {
@@ -61,8 +61,8 @@
 
   // The card's stage action (Reap, Release, /post-pr, Open PR, Clear hold) plus a neutral
   // Focus whenever the card has a workspace to open (worktree cards open their root's).
-  function cardButtons(c) {
-    const acts = c.actions || [];
+  function cardButtons(c, placement = "") {
+    const acts = (c.actions || []).filter(a => a !== "reap" || !SB.groups?.on());
     const stage = acts.find((a) => a !== "send" && a !== "focus");
     const button = (act) => {
       if (act === "open_pr") {
@@ -70,13 +70,13 @@
       }
       return h("button", {
         type: "button", class: act === "reap" ? "btn reap" : "btn", "data-act": act, disabled: SB.data.readOnly,
-        onclick: (e) => { e.stopPropagation(); SB.select(c.id); SB.pane.startAction(c.id, act); },
+        onclick: (e) => { e.stopPropagation(); SB.select(c.id, { placement }); SB.pane.startAction(c.id, act); },
       }, ACTION_LABEL[act] || act);
     };
     return h("span", { class: "card-acts" }, stage ? button(stage) : null, acts.includes("focus") ? button("focus") : null);
   }
 
-  function renderCard(c) {
+  function renderCard(c, placement = "") {
     const [status, scls] = statusOf(c);
     const needs = (c.needs_jake || []).length > 0;
     const qs = (c.decisions && c.decisions.questions) || [];
@@ -85,16 +85,17 @@
       : c.manual ? h("div", { class: "note purple" }, "✋ held in " + (c.column_label || c.column) + (c.manual.reason ? ": " + c.manual.reason : ""))
       : null;
     return h("article", {
-      class: cls, tabindex: "-1", "data-id": c.id, role: "button", "aria-pressed": SB.selected === c.id ? "true" : "false",
-      onclick: () => SB.select(c.id),
+      class: cls, tabindex: "-1", "data-id": c.id, "data-place": placement, role: "button", "aria-pressed": SB.selected === c.id ? "true" : "false",
+      onclick: () => SB.select(c.id, { placement }),
     },
       h("div", { class: "l1" },
         h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name),
         h("span", { class: "status " + scls }, h("span", { class: "dot" }), status),
         h("span", { class: "age" }, SB.ago(c.last_activity))),
-      h("div", { class: "chips" }, SB.priority.on() ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
+      h("div", { class: "chips" }, (SB.priority.on() || SB.groups?.on()) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
         (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
-        h("span", { class: "spacer" }), cardButtons(c)),
+        h("span", { class: "spacer" }), cardButtons(c, placement)),
+      SB.groups?.on() && c.role === "orchestrator" ? h("div", { class: "note" }, "Shared session") : null,
       SB.evidence ? SB.evidence.targets(c) : null,
       note,
       qs.length ? h("div", { class: "q" }, h("span", { class: "qmark" }, "?"), h("span", { class: "qt" }, qs[0].text),
@@ -106,13 +107,14 @@
     const F = SB.filters;
     const board = document.getElementById("board");
     board.className = "board " + SB.layout + (F.active() ? " filtered" : "") + (SB.priority.on() ? " flat" : "");
-    if (SB.priority.on()) {
-      board.replaceChildren(h("section", { class: "lane", "data-col": "priority" }, SB.view[0].cards.map(renderCard)));
+    if (SB.groups.on()) SB.groups.render(board, renderCard);
+    else if (SB.priority.on()) {
+      board.replaceChildren(h("section", { class: "lane", "data-col": "priority" }, SB.view[0].cards.map(c => renderCard(c))));
     } else board.replaceChildren(...SB.view.map((col) => {
       const n = F.active() ? col.cards.length + " of " + col.total : col.total;
       return h("section", { class: "lane" + (col.cards.length ? "" : " empty-lane"), "data-col": col.id },
         h("h2", null, col.label, " ", h("span", { class: "n" }, n)),
-        col.cards.map(renderCard));
+        col.cards.map(c => renderCard(c)));
     }));
     if (!SB.base.length) board.append(h("div", { class: "empty" }, "No sessions or worktrees."));
     else if (!SB.view.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, F.q.trim() ? "No cards match. Esc clears the search." : "No cards match these filters."));
@@ -129,7 +131,7 @@
 
   function counts(cards) {
     return { total: cards.length, needs_jake: cards.filter((c) => (c.needs_jake || []).length).length,
-      reapable: cards.filter((c) => (c.actions || []).includes("reap")).length, manual: cards.filter((c) => c.manual).length };
+      reapable: SB.groups?.on() ? SB.groups.partition(cards).filter(g => g.item?.actions.includes("reap")).length : cards.filter((c) => (c.actions || []).includes("reap")).length, manual: cards.filter((c) => c.manual).length };
   }
 
   function renderHeader() {
@@ -143,7 +145,7 @@
       toggle("focus", n.needs_jake, " need you", "red", "Show only the cards that need you"),
       toggle("reap", n.reapable, " reapable", "green", "Show only the cards offering Reap"),
       n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
-      SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, SB.view.flatMap((c) => c.cards).length + " of " + (n.total || 0))
+      SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, new Set(SB.view.flatMap((c) => c.cards.map(c => c.id))).size + " of " + (n.total || 0))
         : h("span", { class: "pill" }, (n.total || 0) + " cards"),
       d.dryRun ? h("span", { class: "pill amber", title: "SSWT_BOARD_DRY_RUN=1: actions log their commands only" }, "dry run") : null,
       d.readOnly ? h("span", { class: "pill", title: "Actions only run from this Mac's page" }, "read-only") : null].filter(Boolean));
@@ -157,6 +159,7 @@
   // card in reading order (forward first), or clear it when nothing is visible.
   function keepSelectionVisible() {
     if (!SB.selected) return;
+    if (SB.groups.on() && (SB.view || []).some(col => col.groups?.some(g => g.id === SB.selected))) return;
     const all = SB.lanes.flatMap((c) => c.cards.map((x) => x.id));
     const shown = new Set(SB.view.flatMap((c) => c.cards.map((x) => x.id)));
     const i = all.indexOf(SB.selected);
@@ -177,6 +180,7 @@
     SB.base = cols.flatMap((c) => c.cards);
     SB.lanes = SB.priority.lanes(cols);
     SB.view = SB.filters.view(SB.lanes);
+    if (SB.groups.on()) SB.view = SB.groups.view(SB.view);
     keepSelectionVisible();
     renderHeader();
     SB.filters.renderChips();
@@ -186,8 +190,9 @@
 
   SB.select = function (id, opts) {
     SB.selected = id;
+    SB.placement = opts?.placement || "";
     SB.render();
-    const el = document.querySelector(`.card[data-id="${CSS.escape(id || "")}"]`);
+    const el = document.querySelector(`.card[data-id="${CSS.escape(id || "")}"]${SB.placement ? `[data-place="${CSS.escape(SB.placement)}"]` : ""}`);
     if (el) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); if (!opts || !opts.noFocus) el.focus({ preventScroll: true }); }
   };
 

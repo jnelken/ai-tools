@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Orchestrator overrides for the sswt board.
 
-    sswt-board set <workspace|branch> <column> [--reason TEXT] [--ttl 24h]
-    sswt-board clear <workspace|branch>
+    sswt-board set <session|terminal|workspace|branch> <column> [--reason TEXT] [--ttl 24h]
+    sswt-board clear <session|terminal|workspace|branch>
     sswt-board list [--json]
 
 An override pins a card to a column (shown with ✋) until its derived stage changes from what
@@ -42,7 +42,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="sswt-board", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("set", help="pin a card to a column")
-    p.add_argument("key", help="workspace id, branch or workspace name")
+    p.add_argument("key", help="session id, terminal id, worktree workspace id, linked branch or name")
     p.add_argument("column")
     p.add_argument("--reason")
     p.add_argument("--ttl", type=parse_ttl, default=parse_ttl("24h"), help="default 24h")

@@ -111,7 +111,7 @@
     const pv = cf.preview;
     const verb = cf.action === "reap" ? "Reap" : "Release";
     const what = cf.action === "reap"
-      ? `Deletes the worktree, local branch, workspace and its ${(c.terminals || []).length} tab(s). Same gates as the nightly reap.`
+      ? `Deletes the worktree, local branch, workspace and its ${(c.ws_terminals || c.terminals || []).length} tab(s). Same gates as the nightly reap.`
       : "Posts this PR to #pr-review now (badge, undraft, auto-merge) instead of waiting for the window.";
     const gates = !pv ? [h("div", { class: "note" }, "Checking gates…")]
       : pv.gates ? pv.gates.map(([name, ok, detail]) => h("div", { class: "gate" },
@@ -166,7 +166,7 @@
 
   function actionsRow(c) {
     const ro = SB.data.readOnly;
-    const btns = (c.actions || []).filter((a) => a !== "send").map((a) => a === "open_pr"
+    const btns = (c.actions || []).filter((a) => a !== "send" && (a !== "reap" || !SB.groups.on() || c.kind === "worktree")).map((a) => a === "open_pr"
       ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener" }, "Open PR")
       : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""),
         disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, SB.ACTION_LABEL[a] || a));

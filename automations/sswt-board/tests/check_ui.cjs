@@ -44,6 +44,34 @@ const fs = require('node:fs');
     await page.getByRole('button', { name: 'Columns', exact: true }).click();
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.screenshot({ path: '/tmp/sswt-columns.png', fullPage: true });
+    if (await page.evaluate(() => !!SB.groups)) {
+      await page.getByRole('button', { name: 'Rows', exact: true }).click();
+      await page.setViewportSize({ width: 460, height: 900 });
+      await page.getByRole('button', { name: 'More settings', exact: true }).click();
+      await page.getByLabel('Group by worktree', { exact: true }).check();
+      await page.getByRole('button', { name: 'More settings', exact: true }).click();
+      assert(await page.locator('.group-head').count() > 0);
+      assert.equal(await page.locator('.card [data-act="reap"]').count(), 0);
+      assert(await page.evaluate(() => [...document.querySelectorAll('[data-act="reap"]')].every(e => e.closest('.group-head'))));
+      await page.reload();
+      await page.waitForFunction(() => SB.data && SB.settings.group && SB.view[0].groups);
+      await page.screenshot({ path: '/tmp/sswt-rows-grouped.png', fullPage: true });
+      const placements = await page.locator('.card').evaluateAll(els => els.map(e => [e.dataset.id, e.dataset.place]));
+      await page.locator('.card').first().click();
+      await page.keyboard.press('ArrowDown');
+      assert.deepEqual(await page.evaluate(() => [SB.selected, SB.placement]), placements[1]);
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      const rootChip = page.locator('#fchips').getByRole('button', { name: 'root', exact: true });
+      await rootChip.click();
+      assert(await page.evaluate(() => SB.view.flatMap(c => c.cards).every(c => SB.filters.typesOf(c).includes('root'))));
+      await rootChip.click();
+      await page.getByRole('button', { name: 'Columns', exact: true }).click();
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.screenshot({ path: '/tmp/sswt-columns-grouped.png', fullPage: true });
+      await page.getByRole('button', { name: 'More settings', exact: true }).click();
+      await page.getByLabel('Group by worktree', { exact: true }).uncheck();
+      await page.getByRole('button', { name: 'More settings', exact: true }).click();
+    }
     if (await page.evaluate(() => !!SB.evidence)) {
       await page.locator('.card').first().click();
       assert(await page.getByRole('heading', { name: 'Attribution', exact: true }).isVisible());
@@ -55,6 +83,12 @@ const fs = require('node:fs');
           role: 'worker', column: 'pr_open', worktree_id: '00000000-0000-4000-8000-000000000096',
           pr: { number: 95, state: 'OPEN', url: 'https://github.com/acme/folio-platform/pull/95' },
           link: { source: 'transcript', confidence: 'high', evidence: ['command (+3): acme/folio-platform updates'] } });
+        if (data.worktrees) {
+          const t = { id: c.worktree_id, workspace_id: c.workspace_id, kind: 'git_worktree',
+            worktree_kind: 'git_worktree', branch: 'updates', name: 'updates', repo: 'acme/folio-platform',
+            column: 'pr_open', pr: c.pr, actions: ['open_pr'], path: '/worktrees/folio-platform' };
+          c.targets = [t]; data.worktrees = [Object.assign({}, t, { kind: 'worktree' })];
+        }
         data.columns.forEach(col => { col.cards = col.id === 'pr_open' ? [c] : []; });
         return data;
       });
@@ -66,6 +100,13 @@ const fs = require('node:fs');
       await pr95.click();
       assert.match(await page.locator('.attribution').innerText(), /transcript.*high confidence/s);
       assert.match(await page.locator('.attribution').innerText(), /command \(\+3\)/);
+      if (await page.evaluate(() => !!SB.groups)) {
+        await page.getByRole('button', { name: 'Close', exact: true }).click();
+        await page.getByRole('button', { name: 'More settings', exact: true }).click();
+        await page.getByLabel('Group by worktree', { exact: true }).check();
+        await page.getByRole('button', { name: 'More settings', exact: true }).click();
+        assert.equal(await page.locator('[data-group="00000000-0000-4000-8000-000000000096"] .card').count(), 1);
+      }
     }
     assert.deepEqual(errors, []);
     console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows and Columns');

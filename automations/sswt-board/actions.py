@@ -102,10 +102,26 @@ def typed_into(card, term_id, text, need_hash=None):
     return send_cmds(card, term_id, text, term.get("ws")), text
 
 
+def focus_commands(card):
+    """Prefer the current terminal's pane; the workspace deeplink is the fallback."""
+    if card.get("kind") == "session":
+        try:
+            snap = C.cli_snapshot(host_of(card))
+            for ws in snap.get("workspaces", []):
+                for tab in (ws.get("layout") or {}).get("tabs") or []:
+                    for pane in tab.get("panes") or []:
+                        if pane.get("terminalId") == card["id"]:
+                            flags = [] if card["local"] else ["--host", card["host_id"]]
+                            return [[C.PARADEV, "panes", "focus", *flags, "--workspace", ws["id"], "--pane", pane["id"]]]
+        except (RuntimeError, ValueError):
+            pass
+    return [["open", f"superset://v2-workspace/{workspace_of(card)}"]]
+
+
 def plan(card, action, payload):
     """(argv lists, note). Raises Refused when the action may not run."""
     if action == "focus":
-        return [["open", f"superset://v2-workspace/{workspace_of(card)}"]], "focus"
+        return focus_commands(card), "focus"
     if action == "post_pr":
         cmds, _ = typed_into(card, card["agent_terminal"], "/post-pr")
         return cmds, "/post-pr"
@@ -116,7 +132,7 @@ def plan(card, action, payload):
         cmds, text = typed_into(card, card["decisions_terminal"], [str(x) for x in letters], payload.get("hash") or "")
         return cmds, text
     if action == "reap":
-        return [[PYTHON, REAP_PY, "--workspace", card["id"]]], "reap"
+        return [[PYTHON, REAP_PY, "--workspace", workspace_of(card)]], "reap"
     if action == "release":
         url = (card.get("pr") or {}).get("url") or ""
         if not re.match(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+$", url):
@@ -141,6 +157,22 @@ def check(workspace_id, action):
         raise Refused("reap only removes sswts; a plain git worktree is removed by hand")
     if action in ("reap", "release") and not card["local"]:
         raise Refused(f"{action} runs on this Mac only")
+    if action == "reap" and card.get("kind") in ("session", "worktree"):
+        item = board.find_card(card.get("worktree_id") or card["id"])
+        if not item or item.get("kind") != "worktree":
+            raise Refused("no worktree for this card")
+        if item.get("workspace_id") != workspace_of(item) or not item.get("path"):
+            raise Refused("no reapable workspace")
+        snap = C.cli_snapshot(host_of(item))
+        # Recheck every workspace sibling as well as linked terminals in other workspaces.
+        watched = {t["id"] for t in item.get("ws_terminals") or []}
+        terms = [dict(t, agent=(t.get("agent") or {}).get("id"), state=(t.get("agent") or {}).get("state"))
+                 for w in snap.get("workspaces", []) for t in w.get("terminals", [])
+                 if w["id"] == workspace_of(item) or t["id"] in watched]
+        fresh = dict(item, ws_terminals=terms, git=C.git_facts(item["path"], item["branch"], need_net_new=False))
+        if not any(w["id"] == workspace_of(item) for w in snap.get("workspaces", [])) or not S.reap_ready(fresh):
+            raise Refused("worktree gates changed; refreshed")
+        return fresh
     return card
 
 
@@ -166,6 +198,11 @@ def run_action(workspace_id, action, payload):
         rc, out, err = C.run(c, timeout=SEND_TIMEOUT_S if action in ("send", "post_pr", "focus") else 300)
         log(f"{label}: {json.dumps(c)} -> {rc}")
         outputs.append({"argv": c, "rc": rc, "out": (out + err).strip()[-2000:]})
+        if rc != 0 and action == "focus" and c[0] != "open":
+            fallback = ["open", f"superset://v2-workspace/{workspace_of(card)}"]
+            rc, out, err = C.run(fallback, timeout=SEND_TIMEOUT_S)
+            log(f"{label}: fallback {json.dumps(fallback)} -> {rc}")
+            outputs.append({"argv": fallback, "rc": rc, "out": (out + err).strip()[-2000:]})
         if rc != 0:
             board.refresh_soon()
             return {"ok": False, "error": f"{c[0]} failed ({rc}): {(err or out).strip()[:300]}", "outputs": outputs}
@@ -178,7 +215,7 @@ def preview(workspace_id, action):
     card = check(workspace_id, action)
     out = {"action": action, "dryRun": dry_run(), "workspace": card["name"], "branch": card["branch"]}
     if action == "reap":
-        rc, stdout, err = C.run([PYTHON, REAP_PY, "--workspace", card["id"], "--check"], timeout=90)
+        rc, stdout, err = C.run([PYTHON, REAP_PY, "--workspace", workspace_of(card), "--check"], timeout=90)
         line = next((ln for ln in stdout.splitlines() if ln.startswith("{")), None)
         try:
             res = json.loads(line) if line else None
@@ -186,8 +223,8 @@ def preview(workspace_id, action):
             res = None
         out["gates"] = (res or {}).get("gates") or [["gate check ran", False, (err or stdout).strip()[-300:] or f"exit {rc}"]]
         out["ok"] = bool(res and res.get("ok"))
-        out["commands"] = [[PYTHON, REAP_PY, "--workspace", card["id"]]]
-        out["tabs"] = len(card.get("terminals") or [])
+        out["commands"] = [[PYTHON, REAP_PY, "--workspace", workspace_of(card)]]
+        out["tabs"] = len(card.get("ws_terminals", card.get("terminals")) or [])
     else:
         try:
             out["commands"], out["note"] = plan(card, action, {}) if action not in ("send",) else ([], "send")

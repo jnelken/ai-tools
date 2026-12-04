@@ -169,3 +169,10 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) { .pane { animation: none; } }
 
 .evidence-line { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; margin-top: 6px; }
+
+/* Worktree headers are compact separators, with shared sessions below. */
+.worktree-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; min-width: 0; }
+.group-head { padding: 8px 2px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.group-title { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 5px; }
+
+.targets .chip { white-space: normal; overflow-wrap: anywhere; }

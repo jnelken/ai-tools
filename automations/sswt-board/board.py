@@ -12,6 +12,7 @@ import collect as C
 import stages as S
 import sessions as SS
 import worktrees as W
+import workitems as WI
 
 INTERVAL_S = 15
 _state = {"board": None, "at": 0.0, "error": None}
@@ -167,8 +168,9 @@ def build(cards, overrides, now):
     """Classify, merge overrides, and lay the cards out. Returns (board, override changes):
     changes maps key -> (set_at of the override it applied to, the filled override or None to drop).
     `overrides` is updated in place."""
+    workitems = WI.decorate(cards)
     changed = {}
-    for card in cards:
+    for card in workitems + cards:
         derived = S.classify(card)
         key, ov = S.match_override(overrides, card)
         col, kept, change = S.resolve_override(derived, ov, now, card.get("complete", True))
@@ -189,13 +191,16 @@ def build(cards, overrides, now):
                 target["pr"] = {k: v for k, v in target["pr"].items() if k != "body"}
         if card.get("pr"):
             card["pr"] = {k: v for k, v in card["pr"].items() if k != "body"}
+    for item in workitems:
+        if item.get("pr"):
+            item["pr"] = {k: v for k, v in item["pr"].items() if k != "body"}
     order = {cid: i for i, (cid, _) in enumerate(S.COLUMNS)}
     cards.sort(key=lambda c: (order[c["column"]], not c["needs_jake"], -(c.get("last_activity") or 0)))
     columns = [{"id": cid, "label": label, "cards": [c for c in cards if c["column"] == cid]} for cid, label in S.COLUMNS]
     counts = {"total": len(cards), "needs_jake": sum(1 for c in cards if c["needs_jake"]),
               "manual": sum(1 for c in cards if c["manual"]),
               "reapable": sum(1 for c in cards if "reap" in c["actions"])}
-    return {"columns": columns, "counts": counts}, changed
+    return {"columns": columns, "counts": counts, "worktrees": workitems}, changed
 
 
 def compute(now=None):
@@ -224,7 +229,7 @@ def find_card(workspace_id):
         for c in col["cards"]:
             if c["id"] == workspace_id:
                 return c
-    return None
+    return next((w for w in board.get("worktrees", []) if w["id"] == workspace_id), None)
 
 
 def get(wait_s=90):

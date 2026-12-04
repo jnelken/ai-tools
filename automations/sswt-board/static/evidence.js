@@ -9,7 +9,7 @@
     const stages = labels();
     return h("div", { class: "chips targets" }, (c.targets || []).map(t =>
       h("span", { class: "chip b", title: t.branch },
-        (t.repo || t.project || "?").split("/").pop() + ((t.pr || {}).number ? "#" + t.pr.number : ""),
+        (t.repo || t.project || "?").split("/").pop() + ((t.pr || {}).number ? "#" + t.pr.number : " · " + (t.branch || "unlinked")),
         " · ", stages[t.column] || t.column)));
   };
   E.block = function (c) {

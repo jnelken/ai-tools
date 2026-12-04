@@ -9,25 +9,37 @@
   const SB = window.SB;
   const h = SB.h;
   const KEY = "sswt-board-filters";
-  const KEYS = ["q", "host", "repo", "focus", "reap"];
-  const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), focus: false, reap: false });
+  const KEYS = ["q", "host", "repo", "type", "focus", "reap"];
+  const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), types: new Set(), focus: false, reap: false });
 
   F.active = function () {
-    return !!(F.q.trim() || F.hosts.size || F.repos.size || F.focus || F.reap);
+    return !!(F.q.trim() || F.hosts.size || F.repos.size || F.types.size || F.focus || F.reap);
   };
 
   function haystack(c, label) {
     const pr = c.pr || {};
     const qs = ((c.decisions && c.decisions.questions) || []).map((q) => q.text);
     return [c.name, c.branch, c.ticket, pr.number ? `#${pr.number}` : "", pr.title, c.repo, c.project, c.host,
-      label, c.ask_user, ...qs].filter(Boolean).join("\n").toLowerCase();
+      c.session_name, c.workspace?.name, ...(c.targets || []).map(t => [t.repo, t.branch, t.pr?.number].join(" ")), label, c.ask_user, ...qs].filter(Boolean).join("\n").toLowerCase();
   }
+
+  const TYPES = { sswt: "sswt", git_worktree: "git worktree", root: "root", no_repo: "no-repo" };
+  F.typesOf = c => {
+    const origin = c.workspace?.type;
+    const types = c.kind === "session" ? [origin === "worktree" ? "sswt" : origin === "local" ? "root" : "no_repo"] : [c.worktree_kind || c.kind];
+    for (const t of c.targets || []) if (["sswt", "git_worktree"].includes(t.kind)) types.push(t.kind);
+    return [...new Set(types)];
+  };
 
   F.matches = function (c, label) {
     if (F.hosts.size && !F.hosts.has(c.host)) return false;
     if (F.repos.size && !F.repos.has(c.project)) return false;
+    if (F.types.size && !F.typesOf(c).some(t => F.types.has(t))) return false;
     if (F.focus && !(c.needs_jake || []).length) return false;
-    if (F.reap && !(c.actions || []).includes("reap")) return false;
+    if (F.reap) {
+      const ids = c.kind === "worktree" ? [c.worktree_id || c.id] : (c.targets || []).map(t => t.id);
+      if (SB.groups.on() ? !ids.some(id => SB.groups.item(id)?.actions.includes("reap")) : !(c.actions || []).includes("reap")) return false;
+    }
     const q = F.q.trim().toLowerCase();
     return !q || haystack(c, label).includes(q);
   };
@@ -38,13 +50,14 @@
   };
 
   function save() {
-    const state = { q: F.q, host: [...F.hosts], repo: [...F.repos], focus: F.focus, reap: F.reap };
+    const state = { q: F.q, host: [...F.hosts], repo: [...F.repos], type: [...F.types], focus: F.focus, reap: F.reap };
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
     const p = new URLSearchParams(location.search);
     for (const k of KEYS) p.delete(k);
     if (F.q.trim()) p.set("q", F.q.trim());
     if (F.hosts.size) p.set("host", [...F.hosts].join(","));
     if (F.repos.size) p.set("repo", [...F.repos].join(","));
+    if (F.types.size) p.set("type", [...F.types].join(","));
     if (F.focus) p.set("focus", "1");
     if (F.reap) p.set("reap", "1");
     const qs = p.toString();
@@ -55,6 +68,7 @@
     F.q = String(state.q || "");
     F.hosts = new Set(state.host || []);
     F.repos = new Set(state.repo || []);
+    F.types = new Set((state.type || []).filter(t => TYPES[t]));
     F.focus = !!state.focus;
     F.reap = !!state.reap;
   }
@@ -63,7 +77,7 @@
     const p = new URLSearchParams(location.search);
     const list = (k) => (p.get(k) || "").split(",").map((s) => s.trim()).filter(Boolean);
     if (KEYS.some((k) => p.has(k))) {
-      apply({ q: p.get("q"), host: list("host"), repo: list("repo"), focus: p.get("focus") === "1", reap: p.get("reap") === "1" });
+      apply({ q: p.get("q"), host: list("host"), repo: list("repo"), type: list("type"), focus: p.get("focus") === "1", reap: p.get("reap") === "1" });
     } else {
       try { apply(JSON.parse(localStorage.getItem(KEY) || "{}") || {}); } catch (e) { apply({}); }
     }
@@ -111,6 +125,8 @@
       ...hosts.map((n) => chip(n, F.hosts.has(n), () => F.set({ hosts: toggle(F.hosts, n) }))),
       h("span", { class: "fsep" }),
       ...repos.map((n) => chip(n, F.repos.has(n), () => F.set({ repos: toggle(F.repos, n) }))),
+      h("span", { class: "fsep" }), h("span", { class: "note" }, "Type"),
+      ...Object.entries(TYPES).map(([key, label]) => chip(label, F.types.has(key), () => F.set({ types: toggle(F.types, key) }))),
     ];
     if (F.active()) kids.push(h("button", { type: "button", class: "fclear", onclick: F.clear }, "Clear"));
     document.getElementById("fchips").replaceChildren(...kids);
@@ -118,7 +134,7 @@
 
   F.clear = function () {
     document.getElementById("search").value = "";
-    F.set({ q: "", hosts: new Set(), repos: new Set(), focus: false, reap: false });
+    F.set({ q: "", hosts: new Set(), repos: new Set(), types: new Set(), focus: false, reap: false });
   };
 
   F.clearSearch = function () {

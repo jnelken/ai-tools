@@ -8,35 +8,25 @@
   "use strict";
   const SB = window.SB;
 
-  function lanes() {
-    return (SB.view || []).filter((c) => c.cards.length);
-  }
-
-  function position(id) {
-    const ls = lanes();
-    for (let li = 0; li < ls.length; li++) {
-      const ci = ls[li].cards.findIndex((c) => c.id === id);
-      if (ci >= 0) return { ls, li, ci };
-    }
-    return { ls, li: -1, ci: -1 };
-  }
-
   function move(dy, dx) {
-    const { ls, li, ci } = position(SB.selected);
-    if (!ls.length) return;
-    if (li < 0) return SB.select(ls[0].cards[0].id);
-    if (dx) {
-      const nl = Math.min(ls.length - 1, Math.max(0, li + dx));
-      const cards = ls[nl].cards;
-      return SB.select(cards[Math.min(ci, cards.length - 1)].id);
-    }
-    if (SB.layout === "columns") {
-      const cards = ls[li].cards;
-      return SB.select(cards[Math.min(cards.length - 1, Math.max(0, ci + dy))].id);
-    }
-    const flat = ls.flatMap((l) => l.cards);
-    const i = flat.findIndex((c) => c.id === SB.selected);
-    SB.select(flat[Math.min(flat.length - 1, Math.max(0, i + dy))].id);
+    const elements = [...document.querySelectorAll(".card")];
+    if (!elements.length) return;
+    let index = elements.findIndex(e => e.dataset.id === SB.selected && (!SB.placement || e.dataset.place === SB.placement));
+    if (index < 0) index = elements.findIndex(e => e.dataset.id === SB.selected);
+    let next;
+    if (index < 0) next = elements[0];
+    else if (SB.layout === "columns") {
+      const lane = elements[index].closest(".lane");
+      const lanes = [...document.querySelectorAll(".lane")].filter(l => l.querySelector(".card"));
+      const cards = [...lane.querySelectorAll(".card")];
+      const row = cards.indexOf(elements[index]);
+      if (dx) {
+        const other = lanes[Math.max(0, Math.min(lanes.length - 1, lanes.indexOf(lane) + dx))];
+        const choices = [...other.querySelectorAll(".card")];
+        next = choices[Math.min(row, choices.length - 1)];
+      } else next = cards[Math.max(0, Math.min(cards.length - 1, row + dy))];
+    } else next = elements[Math.max(0, Math.min(elements.length - 1, index + dy))];
+    SB.select(next.dataset.id, { placement: next.dataset.place });
   }
 
   document.addEventListener("keydown", (e) => {

@@ -5,8 +5,9 @@
   "use strict";
   const SB = window.SB;
   const h = SB.h;
-  const S = (SB.settings = { agentwt: false, vacant: true, open: false });
+  const S = (SB.settings = { agentwt: false, vacant: true, group: false, open: false });
   const TOGGLES = [
+    { key: "group", param: "group", label: "Group by worktree", hint: "Show sessions together under each target worktree" },
     { key: "vacant", param: "vacant", default: true, label: "Show worktrees without a session",
       hint: "Keep worktrees visible after their agent session ends" },
     { key: "agentwt", param: "agentwt", label: "Show agent worktrees",

@@ -75,7 +75,8 @@ def reap_ready(card):
     """Reap is offered (and counted) only when reap.py's local gates would pass: an sswt on
     this Mac, Merged, a clean worktree, and no busy tab. reap.py still re-checks the PR."""
     return (card.get("column") == "merged" and bool(card.get("local")) and card.get("worktree_kind", card.get("kind")) != "git_worktree"
-            and card.get("kind") != "session"
+            and (card.get("kind") != "session" or card.get("reap_rep"))
+            and (card.get("kind") not in ("session", "worktree") or (card.get("pr") or {}).get("state") == "MERGED")
             and (card.get("git") or {}).get("dirty") is False
             and not any(busy_tab(t) for t in card.get("ws_terminals", card.get("terminals")) or []))
 
@@ -178,8 +179,11 @@ def resolve_override(derived, ov, now, complete=True):
 
 
 def match_override(overrides, card):
-    """The override keyed by this card's workspace id, branch or name, and its key."""
-    for key in (card.get("id"), card.get("branch"), card.get("name")):
+    """Session id, terminal id, worktree workspace id, linked branch, then name."""
+    workspace = card.get("workspace") or {}
+    ws_key = card.get("workspace_id") if ((card.get("kind") == "worktree" and card.get("worktree_kind") == "sswt") or workspace.get("type") == "worktree") else None
+    branch = card.get("branch") if card.get("role") not in ("unlinked", "orchestrator") else None
+    for key in (card.get("session"), card.get("id"), ws_key, branch, card.get("name")):
         if key and key in overrides:
             return key, overrides[key]
     return None, None
