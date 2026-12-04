@@ -1,7 +1,7 @@
 // Run against serve.py with SSWT_BOARD_DRY_RUN=1, under bin/playwright-lock.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
+const checkFailedFilter = require('./check_failed_filter.cjs');
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -108,7 +108,8 @@ const fs = require('node:fs');
         assert.equal(await page.locator('[data-group="00000000-0000-4000-8000-000000000096"] .card').count(), 1);
       }
     }
+    await checkFailedFilter(page);
     assert.deepEqual(errors, []);
-    console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows and Columns');
+    console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows/Columns, failed-turn filters and wrapped cards');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

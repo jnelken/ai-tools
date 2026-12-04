@@ -89,9 +89,7 @@
       onclick: () => SB.select(c.id, { placement }),
     },
       h("div", { class: "l1" },
-        h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name),
-        h("span", { class: "status " + scls }, h("span", { class: "dot" }), status),
-        h("span", { class: "age" }, SB.ago(c.last_activity))),
+        h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name)),
       h("div", { class: "chips" }, (SB.priority.on() || SB.groups?.on()) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
         (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
         h("span", { class: "spacer" }), cardButtons(c, placement)),
@@ -99,7 +97,10 @@
       SB.evidence ? SB.evidence.targets(c) : null,
       note,
       qs.length ? h("div", { class: "q" }, h("span", { class: "qmark" }, "?"), h("span", { class: "qt" }, qs[0].text),
-        qs.length > 1 ? h("span", { class: "more" }, "+" + (qs.length - 1)) : null) : null);
+        qs.length > 1 ? h("span", { class: "more" }, "+" + (qs.length - 1)) : null) : null,
+      h("footer", { class: "card-meta" },
+        h("span", { class: "status " + scls }, h("span", { class: "dot" }), status),
+        h("span", { class: "age", title: "Last activity" }, SB.ago(c.last_activity))));
   }
 
   function renderBoard() {
@@ -130,7 +131,7 @@
   }
 
   function counts(cards) {
-    return { total: cards.length, needs_jake: cards.filter((c) => (c.needs_jake || []).length).length,
+    return { total: cards.length, failed: cards.filter(c => c.turn_failed).length, needs_jake: cards.filter((c) => (c.needs_jake || []).length).length,
       reapable: SB.groups?.on() ? SB.groups.partition(cards).filter(g => g.item?.actions.includes("reap")).length : cards.filter((c) => (c.actions || []).includes("reap")).length, manual: cards.filter((c) => c.manual).length };
   }
 
@@ -143,6 +144,7 @@
     const n = counts(SB.base);
     document.getElementById("counts").replaceChildren(...[
       toggle("focus", n.needs_jake, " need you", "red", "Show only the cards that need you"),
+      toggle("failed", n.failed, n.failed === 1 ? " failed turn" : " failed turns", "red", "Show only sessions whose last turn failed"),
       toggle("reap", n.reapable, " reapable", "green", "Show only the cards offering Reap"),
       n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
       SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, new Set(SB.view.flatMap((c) => c.cards.map(c => c.id))).size + " of " + (n.total || 0))

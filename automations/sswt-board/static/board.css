@@ -100,8 +100,9 @@ a { color: inherit; }
 .card.manual { border-color: var(--purple); }
 .card.selected { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); }
 .card.stale { opacity: .7; }
-.card .l1 { display: flex; align-items: center; gap: 8px; }
-.card .name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-weight: 600; font-size: 12px; }
+.card .l1 { min-width: 0; }
+.card-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
+.card .name { display: block; min-width: 0; overflow-wrap: anywhere; white-space: normal; line-height: 1.45; font-family: var(--mono); font-weight: 600; font-size: 12px; }
 .status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; white-space: nowrap; color: var(--muted); }
 .status.working { color: var(--accent); } .status.asked { color: var(--red); } .status.blocked { color: var(--amber); }
 .status .dot { background: currentColor; }
@@ -125,9 +126,9 @@ a { color: inherit; }
 .pane .close:focus-visible, .fchip:focus-visible, .pill.toggle:focus-visible, .fclear:focus-visible, .search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .note { font-size: 11px; color: var(--muted); }
 .note.red { color: var(--red); } .note.purple { color: var(--purple); }
-.q { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg); }
-.q .qt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; }
-.q .more { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.q { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg); }
+.q .qt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: normal; line-height: 1.5; font-size: 11.5px; font-weight: 500; }
+.q .more { flex: 0 0 auto; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .qmark { color: var(--red); font-weight: 700; font-family: var(--mono); }
 
 /* Detail pane */

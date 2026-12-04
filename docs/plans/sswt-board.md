@@ -338,3 +338,9 @@ Monitor for pushes and `API Error`/`ENOTFOUND`, re-armed until phase 4 lands.
 - Phase 3: grouping, Type filters, session-first override keys and worktree-owned Reap verified with 76 Python tests and locked dry-run Playwright (grouped/ungrouped 460px Rows, Columns, Type filters, #95 group, Reap placement, keyboard order and pane Focus). Both Reap entry points use the same fresh workspace and dirty-tree gate; Focus prefers the actual terminal pane with a workspace fallback.
 
 - Phase 4: hook-set `repo#N` names mirrored on prompt and Stop, keeping the turn glyph and any manual tab suffix. Hook I/O extracted to keep each changed Python/JavaScript source file under 300 lines. Verified with 76 board tests, 52 dry-run hook checks and locked dry-run Playwright.
+
+## Iteration 2026-12-04: failed turns and readable cards
+
+- Add a red failed-turn count beside the existing header filters, driven by `turn_failed`, with URL/localStorage persistence (`?failed=1`) and normal filter composition. Keep it visible while selected even if failures clear.
+- Let card titles and the first question wrap without truncation; show status and last activity together in a footer. Heights follow content in Rows, Columns and grouped views.
+- Verified: 76 Python tests and locked dry-run Playwright, including persisted/composed failed-turn filtering, a failure clearing, unique counts across shared groups, and multiline title/question bounds at sidebar and column widths.
