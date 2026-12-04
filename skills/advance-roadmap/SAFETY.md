@@ -87,6 +87,14 @@ commit, merge, or push (see WORKER.md).
   nothing. The only direct pushes left are bookkeeping that carries no code this run wrote: Step
   2c's directive commit of Jake's own WIP and an archive-only run's plan-doc moves, both from the
   root checkout.
+- **The QA gate holds the merge.** When `ADVANCE_ROADMAP_QA` is not `off` (the default is `review`),
+  an implement or resume pass pushes only its own `roadmap/<slug>` branch, never forced and never
+  the default branch, and stops at outcome `ready-for-qa` (WORKER.md Step 6b). The default branch
+  is merged only in the `finalize` pass, and only when the request's `qa` verdict is `pass` with
+  source `code_review`. **An unknown or missing QA result counts as fail**: anything other than an
+  exact `pass`, including a malformed fence, a timeout, a CLI error, a limit banner, or a branch
+  that moved off the reviewed SHA. A failed branch is left on the remote, its QA report is posted
+  to the ticket, and the item is recorded `blocked-branch-left`.
 - **Don't delete a workspace before Superset has seen its PR merged.** Its PR sync skips archived
   workspaces, so an early `superset workspaces delete` strands the PR as open in Superset's DB and
   it is never counted. `run.sh` deletes merged workspaces itself (`lib/workspaces.py cleanup`).

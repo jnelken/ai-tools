@@ -58,6 +58,12 @@ LAST_VERDICT="${ADVANCE_ROADMAP_LAST_VERDICT:-$CODE_DIR/.advance-roadmap/last-ve
 PENDING_DIR="${ADVANCE_ROADMAP_PENDING_DIR:-$CODE_DIR/.advance-roadmap}"
 PENDING_PLAN=""
 WORKER_SH="$ROOT/worker.sh"
+# QA gate between a worker's ready-for-qa pass and its finalize pass (qa-handoff.sh, lib/qa_gate.py).
+# review (default) runs /code-review low on the branch before merge; off keeps the single-pass flow.
+# Exported so the Superset workspace launcher inherits it.
+QA_HANDOFF="$ROOT/qa-handoff.sh"
+QA_MODE="${ADVANCE_ROADMAP_QA:-review}"
+export ADVANCE_ROADMAP_QA="$QA_MODE"
 WORKSPACES_PY="$ROOT/lib/workspaces.py"
 PARTIAL_TRIAGE_PY="$ROOT/lib/partialtriage.py"
 # 1 = each dispatched item runs in its own Superset workspace and ships as a merged PR
@@ -499,7 +505,10 @@ run_worker_in_workspace() {
     done
     print -r -- "print -r -- \$\$ > ${(q)RUN_DIR}/worker.pid; print -r -- \$\$ > ${(q)inflight}"
     print -r -- "${(q)WORKER_SH} --stamp ${(q)STAMP} --request-file ${(q)req} --providers ${(q)WORKERS} --result-file ${(q)WORKER_RESULT} --status-file ${(q)WORKER_STATUS} 2>&1 | tee ${(q)RUN_DIR}/worker-output.log"
-    print -r -- "rc=\${pipestatus[1]}; print -r -- \$rc > ${(q)RUN_DIR}/worker.exit; rm -f ${(q)inflight}"
+    print -r -- "rc=\${pipestatus[1]}"
+    # The QA gate and finalize pass run before worker.exit is written, so run.sh waits for them.
+    print -r -- "${(q)QA_HANDOFF} --stamp ${(q)STAMP} --request-file ${(q)req} --result-file ${(q)WORKER_RESULT} --status-file ${(q)WORKER_STATUS} --providers ${(q)WORKERS} --run-dir ${(q)RUN_DIR} --root ${(q)ROOT} --code-dir ${(q)CODE_DIR} >> ${(q)RUN_DIR}/worker-output.log 2>&1 || rc=\$?"
+    print -r -- "print -r -- \$rc > ${(q)RUN_DIR}/worker.exit; rm -f ${(q)inflight}"
     # Settle here too: if run.sh timed out and moved on, nothing else would, and the next
     # tick would relaunch an item this worker already shipped.
     print -r -- "if python3 ${(q)PLAN_PY} --file ${(q)PENDING_PLAN} settle --worker-result ${(q)WORKER_RESULT} --worker-rc \$rc --request-file ${(q)req} >/dev/null 2>&1; then print -r -- complete > ${(q)RUN_DIR}/worker.complete; fi"
@@ -1230,6 +1239,10 @@ PY
   esac
 
   cp "$req" "$RUN_DIR/worker-request.json"; req="$RUN_DIR/worker-request.json"
+  # Implement and resume passes stop at ready-for-qa and wait for the gate (WORKER.md Step 6b).
+  if [ "$QA_MODE" != off ] && [[ "$action" == (dispatch_worker|resume_worker) ]]; then
+    jq '. + {qa_gate: true}' "$req" > "$req.tmp" && mv "$req.tmp" "$req"
+  fi
   if [[ "$action" == (dispatch_worker|resume_worker) ]] && [ -f "$ROOT/lib/workqueue.py" ]; then
     if ! python3 "$ROOT/lib/workqueue.py" --root "$ROOT" checkpoint --request-file "$req" --phase implementing; then
       record aborted "checkpoint storage failed; assignment retained and no worker launched"
@@ -1265,6 +1278,10 @@ PY
   else
     "$WORKER_SH" --stamp "$STAMP" --request-file "$req" --providers "${WORKERS:-}" \
       --result-file "$WORKER_RESULT" --status-file "$WORKER_STATUS" || worker_rc=$?
+    # The QA gate and finalize pass (a no-op unless this request is gated and the worker reported ready-for-qa).
+    "$QA_HANDOFF" --stamp "$STAMP" --request-file "$req" --result-file "$WORKER_RESULT" \
+      --status-file "$WORKER_STATUS" --providers "${WORKERS:-}" --run-dir "$RUN_DIR" \
+      --root "$ROOT" --code-dir "$CODE_DIR" >> "$LOG" 2>&1 || worker_rc=$?
   fi
   if [ -n "$superset_skip" ]; then
     # No worker ran: keep the pending plan for the next run, give back a reused plan's

@@ -4,11 +4,30 @@
   "type": "object",
   "required": ["outcome", "provider"],
   "allOf": [{"if": {"properties": {"outcome": {"const": "yielded"}}, "required": ["outcome"]},
-             "then": {"required": ["next_phase"]}, "else": {"required": ["summary"]}}],
+             "then": {"required": ["next_phase"]}, "else": {"required": ["summary"]}},
+            {"if": {"properties": {"outcome": {"const": "ready-for-qa"}}, "required": ["outcome"]},
+             "then": {"required": ["head_sha", "branch"]}}],
   "properties": {
     "outcome": {
       "type": "string",
-      "enum": ["shipped", "shipped-deploy-failed", "blocked-branch-left", "failed", "limit_hit", "yielded", "archive-only", "bookkeeping"]
+      "enum": ["shipped", "shipped-deploy-failed", "blocked-branch-left", "failed", "limit_hit", "yielded", "archive-only", "bookkeeping", "ready-for-qa"]
+    },
+    "head_sha": {
+      "type": ["string", "null"],
+      "description": "Commit the worker pushed for QA (ready-for-qa); the gate refuses a branch that has moved off it."
+    },
+    "qa": {
+      "type": ["object", "null"],
+      "description": "The QA verdict, present on a finalize pass. Only verdict pass from source code_review may merge; anything else is a fail.",
+      "properties": {
+        "verdict": { "type": "string", "enum": ["pass", "fail"] },
+        "source": { "type": "string", "enum": ["code_review", "none"] },
+        "head_sha": { "type": ["string", "null"] },
+        "findings": { "type": "array" },
+        "reason": { "type": "string" },
+        "checked_at": { "type": ["string", "null"] }
+      },
+      "required": ["verdict", "source"]
     },
     "provider": {
       "type": "string",

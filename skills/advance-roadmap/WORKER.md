@@ -29,6 +29,11 @@ The prompt names a request JSON file. Modes:
   tree that would otherwise block Step 3. If `worker_brief` names a recovered-deploy ticket to
   close out, do that alongside your own item's Step 6/7 bookkeeping (comment, `Done`, clear
   `Paused`) — it's a different ticket than the one you're implementing.
+  When the request carries `qa_gate: true` (run.sh sets it while `ADVANCE_ROADMAP_QA` is not `off`),
+  this pass stops at Step 6b with outcome `ready-for-qa`; it never merges.
+- **finalize** — the same assignment with `mode: "finalize"`, `qa_gate: true` and `qa`, the QA
+  gate's verdict. This runs only after a `ready-for-qa` pass. Follow *Finalize pass* below; it
+  does not implement again.
 - **bookkeeping** — full orchestrator result with `blocked_no_item` / `nothing_qualified`
   (request field `orchestrator`). Run Step 2b once per entry in `blockers[]`, perform `archives`,
   close out any recovered-deploy ticket `worker_brief` names (comment, `Done`, clear `Paused` —
@@ -72,7 +77,8 @@ rewrite on master; Vercel deploy succeeded. DEV-87 Done."
 
 `outcome`: `shipped` | `shipped-deploy-failed` | `blocked-branch-left` | `failed` | `limit_hit` | `yielded` |
 `archive-only` | `bookkeeping` (bookkeeping mode only — `run.sh` then records the orchestrator's
-`outcome_token`). `shipped` means the PR merged **and** the deploy is green (or there is no deploy);
+`outcome_token`) | `ready-for-qa` (QA-gated implement or resume passes only; see Step 6b, and
+`run.sh` replaces this result with the finalize pass's). `shipped` means the PR merged **and** the deploy is green (or there is no deploy);
 `shipped-deploy-failed` means it merged but Step 7b's cap was hit with production still red.
 For a bounded `yielded` result, include `next_phase`; a summary is optional and no recap is required.
 
@@ -368,6 +374,43 @@ Then, only when relevant:
 - **`docs/verification.md`** — if the feature is audio-critical (or otherwise needs by-ear/visual
   follow-up you couldn't do headlessly), add or update its checklist entry so the user knows what
   to confirm. Say so in your final summary too.
+
+## Step 6b — Hand off to QA (only when the request has `qa_gate: true`)
+
+Without `qa_gate`, skip this step and run Step 7 as written. With it, the gate holds the merge:
+
+1. Commit anything left, then push the branch with upstream: `git -C <checkout> push -u origin <branch>`.
+   Never force-push, and never push the default branch.
+2. Record the pushed commit: `git -C <checkout> rev-parse HEAD`. That is `head_sha`. The working
+   tree must be clean.
+3. Do not open the PR, merge, deploy, comment Done, or write Step 8. Skip Steps 7, 7b, 7c and 8.
+4. Write the result and stop. Outcome `ready-for-qa`, with `provider`, `repo`, `item`, `branch`,
+   `linear_id`, `head_sha`, `work_kind: "feature"`, and a `summary` of what was built, verified and
+   reviewed. Step 5b's review has already run; that is the worker's own review, not the QA gate.
+
+After this result, `run.sh` runs `/code-review low` on `origin/<branch>` (lib/qa_gate.py) and starts
+a finalize pass. Do not wait for it.
+
+## Finalize pass (request `mode` is `finalize`)
+
+The request holds the same assignment plus `qa`, the gate's verdict. Steps 3–6 are already done, so
+do not re-implement or re-review. Work from the branch:
+
+1. **Confirm the branch is the reviewed commit.** `git fetch origin <branch>`, then
+   `git rev-parse origin/<branch>` must equal `qa.head_sha`. If it does not, the branch moved after
+   QA. Never merge it: outcome `blocked-branch-left`, with both SHAs in the summary. Go to Step 8.
+2. **Read the verdict.** Continue only if `qa.verdict` is exactly `pass` and `qa.source` is
+   `code_review`. Anything else (fail, any other value, or no `qa`) is a fail:
+   - Post the QA report on the Linear ticket: `qa.reason` plus each finding (file, line, summary),
+     and that the branch is left for the next run to address. Leave the ticket's state alone. Do not
+     set Needs Input, and do not close it.
+   - Outcome `blocked-branch-left`, with the report in the summary. Go to Step 8.
+3. **On pass,** run Step 7 as written: open the PR, merge it, record `merge_commit` and `pr_url`.
+   If Step 7 has to merge `origin/<default-branch>` to resolve a conflict, the reviewed code has
+   changed. Do not merge it. Outcome `blocked-branch-left`, and the next run re-reviews.
+   Then run Step 7b (deploy), Step 7c, and Step 8.
+4. **Echo the verdict** in the result: `qa` with `verdict`, `source`, `head_sha`, `findings`,
+   `reason`. Step 8 and the Linear close-out stay as written.
 
 ## Step 7 — Commit, open the PR, merge it
 
