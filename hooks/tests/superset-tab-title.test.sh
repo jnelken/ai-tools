@@ -118,6 +118,27 @@ expect "◐ ship-widget" "derived name ignored" "$(run prompt claude "" '{"sessi
 expect "◐ ship-widget" "codex never mirrors" "$(reset; run prompt codex "" '{"session_id":"s1","prompt":"ship the widget"}')"
 rm -f "$SUPERSET_TAB_TITLE_SESSIONS_DIR"/*.json
 
+# ── Hook PR names are visible to remote board snapshots ──
+sess 100 s1 "folio-platform#95" hook
+reset
+expect "◐ folio-platform#95" "hook PR name on prompt" "$(run prompt claude "" '{"session_id":"s1","prompt":"keep going"}')"
+expect "✅ folio-platform#95" "hook PR name on stop keeps glyph" "$(run stop claude "◐ folio-platform#95" '{"session_id":"s1","last_assistant_message":"✅ done"}')"
+reset
+expect "◐ folio-platform#95 review queue" "hook tag preserves a manual tab name" "$(run prompt claude "○ review queue" '{"session_id":"s1","prompt":"next"}')"
+expect "✅ folio-platform#95 review queue" "hook tag keeps manual suffix on later turns" "$(run stop claude "◐ folio-platform#95 review queue" '{"session_id":"s1","last_assistant_message":"✅ done"}')"
+sess 100 s1 "not-a-pr-tag" hook
+reset
+expect "◐ ship-widget" "non-PR hook name ignored" "$(run prompt claude "" '{"session_id":"s1","prompt":"ship the widget"}')"
+rm -f "$SUPERSET_TAB_TITLE_SESSIONS_DIR"/*.json
+
+# A PR hook often lands during a turn, so Stop must mirror it too.
+sess 100 s1 "temporary-name" auto
+reset
+run prompt claude "" '{"session_id":"s1","prompt":"ship the widget"}' >/dev/null
+sess 100 s1 "api#96" hook
+expect "✅ api#96" "hook name arriving mid-turn is mirrored at Stop" "$(run stop claude "◐ temporary-name" '{"session_id":"s1","last_assistant_message":"✅ done"}')"
+rm -f "$SUPERSET_TAB_TITLE_SESSIONS_DIR"/*.json
+
 # ── --set: direct rename keeps the glyph ──
 reset
 expect "⏳ from-a-skill" "--set keeps glyph" "$(SUPERSET_TAB_TITLE_EXISTING="⏳ old-name" python3 "$HOOK" --set "from-a-skill")"

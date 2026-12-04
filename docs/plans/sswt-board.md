@@ -336,3 +336,5 @@ Monitor for pushes and `API Error`/`ENOTFOUND`, re-armed until phase 4 lands.
 - Phase 2: weighted attribution and the evidence pane verified with 69 Python tests and locked dry-run Playwright, including #95 in PR open. The six-hour transcript window ends at the session's latest recorded activity, preserving idle-session targets. #95's original terminal was disposed before this run; its no-repo, transcript-only path is covered by a synthetic integration fixture.
 
 - Phase 3: grouping, Type filters, session-first override keys and worktree-owned Reap verified with 76 Python tests and locked dry-run Playwright (grouped/ungrouped 460px Rows, Columns, Type filters, #95 group, Reap placement, keyboard order and pane Focus). Both Reap entry points use the same fresh workspace and dirty-tree gate; Focus prefers the actual terminal pane with a workspace fallback.
+
+- Phase 4: hook-set `repo#N` names mirrored on prompt and Stop, keeping the turn glyph and any manual tab suffix. Hook I/O extracted to keep each changed Python/JavaScript source file under 300 lines. Verified with 76 board tests, 52 dry-run hook checks and locked dry-run Playwright.
