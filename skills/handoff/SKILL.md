@@ -104,7 +104,15 @@ superset agents create --workspace <workspace-id> --agent claude \
   --prompt "$(cat "$SCRATCHPAD/handoff-prompt.txt")" --json
 ```
 
-Success returns `{"kind":"terminal","sessionId":"…","label":"Claude"}` — a new tab in that workspace. The `sessionId` is the terminal id.
+Success returns `{"kind":"terminal","sessionId":"…","label":"Claude"}` — a new tab in that workspace. The `sessionId` is the terminal id. A create response alone does not prove Claude started.
+
+**Verify the successor before marking this tab reapable.** Read the new terminal with
+`superset terminals read --local --workspace <workspace-id> --terminal <sessionId> --json`
+and check it is still present and not exited in `superset terminals list`. Confirm the
+screen shows Claude initialized and handling the handoff prompt, without a startup error;
+an empty screen, shell prompt, or merely a listed terminal is not enough. Retry briefly
+while it starts (up to 60 seconds). If it cannot be verified, report the uncertainty and
+do not run the handoff self-destruct path or claim the tab is reapable.
 
 **Always print the Superset URL.** The tab opens in the background (`attached: false`), so the user cannot otherwise tell it exists. Right after the spawn, fetch the workspace and the terminal and show them verbatim in the reply:
 
@@ -142,7 +150,7 @@ superset terminals create --workspace "$SUPERSET_WORKSPACE_ID" --local --cwd <re
 superset terminals read --local --workspace "$SUPERSET_WORKSPACE_ID" --terminal <id> --json
 ```
 
-The tab prints `Created cloud session: <title>`, the `https://claude.ai/code/session_…` link, and `Resume with: claude --teleport session_…`, then drops back to a shell (the TUI doesn't stay attached). Report the link and the teleport command; the throwaway tab can be closed with `superset terminals close`. Outside Superset (no `SUPERSET_WORKSPACE_ID`), hand the user the `claude --cloud` command to run from a real terminal, not via `!`, and sign off 🛑. (Messaging an *existing* cloud session is non-interactive — `claude -p "<msg>" --cloud <session-id>` — so a follow-up nudge later can be scripted once the session has an ID.)
+The tab prints `Created cloud session: <title>`, the `https://claude.ai/code/session_…` link, and `Resume with: claude --teleport session_…`, then drops back to a shell (the TUI doesn't stay attached). The creation message and session URL confirm the successor started; if missing or showing an error, do not mark this tab reapable. Report the link and the teleport command; the throwaway tab can be closed with `superset terminals close`. Outside Superset (no `SUPERSET_WORKSPACE_ID`), hand the user the `claude --cloud` command to run from a real terminal, not via `!`, and sign off 🛑; do not mark this tab reapable because no successor was verified. (Messaging an *existing* cloud session is non-interactive — `claude -p "<msg>" --cloud <session-id>` — so a follow-up nudge later can be scripted once the session has an ID.)
 
 ### Running inside a cloud session
 
@@ -158,7 +166,7 @@ Local-only items (anything needing `~/.superset`, local hooks, `.env`) are calle
 
 ### 6. Report and step back
 
-Tell the user: the new tab exists (label + workspace + **the Superset `webUrl` and `superset://` link from step 5**), what it knows, and what close-out filed on the way through.
+Tell the user: the new tab exists (label + workspace + **the Superset `webUrl` and `superset://` link from step 5**), what it knows, and what close-out filed on the way through. After verifying the successor as above, read `${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/SKILL.md` and run its **handoff marker path**; invoking handoff authorizes this non-destructive path. It ends this session with the artwork and reapable indicator without destroying the successor or its workspace. Close-out already ran in step 1. If there is no verified successor (including the paste-the-prompt cloud fallback), do not use that path.
 
 Then **stop working the handed-off stream in this session.** Two sessions editing one worktree race each other — reviews chase a moving target, commits interleave, and the successor's snapshot goes stale immediately. After handoff, the parent is read-only on that workstream; anything new goes to the successor (or waits).
 

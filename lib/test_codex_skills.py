@@ -134,6 +134,13 @@ class CodexSkillTests(unittest.TestCase):
         self.assertIn('Missing maintained source', result.stderr)
         self.assertFalse(self.codex.exists())
 
+    def test_missing_art_fails_before_installing_anything(self):
+        (self.deploy / 'skills/self-destruct/assets/art/bomb.txt').unlink()
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Missing maintained source', result.stderr)
+        self.assertFalse(self.codex.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

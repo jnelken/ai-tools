@@ -33,6 +33,23 @@ own. Unattended reaping exists separately: the `reap-sswts` automation runs this
 `teardown.sh` on sswts whose sessions sat at ⛏️ for an hour, gated by the same merged/clean
 checks in code (`automations/reap-sswts/reap.py`).
 
+## Handoff marker path
+
+When [[handoff]] calls self-destruct **after confirming a successor is running**, use this
+path instead of the destructive or close-out paths. Handoff already ran close-out. The
+successor can share this workspace, so do not run teardown, reap any workspace, or close
+any terminal here. Run
+`python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-art.py"`
+and include its output in a `text` code block after the handoff details in the final
+message. End with exactly:
+
+`⛏️ Handoff complete — this tab is reapable`
+
+This marks only the old tab; it is not a claim that the workspace is safe to remove. For
+Claude tabs the reaper recognizes this specific sign-off as tab-only; Codex tabs retain
+their existing reaper coverage. If the successor was not confirmed, do not use this path
+or print the reapable sign-off.
+
 ## Guardrails: check before anything else
 
 The destructive path (section 1 onward: teardown and reaping) runs only when all of these
@@ -72,36 +89,14 @@ down safely, so **never archive this session's workspace, delete its branch or r
    covers only the root workspace itself. See
    [Reaping spawned workspaces](#reaping-spawned-workspaces) below.
 3. Write the final message: what close-out left open, which spawned workspaces were reaped
-   (or left, and why), and that the workspace and terminal are kept (the bomb below stands in
+   (or left, and why), and that the workspace and terminal are kept (the artwork stands in
    for closing the terminal). Sign-off follows close-out's result: `⛏️` only when nothing is
    left open and no spawned workspace remains; `✅` when the work is finished but something is
    recorded; `⏳` while waiting on a decision or a PR; `🛑` when something blocks the close.
-4. Print this ASCII-art bomb in a code block at the end of the message, then the status line
-   as the very last line. Do not run `scripts/close-tab.sh` or any other terminal- or
+4. Run `python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-art.py"`
+   and copy its output into a `text` code block at the end of the message, then put the
+   status line last. Do not run `scripts/close-tab.sh` or any other terminal- or
    pane-closing command on this path; the tab stays open for the user to close by hand.
-   ```text
-                          . . .
-                           \|/
-                         `--+--'
-                           /|\
-                          ' | '
-                            |
-                            |
-                        ,--'#`--.
-                        |#######|
-                     _.-'#######`-._
-                  ,-'###############`-.
-                ,'#####################`,
-               /#########################\
-              |###########################|
-             |#############################|
-             |#############################|
-              |###########################|
-               \#########################/
-                `.#####################,'
-                  `._###############_,'
-                     `--..#####..--'
-   ```
 
 On this path, skip section 1 onward (the destructive path below) entirely.
 

@@ -5,6 +5,9 @@ Launched once a day (10:00) by launchd (com.jake.reap-sswts). For every Claude t
 on this machine whose transcript ends on a ⛏️ sign-off that is at least
 --grace-min old (default 60), and that is idle, with nothing typed since:
 
+- A verified handoff's tab-only sign-off closes just that tab after the grace period,
+  even when a successor is working in the same workspace. It never tears down the
+  workspace in that sweep.
 - sswt (a worktree workspace): tear down the whole workspace with
   self-destruct's teardown.sh, but only if every other tab in it is also a
   ⛏️ Claude tab or an idle shell prompt, the tree is clean, the branch's PR is
@@ -53,6 +56,7 @@ TEARDOWN = os.environ.get(
 PR_LEDGER = os.path.join(STATE, "pr-review-posted.jsonl")
 TAIL_BYTES = 2 * 1024 * 1024
 REAPABLE = "⛏"
+HANDOFF_SIGNOFF = "⛏️ Handoff complete — this tab is reapable"
 SHELL_PROMPT = re.compile(r"^\S+@\S+:")  # zsh's idle-prompt tab title: user@host:path
 ROOT_BRANCHES = {"main", "master"}
 
@@ -255,6 +259,16 @@ def sweep(dry, grace_min):
         terms = [t for t in ws.get("terminals", []) if t["id"] != me]
         verdicts = {t["id"]: classify_terminal(t, bind, now, grace) for t in terms}
         reapable = [t for t in terms if verdicts[t["id"]][0] == "reapable"]
+        handoffs = [t for t in reapable if verdicts[t["id"]][1] == HANDOFF_SIGNOFF]
+        if handoffs:
+            for t in handoffs:
+                log(f"{'DRY ' if dry else ''}close handoff tab: {ws.get('project') or '-'}/{ws.get('name')} [{t.get('title')}]")
+                if not dry:
+                    res = run("superset", "terminals", "close", "--workspace", ws["id"], "--terminal", t["id"], "--local")
+                    if res.returncode != 0:
+                        log(f"  close failed: {(res.stderr or res.stdout).strip()[:200]}")
+            # Never turn a tab-only handoff marker into workspace deletion in this sweep.
+            continue
         merge_driven = False
         if not reapable:
             verdicts = {t["id"]: classify_terminal(t, bind, now, grace, glyph_required=False) for t in terms}

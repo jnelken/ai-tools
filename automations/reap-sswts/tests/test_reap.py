@@ -218,6 +218,30 @@ class ReapTest(unittest.TestCase):
         self.assertIn("other tab not reapable", self.reap())
         self.assertIsNone(self.torn_down())
 
+    def test_handoff_only_closes_parent_with_working_successor(self):
+        self.signoff(TERM, "⛏️ Handoff complete — this tab is reapable", age_min=120)
+        self.terminals.append({"id": "term-2", "title": "Claude", "agent": {"id": "claude", "state": "working"}})
+        self.assertIn("close handoff tab", self.reap())
+        self.assertEqual(self.closed(), [TERM])
+        self.assertIsNone(self.torn_down())
+
+    def test_handoff_does_not_reap_workspace_when_successor_is_idle(self):
+        self.signoff(TERM, "⛏️ Handoff complete — this tab is reapable", age_min=120)
+        self.terminals.append({"id": "term-2", "title": "Claude", "agent": {"id": "claude", "state": "idle"}})
+        self.signoff("term-2", "⛏️ Reapable", age_min=120)
+        self.reap()
+        self.assertEqual(self.closed(), [TERM])
+        self.assertIsNone(self.torn_down())
+
+    def test_handoff_respects_grace_and_dry_run(self):
+        self.signoff(TERM, "⛏️ Handoff complete — this tab is reapable", age_min=20)
+        self.reap()
+        self.assertEqual(self.closed(), [])
+        self.signoff(TERM, "⛏️ Handoff complete — this tab is reapable", age_min=120)
+        self.assertIn("DRY close handoff tab", self.reap("--dry-run"))
+        self.assertEqual(self.closed(), [])
+        self.assertIsNone(self.torn_down())
+
     def test_idle_shell_sibling_is_fine(self):
         self.terminals.append({"id": "term-2", "title": "jake@mac:~/wt", "agent": None})
         self.reap()

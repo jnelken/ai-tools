@@ -24,7 +24,9 @@ def install(root, codex_home):
                  root / 'skills/self-destruct/codex/agents/openai.yaml',
                  root / 'skills/self-destruct/scripts/teardown.sh',
                  root / 'skills/self-destruct/scripts/reap-workspace.sh',
-                 root / 'skills/self-destruct/scripts/close-tab.sh']
+                 root / 'skills/self-destruct/scripts/close-tab.sh',
+                 root / 'skills/self-destruct/scripts/random-art.py',
+                 root / 'skills/self-destruct/assets/art/bomb.txt']
     for source in required:
         if not source.is_file():
             raise FileNotFoundError(f'Missing maintained source: {source}')
