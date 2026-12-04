@@ -1,17 +1,19 @@
 // sswt board: search and filter chips. Search is a case-insensitive substring match over a
 // card's name, branch, ticket, PR number and title, repo, host, column and pending question;
-// host and repo chips are multi-select; Focusable keeps only cards that need Jake. They
-// combine with AND. State lives in the URL (?q=&host=&repo=&focus=1, which wins on load)
-// and in localStorage.
+// host and repo chips are multi-select. The header counts are toggles too: "N need you"
+// keeps only cards that need Jake, "N reapable" only cards offering Reap. All combine with
+// AND. State lives in the URL (?q=&host=&repo=&focus=1&reap=1, which wins on load) and in
+// localStorage.
 (function () {
   "use strict";
   const SB = window.SB;
   const h = SB.h;
   const KEY = "sswt-board-filters";
-  const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), focus: false });
+  const KEYS = ["q", "host", "repo", "focus", "reap"];
+  const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), focus: false, reap: false });
 
   F.active = function () {
-    return !!(F.q.trim() || F.hosts.size || F.repos.size || F.focus);
+    return !!(F.q.trim() || F.hosts.size || F.repos.size || F.focus || F.reap);
   };
 
   function haystack(c, label) {
@@ -25,6 +27,7 @@
     if (F.hosts.size && !F.hosts.has(c.host)) return false;
     if (F.repos.size && !F.repos.has(c.project)) return false;
     if (F.focus && !(c.needs_jake || []).length) return false;
+    if (F.reap && !(c.actions || []).includes("reap")) return false;
     const q = F.q.trim().toLowerCase();
     return !q || haystack(c, label).includes(q);
   };
@@ -35,14 +38,15 @@
   };
 
   function save() {
-    const state = { q: F.q, host: [...F.hosts], repo: [...F.repos], focus: F.focus };
+    const state = { q: F.q, host: [...F.hosts], repo: [...F.repos], focus: F.focus, reap: F.reap };
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
     const p = new URLSearchParams(location.search);
-    for (const k of ["q", "host", "repo", "focus"]) p.delete(k);
+    for (const k of KEYS) p.delete(k);
     if (F.q.trim()) p.set("q", F.q.trim());
     if (F.hosts.size) p.set("host", [...F.hosts].join(","));
     if (F.repos.size) p.set("repo", [...F.repos].join(","));
     if (F.focus) p.set("focus", "1");
+    if (F.reap) p.set("reap", "1");
     const qs = p.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
   }
@@ -52,13 +56,14 @@
     F.hosts = new Set(state.host || []);
     F.repos = new Set(state.repo || []);
     F.focus = !!state.focus;
+    F.reap = !!state.reap;
   }
 
   F.load = function () {
     const p = new URLSearchParams(location.search);
     const list = (k) => (p.get(k) || "").split(",").map((s) => s.trim()).filter(Boolean);
-    if (["q", "host", "repo", "focus"].some((k) => p.has(k))) {
-      apply({ q: p.get("q"), host: list("host"), repo: list("repo"), focus: p.get("focus") === "1" });
+    if (KEYS.some((k) => p.has(k))) {
+      apply({ q: p.get("q"), host: list("host"), repo: list("repo"), focus: p.get("focus") === "1", reap: p.get("reap") === "1" });
     } else {
       try { apply(JSON.parse(localStorage.getItem(KEY) || "{}") || {}); } catch (e) { apply({}); }
     }
@@ -103,8 +108,6 @@
     const hosts = (d.hosts || []).map((x) => x.name);
     const repos = [...new Set(SB.cards().map((c) => c.project).filter(Boolean))].sort();
     const kids = [
-      chip("Focusable", F.focus, () => F.set({ focus: !F.focus }), "Only cards that need you"),
-      h("span", { class: "fsep" }),
       ...hosts.map((n) => chip(n, F.hosts.has(n), () => F.set({ hosts: toggle(F.hosts, n) }))),
       h("span", { class: "fsep" }),
       ...repos.map((n) => chip(n, F.repos.has(n), () => F.set({ repos: toggle(F.repos, n) }))),
@@ -115,7 +118,7 @@
 
   F.clear = function () {
     document.getElementById("search").value = "";
-    F.set({ q: "", hosts: new Set(), repos: new Set(), focus: false });
+    F.set({ q: "", hosts: new Set(), repos: new Set(), focus: false, reap: false });
   };
 
   F.clearSearch = function () {

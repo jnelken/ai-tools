@@ -60,6 +60,19 @@ class Build(unittest.TestCase):
         self.assertTrue(all("body" not in (c.get("pr") or {}) for col in out["columns"] for c in col["cards"]))
         self.assertEqual(out["counts"]["total"], len(CASES))
 
+    def test_counts_match_the_filter_toggles(self):
+        """'N need you' and 'N reapable' count exactly the cards the header toggles show."""
+        cards = [dict(c["card"], complete=True) for c in CASES]
+        cards.append(dict(cards[0], id="00000000-0000-4000-8000-000000000099", name="merged-remote", local=False))
+        out, _ = board.build(cards, {}, now=1000)
+        laid = [c for col in out["columns"] for c in col["cards"]]
+        reapable = [c["name"] for c in laid if "reap" in c["actions"]]
+        self.assertTrue(reapable)
+        self.assertTrue(all(c["column"] == "merged" and c["local"] for c in laid if c["name"] in reapable))
+        self.assertNotIn("merged-remote", reapable)  # merged on jake2: no Reap button, so not counted
+        self.assertEqual(out["counts"]["reapable"], len(reapable))
+        self.assertEqual(out["counts"]["needs_jake"], sum(1 for c in laid if c["needs_jake"]))
+
     def test_build_applies_and_drops_overrides(self):
         card = dict(next(c["card"] for c in CASES if c["expect"] == "pr_open"), complete=True)
         ov = {card["branch"]: {"column": "merged", "derived_at_set": "pr_open", "expires_at": None}}

@@ -156,7 +156,8 @@ def build(cards, overrides, now):
     cards.sort(key=lambda c: (order[c["column"]], not c["needs_jake"], -(c.get("last_activity") or 0)))
     columns = [{"id": cid, "label": label, "cards": [c for c in cards if c["column"] == cid]} for cid, label in S.COLUMNS]
     counts = {"total": len(cards), "needs_jake": sum(1 for c in cards if c["needs_jake"]),
-              "manual": sum(1 for c in cards if c["manual"])}
+              "manual": sum(1 for c in cards if c["manual"]),
+              "reapable": sum(1 for c in cards if "reap" in c["actions"])}
     return {"columns": columns, "counts": counts}, changed
 
 

@@ -99,7 +99,7 @@
     const d = SB.data;
     const F = SB.filters;
     const board = document.getElementById("board");
-    board.className = "board " + SB.layout;
+    board.className = "board " + SB.layout + (F.active() ? " filtered" : "");
     board.replaceChildren(...SB.view.map((col) => {
       const n = F.active() ? col.cards.length + " of " + col.total : col.total;
       return h("section", { class: "lane" + (col.cards.length ? "" : " empty-lane"), "data-col": col.id },
@@ -107,7 +107,16 @@
         col.cards.map(renderCard));
     }));
     if (!d.columns.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, "No workspaces."));
-    else if (!SB.view.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, "No cards match. Esc clears the search."));
+    else if (!SB.view.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, F.q.trim() ? "No cards match. Esc clears the search." : "No cards match these filters."));
+  }
+
+  // A header count that is also a filter (the same set as its filter): shown while it has
+  // cards or is pressed, so a pressed toggle can always be unpressed.
+  function toggle(key, count, label, tone, title) {
+    const on = SB.filters[key];
+    if (!count && !on) return null;
+    return h("button", { type: "button", class: "pill toggle " + tone, "aria-pressed": String(on), title,
+      onclick: () => SB.filters.set({ [key]: !on }) }, (count || 0) + label);
   }
 
   function renderHeader() {
@@ -118,7 +127,8 @@
       h("span", { id: "ago" }, SB.ago(d.generatedAt) === "now" ? "just now" : SB.ago(d.generatedAt) + " ago"));
     const n = d.counts || {};
     document.getElementById("counts").replaceChildren(...[
-      n.needs_jake ? h("span", { class: "pill red" }, n.needs_jake + " need you") : null,
+      toggle("focus", n.needs_jake, " need you", "red", "Show only the cards that need you"),
+      toggle("reap", n.reapable, " reapable", "green", "Show only the cards offering Reap"),
       n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
       SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, SB.view.flatMap((c) => c.cards).length + " of " + (n.total || 0))
         : h("span", { class: "pill" }, (n.total || 0) + " workspaces"),
