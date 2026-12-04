@@ -38,7 +38,7 @@ FAKE_GH = r'''#!/usr/bin/env python3
 import os, sys
 d = os.environ["FAKE_DIR"]
 if sys.argv[1:3] == ["pr", "list"]:
-    print(open(os.path.join(d, "prs.json")).read())
+    print(open(os.path.join(d, "dependents.json" if "--base" in sys.argv else "prs.json")).read())
 elif sys.argv[1] == "api":
     print(open(os.path.join(d, "commits.txt")).read())
 else:
@@ -90,6 +90,7 @@ class ReapTest(unittest.TestCase):
         self.root_terminals = []
         self.prs = [{"number": 7, "state": "MERGED", "headRefOid": self.head}]
         self.pr_commits = self.head
+        self.dependents = []
         self.signoff(TERM, "⛏️ Reapable", age_min=120)
 
     def tearDown(self):
@@ -124,6 +125,7 @@ class ReapTest(unittest.TestCase):
         ])
         self.write("projects.json", [{"id": "p", "path": self.root}])
         self.write("prs.json", self.prs)
+        self.write("dependents.json", self.dependents)
         self.write("commits.txt", self.pr_commits)
         db_dir = os.path.join(self.home, ".superset", "host", "org")
         os.makedirs(db_dir, exist_ok=True)
@@ -196,6 +198,22 @@ class ReapTest(unittest.TestCase):
         open(os.path.join(self.wt, "scratch.txt"), "w").close()
         self.assertIn("uncommitted changes", self.reap())
         self.assertIsNone(self.torn_down())
+
+    def test_stashed_changes_block(self):
+        file = os.path.join(self.wt, "pending.txt")
+        with open(file, "w") as out:
+            out.write("pending work")
+        sh("git", "-C", self.wt, "-c", "user.name=t", "-c", "user.email=t@t",
+           "stash", "push", "--include-untracked")
+        result = self.reap()
+        self.assertIn("branch has stashed changes", result)
+        self.assertFalse(os.path.exists(os.path.join(self.fake, "teardown")))
+
+    def test_open_dependent_pr_blocks(self):
+        self.dependents = [{"number": 8}]
+        result = self.reap()
+        self.assertIn("an OPEN PR uses this branch as base", result)
+        self.assertFalse(os.path.exists(os.path.join(self.fake, "teardown")))
 
     def test_open_pr_blocks(self):
         self.prs.append({"number": 9, "state": "OPEN", "headRefOid": self.head})

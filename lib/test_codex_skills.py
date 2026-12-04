@@ -12,6 +12,7 @@ TARGETS = {
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
+    'session-audit': 'skills/session-audit',
     'instruction-profile-maintenance': 'skills/instruction-profile-maintenance',
     'post-pr': 'skills/post-pr',
     'resolve-conflict': 'skills/resolve-conflict/codex',

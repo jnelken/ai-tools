@@ -20,6 +20,7 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 | [`agenton`](skills/agenton) | zsh `agenton`/`agentoff`: keep the Mac awake with the lid closed for N minutes and log one line per minute — Wi-Fi network (named by gateway IP; 📱 marks a phone hotspot), ping latency, and Claude/Codex busy/total session counts. Sourced from `~/dotfiles/zsh/lib/45-agenton.zsh`; the skill teaches Claude to read the log and edit the script, never to run it |
 | [`conductor`](skills/conductor) | Human-driven "ship one item" that never implements in-process: the Claude session conducts Cursor (`agent`) as builder and Codex (`codex exec`, read-only) as reviewer via `worker.sh` / `review.sh`; owns the shared triage doc `ORCHESTRATOR.md` that `advance-roadmap`'s scheduler also reads |
 | [`babysit-pr`](skills/babysit-pr) | Iteratively address automated reviewer threads (Codex, CodeRabbit, etc.) on the current PR |
+| [`session-audit`](skills/session-audit) | Audit recent Claude and Codex conversations for repeated steering and execution gaps, then track redacted weekly findings in dotfiles |
 | [`close-out`](skills/close-out) | Sweep the conversation and machine for orphaned work, account for touched running-plan threads, and offer to copy recent harness plans into the repo |
 | [`logo-gestalt`](skills/logo-gestalt) | Gestalt logo design: symbol inventory, shared-vector matching, SVG + raster preview board, vision critique |
 | [`cleanup-local-branches`](skills/cleanup-local-branches) | Phased cross-repo cleanup of stale branches + worktrees with reflog-recovery log |

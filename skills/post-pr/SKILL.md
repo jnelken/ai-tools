@@ -11,6 +11,10 @@ description: >-
 
 # Post PR
 
+## Required completion check
+
+Follow [the PR completion check](completion.md) before starting or resuming this workflow and when reporting a verified merge.
+
 ## Overview
 
 The last mile of a PR: review it until it's quiet, confirm CI is green, and queue it for `#pr-review`. The team's review capacity is limited, so announcements go out in batches: the `pr-review-batch` flusher (a launchd job, [`automations/pr-review-batch`](../../automations/pr-review-batch/flush.py)) releases the queue on window boundaries (`:00`/`:30` by default; an entry queued within 5 minutes after a boundary still goes out on the next tick, `graceMin` in `pr-review-batch.json`), one Slack message per PR, and only then flips the two signals that tell humans a PR is ready for eyes.
@@ -176,7 +180,7 @@ python3 -I ~/.claude/automations/pr-review-batch/flush.py --defer-plan "$URL"
 
 If enqueue refuses (not open, still draft, or base not `main`), report that and stop; do not work around it. Enqueue does not check CI: the slot job dequeues a red or moved head with a comment, so confirm green in step 3 first. If the PR is urgent, Jake runs `/release --merge-now`. **Claudio's drafter PRs** (`prDrafter.ts`, `keepDraft`) stay drafts for Jake: he undrafts them and may enqueue them himself. Do not enqueue or undraft a PR the drafter opened unless the user says so.
 
-After the rollup merges, reap the session's worktree and local branch without asking, following the standing "Reap finished local work without asking" rule in `instructions/development/work.md` and step 3.7's Guideline for any merged PR. If the session cannot wait for the slot, report the queued state and let the reap happen when the merge lands. Continue only to the report, not the announcement or trunk-merge steps.
+After the rollup merges, run the [merge completion checks](completion.md#after-a-verified-merge). If the session cannot wait for the slot, report the queued state and let the merge-driven reaper check the local workspace after merge. Continue only to the report, not the announcement or trunk-merge steps.
 
 ```bash
 gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json baseRefName -q .baseRefName
@@ -216,7 +220,7 @@ gh pr merge <PR_NUMBER> --repo <OWNER/REPO> --merge --delete-branch=false
 ```
 
 - **Merge commit, never squash.** Squashing a sub-PR rewrites its commits and orphans the base of anything stacked on it (the restack pain [[rebase-after-squash]] exists to undo). The trunk is squashed into main at the end, so intermediate history never reaches main anyway.
-- **Keep the remote branch at merge time** (`--delete-branch=false`). Branches stacked on it still resolve, and the PR keeps its head ref. The sub-PR's local workspace and branch are reaped separately, as the run's last action (step 3.7).
+- **Keep the remote branch at merge time** (`--delete-branch=false`). Check it separately after merge using [the completion check](completion.md#after-a-verified-merge). The sub-PR's local workspace and branch are reaped as the run's last action (step 3.7).
 - **The undraft here is a merge prerequisite, not a signal.** No human reviews a sub-PR, so its draft pill was never load-bearing. Do it immediately before the merge and never badge the PR.
 - **Conflicts** (`CONFLICTING` / `DIRTY`): resolve them as in step 2.5, with the trunk as the base. Stop and report "merge blocked — conflicts with `<trunk>`" only for a conflict that needs a product or design decision.
 - When step 3.4 retargeted this PR into a deferred bundle, write the bundle's `## Stacked follow-ups` line (3.4's `note` snippet) now, after the merge and before step 3.7's reap ends the session.
@@ -228,26 +232,29 @@ Only after step 3.6 merged the PR. A merged sub-PR's workspace has nothing left 
 
 Deleting the workspace closes the terminal of whatever session runs inside it — usually this one. That makes ordering load-bearing:
 
-1. **Put the record on the PR first.** Post the step 7 sub-PR report as a PR comment (`gh pr comment <PR_NUMBER> --body-file …`). The PR description plus that comment are the durable record; the terminal is not.
+1. Apply the [remote-head check](completion.md#after-a-verified-merge), then **put the record on the PR** before local teardown. Post the step 7 sub-PR report as a PR comment (`gh pr comment <PR_NUMBER> --body-file …`). The PR description plus that comment are the durable record; the terminal is not.
 2. **Check, and skip the reap if any check fails:**
    ```bash
    git -C <WORKTREE> status --porcelain                          # must be empty
-   git -C <WORKTREE> log --oneline origin/<BRANCH>..HEAD         # must be empty (nothing unpushed)
+   git -C <WORKTREE> stash list --format=%gs                     # no stash on this branch
+   gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json headRefOid --jq .headRefOid
+   git -C <WORKTREE> log --oneline <MERGED_PR_HEAD_SHA>..HEAD    # must be empty (nothing unpushed)
    git fetch origin <TRUNK> && git merge-base --is-ancestor "$(git -C <WORKTREE> rev-parse HEAD)" origin/<TRUNK>
    gh pr list --repo <OWNER/REPO> --base <BRANCH> --state open   # must be empty (nothing stacked on it)
+   gh pr list --repo <OWNER/REPO> --head <BRANCH> --state open   # must be empty (no open PR)
    superset workspaces list --local --json                       # resolve the workspace id by branch
    ```
-   A failed check is reported as `Reap: skipped — <which check>`, never worked around.
+   Also verify no queued follow-up or live session on any host needs the worktree, and resolve its exact local HEAD for the recovery log. A failed check is reported as `Reap: skipped — <which check>`, never worked around.
 3. **Reap as the very last command,** detached so it finishes even though it kills the calling terminal:
    ```bash
-   nohup sh -c 'superset workspaces delete <WORKSPACE_ID> --local; \
-     git -C <ROOT_CHECKOUT> branch -D <BRANCH>; git -C <ROOT_CHECKOUT> worktree prune' >/dev/null 2>&1 &
+   nohup sh ~/.ai-tools/skills/self-destruct/scripts/reap-workspace.sh \
+     <WORKSPACE_ID> <ROOT_CHECKOUT> <WORKTREE> <BRANCH> '' <VERIFIED_LOCAL_SHA> >/dev/null 2>&1 &
    ```
    `<ROOT_CHECKOUT>` is the repo's main checkout (e.g. `$WOODROW_ROOT`), never the worktree being deleted. Nothing may run after this line: the session ends with it.
 
 When `/post-pr` runs from outside the sub-PR's worktree (a coordinator targeting it), the same checks and commands apply, and the coordinator simply keeps running afterwards.
 
-**Guideline: any merged PR, not only sub-PRs.** The same rule holds whenever a session's own PR has merged by any route (an internal-tools PR the merge-queue rollup or Jake merged, a trunk PR after it lands in main), and especially when the session doing the reaping is the one that worked in the worktree: remove that worktree and its local branch without raising a Decision. Run the clean-status and nothing-unpushed checks above, but accept "unpushed" commits that are only merges of main or are already in main (a squash merge leaves the branch a non-ancestor, so use `branch -D` after confirming the PR's merge commit holds the same files). A worktree another session owns, or one holding unmerged non-main work, still goes to Jake as a Decision. An announceable PR (base is the default branch) merges later through auto-merge, after this run has ended: whichever session next sees it merged reaps it under work.md's "Reap finished local work without asking" rule, with no Decision, even when a finished worker tab is still open. Outside a Superset workspace, plain `git worktree remove` plus `git branch -D` from the root checkout replaces the `superset workspaces delete` call.
+**Any verified merge.** The same local rule holds whenever a session's own PR has merged by any route (an internal-tools PR the merge-queue rollup or Jake merged, a trunk PR after it lands in main), and especially when the session doing the reaping is the one that worked in the worktree: remove that worktree and its local branch without raising a Decision. Run the clean-status and nothing-unpushed checks above, but accept "unpushed" commits that are only merges of main or are already in main (a squash merge leaves the branch a non-ancestor, so use `branch -D` after confirming the PR's merge commit holds the same files). If another session is active in a worktree or it holds unmerged changes, keep it and report the gate. An announceable PR (base is the default branch) merges later through auto-merge, after this run has ended: whichever session next sees it merged reaps it under work.md's "Reap finished local work without asking" rule, with no Decision, even when a finished worker tab is still open. Outside a Superset workspace, plain `git worktree remove` plus `git branch -D` from the root checkout replaces the `superset workspaces delete` call.
 
 ### 3.8. Point the Preview at the changed screen
 
@@ -402,6 +409,7 @@ Concentro-Inc/woodrow#1555
 - Deferral: stacked into #1971 (today's woodrow bundle) — only when step 3.4 retargeted it; the bundle's body gained a Stacked follow-ups line
 - Merged into feature/vde-airtable-parity (merge commit abc1234); trunk PR #1500 now carries it
 - Queue / Product update: skipped (step 3.5 gate)
+- Remote branch: deleted, already absent, or kept with the gate that failed
 - Reap: sswt + local branch deleted (or: skipped — <which check>)
 ```
 

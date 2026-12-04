@@ -1,3 +1,11 @@
+## Steering and completion
+
+Before taking over or resuming a named PR, ticket, or interrupted run, check live sessions and recent history for an active owner. Route the work to that owner when applicable and give Jake the direct session link. Use `/find` for session lookup when available.
+
+Answer direct questions first. Treat observations and notes as context unless Jake asks for a change. Preserve explicit holds and continue work already authorized within scope.
+
+At completion, report the verified outcome, any remaining gate, and the direct link to the PR, run, log, or artifact when one exists.
+
 ## Work ownership at the start of every coding task
 
 Before changing a repository, record the ticket (or `none`), exact provider session ID,

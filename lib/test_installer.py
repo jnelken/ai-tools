@@ -35,7 +35,7 @@ class InstallerTests(unittest.TestCase):
         shutil.copy2(ROOT / 'bin/install-codex-skills', self.author / 'bin/install-codex-skills')
         for name in ('self-destruct', 'handoff', 'close-out', 'pick-up',
                      'instruction-profile-maintenance', 'post-pr', 'resolve-conflict',
-                     'tighten', 'validate', 'ui-hygiene'):
+                     'tighten', 'validate', 'ui-hygiene', 'session-audit'):
             shutil.copytree(ROOT / 'skills' / name, self.author / 'skills' / name)
         for directory in ('agents', 'commands'):
             shutil.copytree(ROOT / directory, self.author / directory)
@@ -116,7 +116,8 @@ class InstallerTests(unittest.TestCase):
         for name, source in (('self-destruct', 'skills/self-destruct/codex'),
                              ('handoff', 'skills/handoff'),
                              ('close-out', 'skills/close-out/public'),
-                             ('pick-up', 'skills/pick-up/public')):
+                             ('pick-up', 'skills/pick-up/public'),
+                             ('session-audit', 'skills/session-audit')):
             self.assertEqual((self.test_home / '.codex/skills' / name).resolve(),
                              self.deploy / source)
 

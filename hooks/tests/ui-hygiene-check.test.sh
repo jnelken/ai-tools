@@ -75,5 +75,8 @@ reason=$(jq -n --arg t "$(mk t20 "$(prompt u20)" "$(edit app/Pane.tsx "$STYLE")"
 [[ "$reason" == *"RADIUS-SCALE-HINT"* ]] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: reason carries repo hints"; }
 [[ "$reason" == *"READ-ONLY"* && "$reason" == *"follow-up"* ]] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: reason asks for a read-only review plus a follow-up offer"; }
 
+[[ "$reason" == *"Required evidence before UI sign-off"* && "$reason" == *"still unchecked"* ]] \
+  && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: reason requires rendered evidence or explicit gaps"; }
+
 echo "ui-hygiene-check: $pass passed, $fail failed"
 exit $(( fail > 0 ))

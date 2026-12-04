@@ -11,6 +11,25 @@ description: >-
 
 # UI hygiene
 
+## Required evidence before UI sign-off
+
+Applies to your own work and to work a dispatched agent hands back. Verify the rendered state for each requested change.
+
+1. List every visible change that was asked for, one row each, from the request, the brief and the PR description: not from the screenshots.
+2. Beside each, name the one screenshot, story or measured surface that shows it, and open that file. A name such as `filter-dropdown.png` proves nothing until you have looked at it.
+3. A row counts as shown only if the changed element is visible beside its siblings with populated data. Use the running app when a story cannot reproduce the state. Mark any remaining row `not checked`.
+4. Put the table in the report:
+
+```
+| change asked for | shown by | result |
+|---|---|---|
+| Owner as an Add filter row | story: addfiltermenu--open-with-every-dimension (census) | uniform, 5 rows |
+| Shared with me removed from the menu | shared-within-owner.png | shown |
+| Relation filter back | none | not checked |
+```
+
+Say "ready" only when no row is `not checked`, or name those rows in the same sentence.
+
 Code review reads diffs and tests assert behaviour, so neither notices that one row in a menu renders in a different font. This skill adds a pass that measures what actually renders and makes the author account for every difference.
 
 Origin: woodrow #2067 (2026-12-02) added an "Owner" row to the chat filter menu as bare text beside rows wrapped in the `Text` component. Three review rounds and 66 browser checks passed; the evidence screenshot showed the Owner row alone, so there was nothing to compare it with. Jake caught it in QA.
@@ -84,25 +103,6 @@ For the style count, fold a value used once into its neighbour unless a source s
 - "Not measured" surfaces are listed as not checked. They are never summarised as fine.
 - Never write "screenshots confirm" for something the screenshot cannot show. A screenshot is evidence only when the changed element appears beside its siblings with populated data.
 - State the counts: surfaces measured, findings fixed, findings answered as purposeful (with the source), surfaces not measured.
-
-## Evidence checklist (before any "ready" or "done" report on UI work)
-
-Applies to your own work and to work a dispatched agent hands back. A pile of screenshots is not coverage: woodrow #2067 came back with 14, and none showed the menu it had changed.
-
-1. List every visible change that was asked for, one row each, from the request, the brief and the PR description: not from the screenshots.
-2. Beside each, name the one screenshot, story or measured surface that shows it, and open that file. A name such as `filter-dropdown.png` proves nothing until you have looked at it.
-3. A row counts as shown only if the changed element is visible beside its siblings with populated data. Otherwise mark it `not checked`, then check it (preview, story, census) or report it as not checked.
-4. Put the table in the report:
-
-```
-| change asked for | shown by | result |
-|---|---|---|
-| Owner as an Add filter row | story: addfiltermenu--open-with-every-dimension (census) | uniform, 5 rows |
-| Shared with me removed from the menu | shared-within-owner.png | shown |
-| Relation filter back | none | not checked |
-```
-
-Say "ready" only when no row is `not checked`, or name those rows in the same sentence.
 
 ## Briefing an implementing agent
 

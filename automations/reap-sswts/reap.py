@@ -153,8 +153,15 @@ def worktree_blocker(wt, root, branch):
     """None if the worktree is safe to tear down, else (reason, pr_number)."""
     if not os.path.isdir(wt):
         return "worktree folder missing", None
-    if run("git", "-C", wt, "status", "--porcelain").stdout.strip():
-        return "uncommitted changes", None
+    status = run("git", "-C", wt, "status", "--porcelain")
+    if status.returncode or status.stdout.strip():
+        return ("git status failed" if status.returncode else "uncommitted changes"), None
+    stashes = run("git", "-C", wt, "stash", "list", "--format=%gs")
+    if stashes.returncode:
+        return "stash lookup failed", None
+    if any(entry.startswith((f"On {branch}:", f"WIP on {branch}:"))
+           for entry in stashes.stdout.splitlines()):
+        return "branch has stashed changes", None
     for rel in (".claude/IN_PROGRESS.md", "IN_PROGRESS.md"):
         if os.path.exists(os.path.join(wt, rel)) and run("git", "-C", wt, "check-ignore", "-q", rel).returncode == 0:
             return f"gitignored {rel} would be lost", None
@@ -165,7 +172,18 @@ def worktree_blocker(wt, root, branch):
               "--json", "number,state,headRefOid", "--limit", "20")
     if res.returncode != 0:
         return f"gh pr list failed: {res.stderr.strip()[:120]}", None
-    prs = json.loads(res.stdout)
+    bases = run("gh", "pr", "list", "--repo", slug, "--base", branch, "--state", "open",
+                "--json", "number", "--limit", "1")
+    if bases.returncode:
+        return "open dependent PR lookup failed", None
+    try:
+        prs, dependents = json.loads(res.stdout), json.loads(bases.stdout)
+    except json.JSONDecodeError:
+        return "PR lookup returned invalid data", None
+    if not isinstance(prs, list) or not isinstance(dependents, list):
+        return "PR lookup returned incomplete data", None
+    if dependents:
+        return "an OPEN PR uses this branch as base", None
     if any(p["state"] == "OPEN" for p in prs):
         return "branch has an OPEN PR", None
     merged = [p for p in prs if p["state"] == "MERGED"]

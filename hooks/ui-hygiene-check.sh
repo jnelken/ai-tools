@@ -102,7 +102,9 @@ Before you finish, do a short READ-ONLY design-consistency review of that work a
 - hand-rolled one-offs that duplicate an existing component or card style; stale class assertions in tests/stories
 $hints
 
-Reply with at most ~10 lines: either "Inconsistencies found" (file:line, what differs, the one-line unification) or "No design inconsistencies found". Do NOT apply any fix and do not widen scope. If you found some, end by offering to unify them as a follow-up: as a ridealong commit on this PR, or a separate PR (say which you recommend and why). Then give your normal sign-off line (💡 if there are follow-ups).
+Before sign-off, apply the Required evidence before UI sign-off checklist in the ui-hygiene skill. Include the evidence for the changed surfaces or name each surface still unchecked.
+
+Keep the visual findings concise: either "Inconsistencies found" (file:line, what differs, the one-line unification) or "No design inconsistencies found". Do NOT apply any fix and do not widen scope. If you found some, end by offering to unify them as a follow-up: as a ridealong commit on this PR, or a separate PR (say which you recommend and why). Then give your normal sign-off line (💡 if there are follow-ups).
 EOF
 )
 

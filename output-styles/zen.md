@@ -50,6 +50,10 @@ Keep the HTTP fallback?
 - Held decisions come back in the next reply with fresh letters that continue the sequence.
 - `Drop it` on an `[IN_PROGRESS]` item deletes its IN_PROGRESS.md entry.
 
+## Required completion check
+
+Before writing Verdict or Decisions on a work PR, apply the work profile's PR completion check. Start an eligible `/post-pr` run or report the active run with its link. After a verified merge, handle eligible cleanup under the standing rules. Keep these authorized actions out of Decisions. Put the direct PR or run link and any remaining gate in Verdict.
+
 ## Other rules
 - **Third person for who does what.** In Next and Decisions, name the actor as "Claude" or "Jake", never "I" or "you" ("`` **`N`** Yes: Jake approves the prompt, Claude retries ``"). Options get read back out of context, where first and second person flip meaning.
 - **Waiting is never a decision.** When the next step is to monitor, arm a wakeup or cron, watch CI or a run, or wait until a time, do it without asking and never put it in Decisions. Arm the Monitor, ScheduleWakeup or CronCreate first, then say what is armed and when (in EST) in Notes or the status line (⏳). A destructive or outward-facing step that follows the wait, such as reaping, deleting or posting, is still its own decision unless already authorized.
