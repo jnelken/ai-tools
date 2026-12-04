@@ -19,6 +19,7 @@ OVERRIDES = os.environ.get("SSWT_BOARD_OVERRIDES",
 
 # Display order (left to right / top to bottom).
 COLUMNS = [
+    ("orchestrating", "Orchestrating / unlinked"),
     ("planning", "Planning"),
     ("prepr", "Pre-PR"),
     ("implementing", "Implementing"),
@@ -73,7 +74,8 @@ def busy_tab(t):
 def reap_ready(card):
     """Reap is offered (and counted) only when reap.py's local gates would pass: an sswt on
     this Mac, Merged, a clean worktree, and no busy tab. reap.py still re-checks the PR."""
-    return (card.get("column") == "merged" and bool(card.get("local")) and card.get("kind") != "git_worktree"
+    return (card.get("column") == "merged" and bool(card.get("local")) and card.get("worktree_kind", card.get("kind")) != "git_worktree"
+            and card.get("kind") != "session"
             and (card.get("git") or {}).get("dirty") is False
             and not any(busy_tab(t) for t in card.get("terminals") or []))
 
@@ -96,6 +98,7 @@ def git(c):
 
 # First match wins. Jake can reorder or redefine columns here.
 RULES = [
+    ("orchestrating", lambda c: c.get("role") in ("orchestrator", "unlinked")),
     ("merged", lambda c: bool(c.get("pr")) and c["pr"].get("state") == "MERGED"),
     ("posted", lambda c: pr_open(c) and not sub_pr(c) and not internal_tools(c)
         and (BADGE in body(c) or bool(c["pr"].get("autoMerge")))),
@@ -130,6 +133,8 @@ def needs_jake(card):
         why.append("🛑 in the tab title")
     if any(t.get("state") == "blocked" for t in terms):
         why.append("agent blocked")
+    if card.get("turn_failed"):
+        why.append("turn failed")
     if card.get("permission_request"):
         why.append("permission prompt")
     if card.get("ask_user"):
@@ -220,13 +225,17 @@ def actions_for(card):
     col = card.get("column")
     if card.get("needs_jake"):
         acts.append("focus")
+    if card.get("role") in ("orchestrator", "unlinked"):
+        return ["focus"] + (["send"] if (card.get("decisions") or {}).get("questions") and card.get("decisions_terminal") else [])
     if card.get("manual"):
         acts.append("clear_hold")
     if reap_ready(card):
         acts.append("reap")
     if col == "queued" and card.get("local") and not internal_tools(card):
         acts.append("release")
-    if col == "implementing" and primary_state(card) == "idle" and card.get("agent_terminal"):
+    if (col == "implementing" and primary_state(card) == "idle" and card.get("agent_terminal")
+            and (card.get("kind") != "session" or (card.get("role") == "worker"
+                 and (card.get("link") or {}).get("confidence") in ("certain", "high")))):
         acts.append("post_pr")
     if (card.get("decisions") or {}).get("questions") and card.get("decisions_terminal"):
         acts.append("send")
@@ -240,7 +249,7 @@ def actions_for(card):
 def chips(card):
     """[(label, tone)] for the card's chip row. Tones: m muted, g green, r red, a amber, b blue, p purple."""
     out = [(card.get("project") or "?", "m")]
-    if card.get("kind") == "git_worktree":
+    if card.get("worktree_kind", card.get("kind")) == "git_worktree":
         out.append(("git worktree", "b"))
     if not card.get("local"):
         out.append((card.get("host") or "remote", "p"))

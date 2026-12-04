@@ -1,0 +1,96 @@
+"""Session cards include root and no-repo terminals, with per-session state."""
+import importlib.util
+import sys
+import json
+import sqlite3
+import tempfile
+from unittest import mock
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, HERE.parent / (name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+C = load("collect")
+S = load("stages")
+SS = load("sessions")
+
+class Sessions(unittest.TestCase):
+    def setUp(self):
+        self.host = C.Host("h", "jake1", True, True)
+        self.data = {"projects": [], "workspaces": [
+            {"id": "root", "name": "local", "type": "local", "branch": "main"},
+            {"id": "issues", "name": "Issues", "type": "session"},
+            {"id": "wt", "name": "feature", "type": "worktree", "branch": "feature"}],
+            "snapshot": {"workspaces": [
+                {"id": "root", "terminals": [{"id": "supademo", "title": "◐ workflows-supademo",
+                  "agent": {"id": "claude", "state": "idle"}}, {"id": "shell", "agent": None}]},
+                {"id": "issues", "terminals": [{"id": "pr95", "title": "○ post-pr",
+                  "agent": {"id": "claude", "state": "idle"}}]},
+                {"id": "wt", "terminals": [{"id": "worker", "title": "◐ feature",
+                  "agent": {"id": "codex", "state": "working"}}]}]}}
+        self.target = {"id": "wt", "workspace_id": "wt", "kind": "sswt", "branch": "feature", "repo": "acme/app"}
+        self.binds = {"supademo": {"session": "b1e968cb", "event": "Failed", "ended": None, "at": 1000}}
+
+    def cards(self, **kw):
+        return SS.cards_for(self.host, self.data, [self.target], self.binds, {}, **kw)
+
+    def test_one_card_per_live_terminal_including_root_and_no_repo(self):
+        cards = self.cards()
+        sessions = [c for c in cards if c["kind"] == "session"]
+        self.assertEqual({c["id"] for c in sessions}, {"supademo", "pr95", "worker"})
+        self.assertEqual(len(cards), 3)
+        c = next(c for c in sessions if c["id"] == "supademo")
+        self.assertEqual((c["name"], c["glyph"], c["session"]), ("workflows-supademo", "◐", "b1e968cb"))
+        self.assertEqual(c["workspace"]["type"], "local")
+        self.assertEqual((c["role"], c["branch"], c["targets"]), ("unlinked", "", []))
+        self.assertEqual(S.classify(c), "orchestrating")
+        self.assertIn("turn failed", S.needs_jake(c))
+        self.assertEqual(len(c["terminals"]), 1)
+        self.assertEqual(len(c["ws_terminals"]), 2)
+
+    def test_ended_binding_is_hidden_and_unoccupied_worktree_remains(self):
+        self.binds["worker"] = {"ended": 1000}
+        cards = self.cards()
+        self.assertNotIn("worker", [c["id"] for c in cards])
+        self.assertEqual(next(c for c in cards if c["id"] == "wt")["kind"], "worktree")
+
+    def test_worker_uses_workspace_target_and_orphans_have_only_session_actions(self):
+        for c in self.cards():
+            c.update(column=S.classify(c), needs_jake=S.needs_jake(c))
+            if c["id"] == "worker":
+                self.assertEqual((c["role"], c["link"]["confidence"]), ("worker", "certain"))
+            else:
+                self.assertEqual(S.actions_for(c), ["focus"])
+
+    def test_binding_join_excludes_disposed_and_joins_registry_by_session(self):
+        with tempfile.TemporaryDirectory() as root:
+            db = Path(root) / ".superset/host/org/host.db"
+            db.parent.mkdir(parents=True)
+            with sqlite3.connect(db) as conn:
+                conn.execute("create table terminal_agent_bindings (terminal_id, workspace_id, transcript_path, "
+                             "agent_session_id, last_event_type, ended_at, last_event_at)")
+                conn.execute("create table terminal_sessions (id, ended_at, dispose_requested_at)")
+                conn.execute("insert into terminal_agent_bindings values ('supademo','root','path','b1e968cb','Failed',NULL,123)")
+                conn.execute("insert into terminal_sessions values ('supademo',NULL,456)")
+            with mock.patch.object(SS.C, "HOME", root):
+                self.assertEqual(SS.bindings()["supademo"]["ended"], 456)
+            cards = SS.cards_for(self.host, self.data, [self.target], self.binds,
+                                 {"b1e968cb": {"name": "the session name", "cwd": "/repo"}})
+            c = next(c for c in cards if c["id"] == "supademo")
+            self.assertEqual(c["session_name"], "the session name")
+
+    def test_remote_sessions_do_not_join_local_binding_ids(self):
+        self.host.local = False
+        c = next(c for c in self.cards() if c["id"] == "supademo")
+        self.assertIsNone(c["session"])
+        self.assertFalse(c["turn_failed"])
+
+if __name__ == "__main__":
+    unittest.main()

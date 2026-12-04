@@ -7,11 +7,9 @@ main, post-pr marks) and the transcript tail; remote hosts add a screen read for
 Every subprocess has a timeout. A failing host or repo becomes a banner, its last good data
 is reused and marked stale, and its cards are flagged incomplete so overrides hold.
 """
-import glob
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import threading
 import time
@@ -177,21 +175,9 @@ def prs_for(slug, now):
 # ── local extras ─────────────────────────────────────────────────────────────
 
 def bindings():
-    """terminal id -> host.db binding row, from every org's host.db (SQL as in workspaces.py)."""
-    out = {}
-    for db in glob.glob(os.path.join(HOME, ".superset", "host", "*", "host.db")):
-        try:
-            conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            rows = conn.execute("select terminal_id, workspace_id, transcript_path, agent_session_id, "
-                                "last_event_type, ended_at, last_event_at from terminal_agent_bindings").fetchall()
-            conn.close()
-        except sqlite3.Error:
-            continue
-        for term, ws, path, session, ev, ended, at in rows:
-            prev = out.get(term)
-            if not prev or (at or 0) > prev["at"]:
-                out[term] = {"workspace": ws, "path": path, "session": session, "event": ev, "ended": ended, "at": at or 0}
-    return out
+    """Compatibility entry point; sessions owns the local session joins."""
+    import sessions
+    return sessions.bindings()
 
 
 # net_new_vs_main: copied from skills/reap-adv-roadmap-sswts/scripts/survey.py (condensed)

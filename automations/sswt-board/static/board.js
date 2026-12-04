@@ -89,7 +89,7 @@
       onclick: () => SB.select(c.id),
     },
       h("div", { class: "l1" },
-        h("span", { class: "name", title: c.branch }, c.name),
+        h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name),
         h("span", { class: "status " + scls }, h("span", { class: "dot" }), status),
         h("span", { class: "age" }, SB.ago(c.last_activity))),
       h("div", { class: "chips" }, SB.priority.on() ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
@@ -113,7 +113,7 @@
         h("h2", null, col.label, " ", h("span", { class: "n" }, n)),
         col.cards.map(renderCard));
     }));
-    if (!SB.base.length) board.append(h("div", { class: "empty" }, "No workspaces."));
+    if (!SB.base.length) board.append(h("div", { class: "empty" }, "No sessions or worktrees."));
     else if (!SB.view.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, F.q.trim() ? "No cards match. Esc clears the search." : "No cards match these filters."));
   }
 
@@ -143,7 +143,7 @@
       toggle("reap", n.reapable, " reapable", "green", "Show only the cards offering Reap"),
       n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
       SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, SB.view.flatMap((c) => c.cards).length + " of " + (n.total || 0))
-        : h("span", { class: "pill" }, (n.total || 0) + " workspaces"),
+        : h("span", { class: "pill" }, (n.total || 0) + " cards"),
       d.dryRun ? h("span", { class: "pill amber", title: "SSWT_BOARD_DRY_RUN=1: actions log their commands only" }, "dry run") : null,
       d.readOnly ? h("span", { class: "pill", title: "Actions only run from this Mac's page" }, "read-only") : null].filter(Boolean));
     const banners = (d.banners || []).map((b) => h("div", { class: "banner" },

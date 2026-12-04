@@ -930,5 +930,31 @@
    ],
    "closed_pr": 99
   }
+ },
+ {
+  "name": "unlinked live session",
+  "expect": "orchestrating",
+  "card": {
+   "id": "00000000-0000-4000-8000-00000000f001",
+   "name": "workflows-supademo",
+   "kind": "session",
+   "role": "unlinked",
+   "branch": "",
+   "project": "app",
+   "repo": null,
+   "host": "mac1",
+   "local": true,
+   "turn_failed": true,
+   "pr": null,
+   "git": null,
+   "terminals": [
+    {
+     "id": "t-supa",
+     "glyph": "◐",
+     "state": "idle",
+     "agent": "claude"
+    }
+   ]
+  }
  }
 ]

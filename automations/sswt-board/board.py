@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import collect as C
 import stages as S
+import sessions as SS
 import worktrees as W
 
 INTERVAL_S = 15
@@ -84,12 +85,13 @@ def skeletons(host, data, prs_by_slug, pr_errors, binds=None):
 def enrich(card, host, binds):
     """Local git facts, host.db prompts and the Decisions block of the most relevant agent tab."""
     agents = [t for t in card["terminals"] if t["agent"]]
-    if host.local:
+    if host.local and card.get("path"):
         card["git"] = C.git_facts(card["path"], card["branch"], need_net_new=not card["pr"])
+    if host.local:
         card["permission_request"] = any(
             (binds.get(t["id"]) or {}).get("event") == "PermissionRequest" and not (binds.get(t["id"]) or {}).get("ended")
             for t in agents)
-    else:
+    if not host.local or not card.get("path"):
         card["git"] = None
     found = []
     for t in agents:
@@ -140,9 +142,9 @@ def collect_cards(now):
             if err:
                 errors[slug] = err
                 banners.append({"kind": "github", "repo": slug, "error": err})
-    binds = C.bindings()
+    binds, registry = C.bindings(), SS.registry()
     by_host = {h.id: h for h in hosts}
-    jobs = [(c, by_host[hid]) for hid, d in datas.items() for c in skeletons(by_host[hid], d, prs, errors, binds)]
+    jobs = [(c, by_host[hid]) for hid, d in datas.items() for c in SS.cards_for(by_host[hid], d, skeletons(by_host[hid], d, prs, errors, binds), binds, registry)]
     with ThreadPoolExecutor(8) as pool:
         cards = list(pool.map(lambda j: enrich(j[0], j[1], binds), jobs))
     return cards, banners, hosts_info

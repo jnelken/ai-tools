@@ -1,5 +1,7 @@
 # sswt lifecycle board
 
+> **Suggested execution:** Sonnet with high reasoning; the approved phases specify the behavior and acceptance checks. Step up to Opus for ambiguous attribution; step down to Haiku for isolated copy changes.
+
 ## Context
 Jake runs many Superset (Paradev) workspaces ("sswts") in parallel from one orchestrator
 session. He wants a read-only, Trello-style board beside that session: every sswt is a card
@@ -196,3 +198,135 @@ right-sidebar browser pane (`paradev panes`). Optionally `tailscale serve --set-
   - `sswt-board set <branch> "PR open" --reason test` shows ✋.
   - Moving that branch's PR to a new stage drops the override.
 - Open the page in the Superset sidebar pane and screenshot it in light and dark mode.
+
+## Redesign 2026-12-04: cards are sessions, not worktrees (current task)
+
+### Context
+Jake: "the board should be showing sessions, not worktrees. We should support group by
+worktree however. I typically run my orchestration sessions all in a single no-repo worktree."
+Today a card is a workspace, and `board.py:skeletons` drops root (`local`) and no-repo
+(`session`) workspaces. So the board misses:
+- **workflows-supademo:** terminal `fade3d03`, Claude session `b1e968cb`, in woodrow's root
+  workspace `9876be5c`. Its last turn failed (API error).
+- **The #95 /post-pr session:** Claude `7267dd20`, terminal `b76aa43b`, in the no-repo
+  workspace `495aaee3` "🐞 Issues (urgent)". Its cwd never enters the worktree; only the
+  transcript (cd into the worktree, `gh pr view 95`, PR URLs) and its hook-set name
+  `folio-platform#95` tie it to the PR.
+- About 21 of the 39 live agent terminals (jake1: 19 of 23, jake2: 2 of 16).
+
+Decided with Jake: orchestrators get their **own lane**; **mirror** hook-set `repo#N` names
+into tab titles (helps jake2, where only titles are readable; jake2 rarely runs orchestrators).
+
+### Card model
+- **One card per live agent terminal** on every host (`paradev snapshot`). Card id = terminal
+  id. Ended/disposed sessions are not shown.
+- Fields added: `kind: "session"`, `session` (Claude `agent_session_id`, local only), `agent`,
+  `state`, glyph + title (`split_glyph`), `workspace {id, name, type, host}`, `role`
+  (`worker` | `orchestrator` | `unlinked`), `targets[]` (attributed work items, each with its
+  own stage), `link {source, confidence, evidence[]}`.
+- The primary target's PR/branch facts are flattened onto the card under today's keys, so
+  `stages.classify`, `needs_jake`, chips and priority keep working. `terminals=[self]` keeps
+  the per-card agent logic unchanged.
+- **Worktrees with no live session** still get a card (`kind: "worktree"`), so merged,
+  reapable sswts stay visible. More settings toggle "Show worktrees without a session",
+  default **on**.
+
+### Attribution (new `attribute.py`, pure functions, first hit wins)
+| # | Source | Confidence |
+|---|---|---|
+| 1 | Terminal's workspace is an sswt or git worktree → its branch/PR | certain |
+| 2 | Session cwd (live registry `~/.claude/sessions/*.json`) inside a known worktree | certain |
+| 3 | Transcript scan, last 6h: Bash/Monitor commands and Edit/Write paths naming a worktree path (weight 3), `gh pr … N [--repo]` and PR URLs in tool calls (3), PR URLs in assistant text (1) | high when one target leads; every target ≥50% of the leader is kept |
+| 4 | `repo#N` tag in the tab title | high |
+| 5 | Claude name `repo#N` (`nameSource` hook) | high |
+| 6 | Last `pr-link` transcript entry | medium |
+| 7 | none → `unlinked` | — |
+
+- Never fall back to the root checkout's `main`.
+- Transcript scans are cached by (path, mtime, size). Reuse `reap.py:tail_entries` for reading.
+- jake2 has no transcript or cwd: only rows 1 and 4.
+- **Role:** one target → `worker`; two or more → `orchestrator`; none → `unlinked`.
+
+### Lanes
+- New leftmost lane **Orchestrating / unlinked**: orchestrator and unlinked cards. An
+  orchestrator card shows one chip per target with that target's stage
+  (`woodrow#2077 · PR open`).
+- Worker cards go in their target's lifecycle column, as today.
+- Priority sort is unchanged; the lane shows as a chip there.
+
+### Needs you
+- Add **turn failed**: host.db `last_event_type = 'Failed'` on the live binding (supademo).
+  Ranks in the needs-you tier with its own reason text.
+
+### Group by worktree
+- More settings toggle **Group by worktree** (`?group=1`, stored like layout).
+- New `static/groups.js`: one header per worktree with branch/PR chip, stage, session count,
+  **Open PR** and **Reap**; that worktree's session cards under it. Orchestrator cards appear
+  under each target group (marked as shared); unlinked cards in a final **No worktree** group.
+- Works in Rows; in Columns, groups render as stacked blocks within each column.
+
+### Actions
+- **Focus, Decisions send, /post-pr:** per session, aimed at that card's terminal (already
+  terminal-based in `actions.py`). Focus tries `paradev panes focus` on the terminal's pane,
+  falling back to the workspace deeplink.
+- **/post-pr** only on `worker` cards with certain/high confidence.
+- **Reap:** per worktree, never per session. It shows on the group header, and in ungrouped
+  view on one representative card per sswt (`reap_rep`). The gate counts every terminal in
+  that workspace (`ws_terminals`), so a working sibling blocks it.
+- Orchestrator and unlinked cards get Focus and Decisions only.
+
+### Overrides
+`sswt-board set <key>` matches session id → terminal id → workspace id (worktrees only) →
+branch (linked cards) → name. Existing workspace/branch overrides keep working.
+
+### Pane and filters
+- Pane gains an **Attribution** block: source, confidence and the evidence lines
+  (new `static/evidence.js`).
+- Filters gain **Type** chips: sswt, git worktree, root, no-repo. Search also matches session
+  name and workspace name.
+
+### Tab-title mirror (dotfiles/ai-tools hook)
+In `superset-tab-title.py` (around line 237), when the Claude session's `nameSource` is
+`hook` and the name matches `repo#N`, include it in the tab title so the board (and Jake) can
+read it on jake2.
+
+### Files
+- New: `automations/sswt-board/sessions.py` (live terminals → session cards, host.db +
+  registry join), `attribute.py`, `static/groups.js`, `static/evidence.js`,
+  `tests/test_sessions.py`, `tests/test_attribute.py`, fixtures modeled on supademo
+  (root, multi-target, Failed) and #95 (no-repo, transcript-only, hook name).
+- Changed: `collect.py`, `board.py` (session-first build; worktree cards for session-less
+  sswts), `stages.py` (lane, turn-failed reason, override key order), `actions.py` (Reap via
+  workspace, per-terminal Focus), `static/board.js`, `filters.js`, `pane.js`, `settings.js`,
+  `priority.js`, `board.css`; `superset-tab-title.py`.
+- Every file stays under 300 lines; stdlib only.
+
+### Phases (one commit each, pushed and deployed after each)
+1. Session cards + Orchestrating/unlinked lane + turn failed. Supademo is visible.
+2. Attribution + evidence pane. #95's session lands in its stage column.
+3. Group by worktree, Type filter, override key order, per-worktree Reap.
+4. Tab-title mirror.
+
+### Dispatch
+To the board agent (workspace `eebb9202`, terminal `62920cec`), which shipped `e038da6`.
+Monitor for pushes and `API Error`/`ENOTFOUND`, re-armed until phase 4 lands.
+
+### Verification
+- `python3 -m unittest discover -s automations/sswt-board/tests` green, with attribution
+  cases: root multi-target → orchestrator, no-repo transcript-only → worker #95, title tag,
+  hook name, nothing → unlinked, and cache reuse.
+- Live `curl -s 127.0.0.1:8425/api/board | jq`:
+  - session-card count equals the live agent terminals in `paradev snapshot` on both hosts
+  - workflows-supademo is in Orchestrating/unlinked with target chips and "turn failed"
+  - the #95 session sits in its stage column with transcript evidence
+  - a merged sswt with no session still shows as a reapable worktree card
+- Playwright (dry-run, under the Playwright lock): group toggle shows #95's worktree group
+  holding that session; Reap shows only on group headers / `reap_rep`; Focus logs the panes
+  command. Screenshots: Rows at 460px grouped and ungrouped, Columns.
+- Then fast-forward `main`, push, fast-forward the deploy clone, and
+  `launchctl kickstart -k gui/$(id -u)/com.jake.sswt-board`.
+
+
+### Redesign delivery status
+- Phase 1: session identity, leftmost lane, failed-turn reason and vacant-worktree setting verified with 59 Python checks and locked dry-run Playwright (Rows, Columns, Priority and Focus). Both hosts: 42/42 live terminals represented at the acceptance snapshot.
+- Jake's real-session action QA remains in the primary checkout's `.claude/IN_PROGRESS.md`.

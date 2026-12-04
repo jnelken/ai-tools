@@ -5,22 +5,24 @@
   "use strict";
   const SB = window.SB;
   const h = SB.h;
-  const S = (SB.settings = { agentwt: false, open: false });
+  const S = (SB.settings = { agentwt: false, vacant: true, open: false });
   const TOGGLES = [
+    { key: "vacant", param: "vacant", default: true, label: "Show worktrees without a session",
+      hint: "Keep worktrees visible after their agent session ends" },
     { key: "agentwt", param: "agentwt", label: "Show agent worktrees",
       hint: "Short-lived worktrees under .claude/worktrees, .claude/jobs/*/tmp, /tmp or a scratchpad" },
   ];
 
   // Whether a card is on the board at all, before search and filters.
   S.shows = function (c) {
-    return S.agentwt || !c.agent_worktree;
+    return (S.agentwt || !c.agent_worktree) && (S.vacant || c.kind !== "worktree");
   };
 
   function save() {
     const p = new URLSearchParams(location.search);
     for (const t of TOGGLES) {
       SB.store.set("sswt-board-" + t.key, S[t.key] ? "1" : "0");
-      if (S[t.key]) p.set(t.param, "1"); else p.delete(t.param);
+      if (S[t.key] !== !!t.default) p.set(t.param, S[t.key] ? "1" : "0"); else p.delete(t.param);
     }
     const qs = p.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
@@ -28,7 +30,7 @@
 
   S.load = function () {
     const p = new URLSearchParams(location.search);
-    for (const t of TOGGLES) S[t.key] = p.has(t.param) ? p.get(t.param) === "1" : SB.store.get("sswt-board-" + t.key) === "1";
+    for (const t of TOGGLES) S[t.key] = p.has(t.param) ? p.get(t.param) === "1" : (SB.store.get("sswt-board-" + t.key) ?? (t.default ? "1" : "0")) === "1";
     save();
     render();
   };

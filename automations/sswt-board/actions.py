@@ -137,7 +137,7 @@ def check(workspace_id, action):
         raise Refused("no such card; refreshed")
     if action not in card.get("actions", []):
         raise Refused(f"{action} isn't available on this card")
-    if action == "reap" and card.get("kind") == "git_worktree":
+    if action == "reap" and card.get("worktree_kind", card.get("kind")) == "git_worktree":
         raise Refused("reap only removes sswts; a plain git worktree is removed by hand")
     if action in ("reap", "release") and not card["local"]:
         raise Refused(f"{action} runs on this Mac only")
