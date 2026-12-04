@@ -1,0 +1,24 @@
+worktree {base}/acme
+HEAD 1111111111111111111111111111111111111111
+branch refs/heads/main
+
+worktree {base}/worktrees/acme-updates-dec-3
+HEAD 2222222222222222222222222222222222222222
+branch refs/heads/updates-dec-3
+
+worktree {base}/sswts/acme/jake/feature
+HEAD 3333333333333333333333333333333333333333
+branch refs/heads/jake/feature
+
+worktree {base}/worktrees/acme-review
+HEAD 4444444444444444444444444444444444444444
+detached
+
+worktree {base}/worktrees/acme-gone
+HEAD 5555555555555555555555555555555555555555
+branch refs/heads/old-work
+prunable gitdir file points to non-existent location
+
+worktree {base}/worktrees/acme-master-copy
+HEAD 6666666666666666666666666666666666666666
+branch refs/heads/master

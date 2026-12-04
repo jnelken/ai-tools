@@ -51,15 +51,24 @@ def host_of(card):
     return C.Host(card["host_id"], card["host"], local, True)
 
 
+def workspace_of(card):
+    """The Superset workspace that holds the card's tabs: the sswt itself, or for a plain git
+    worktree the repo's root workspace."""
+    return card.get("workspace_id") or card["id"]
+
+
 def fresh_terminal(card, term_id):
-    """The tab's state right now, from a fresh snapshot of its host."""
+    """The tab's state right now, from a fresh snapshot of its host. A git worktree card's
+    tab can sit in any workspace, so look it up by id; it must still be one of the card's."""
+    if term_id not in {t["id"] for t in card.get("terminals") or []}:
+        raise Refused("that tab isn't on this card")
     snap = C.cli_snapshot(host_of(card))
-    ws = next((w for w in snap.get("workspaces", []) if w["id"] == card["id"]), None)
-    t = next((t for t in (ws or {}).get("terminals", []) if t["id"] == term_id), None)
-    if not t:
+    found = [(w["id"], t) for w in snap.get("workspaces", []) for t in w.get("terminals", []) if t["id"] == term_id]
+    if not found:
         raise Refused("that tab is gone; refreshed")
+    ws, t = found[0]
     agent = t.get("agent") or {}
-    return {"id": t["id"], "title": t.get("title") or "", "agent": agent.get("id"), "state": agent.get("state")}
+    return {"id": t["id"], "title": t.get("title") or "", "agent": agent.get("id"), "state": agent.get("state"), "ws": ws}
 
 
 def fresh_decisions(card, term):
@@ -68,12 +77,12 @@ def fresh_decisions(card, term):
         facts = C.transcript_facts(b.get("path")) if b.get("path") else None
         if facts:
             return facts["decisions"]
-    return C.screen_decisions(host_of(card), card["id"], term, refresh=True)
+    return C.screen_decisions(host_of(card), term.get("ws") or workspace_of(card), term, refresh=True)
 
 
-def send_cmds(card, term_id, text):
+def send_cmds(card, term_id, text, ws=None):
     """Type text, then press Enter: two calls, each under a 30 s kill timer."""
-    base = [C.PARADEV, "terminals", "send", *host_of(card).flags, "--workspace", card["id"], "--terminal", term_id]
+    base = [C.PARADEV, "terminals", "send", *host_of(card).flags, "--workspace", ws or workspace_of(card), "--terminal", term_id]
     return [[*base, "--text", text, "--no-submit"], [*base, "--keys", "enter"]]
 
 
@@ -90,13 +99,13 @@ def typed_into(card, term_id, text, need_hash=None):
         text = D.reply_text(text, parsed)
         if not text:
             raise Refused("those letters aren't options in this block")
-    return send_cmds(card, term_id, text), text
+    return send_cmds(card, term_id, text, term.get("ws")), text
 
 
 def plan(card, action, payload):
     """(argv lists, note). Raises Refused when the action may not run."""
     if action == "focus":
-        return [["open", f"superset://v2-workspace/{card['id']}"]], "focus"
+        return [["open", f"superset://v2-workspace/{workspace_of(card)}"]], "focus"
     if action == "post_pr":
         cmds, _ = typed_into(card, card["agent_terminal"], "/post-pr")
         return cmds, "/post-pr"
@@ -128,6 +137,8 @@ def check(workspace_id, action):
         raise Refused("no such card; refreshed")
     if action not in card.get("actions", []):
         raise Refused(f"{action} isn't available on this card")
+    if action == "reap" and card.get("kind") == "git_worktree":
+        raise Refused("reap only removes sswts; a plain git worktree is removed by hand")
     if action in ("reap", "release") and not card["local"]:
         raise Refused(f"{action} runs on this Mac only")
     return card

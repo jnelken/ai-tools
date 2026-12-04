@@ -203,7 +203,7 @@ def actions_for(card):
         acts.append("focus")
     if card.get("manual"):
         acts.append("clear_hold")
-    if col == "merged" and card.get("local"):
+    if col == "merged" and card.get("local") and card.get("kind") != "git_worktree":
         acts.append("reap")
     if col == "queued" and card.get("local") and not internal_tools(card):
         acts.append("release")
@@ -221,6 +221,8 @@ def actions_for(card):
 def chips(card):
     """[(label, tone)] for the card's chip row. Tones: m muted, g green, r red, a amber, b blue, p purple."""
     out = [(card.get("project") or "?", "m")]
+    if card.get("kind") == "git_worktree":
+        out.append(("git worktree", "b"))
     if not card.get("local"):
         out.append((card.get("host") or "remote", "p"))
     pr = card.get("pr")

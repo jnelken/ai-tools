@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import collect as C
 import stages as S
+import worktrees as W
 
 INTERVAL_S = 15
 _state = {"board": None, "at": 0.0, "error": None}
@@ -29,29 +30,31 @@ def terminals_of(ws):
     for t in ws.get("terminals") or []:
         agent = t.get("agent") or {}
         out.append({"id": t["id"], "title": t.get("title") or "", "glyph": C.glyph_of(t.get("title")),
-                    "agent": agent.get("id"), "state": agent.get("state")})
+                    "agent": agent.get("id"), "state": agent.get("state"), "ws": ws.get("id")})
     return out
 
 
-def skeletons(host, data, prs_by_slug, pr_errors):
-    """One card per sswt (worktree workspace, not a root checkout) on this host."""
+def is_root(m, proj):
+    """The repo's own checkout (type local, or its path is the project path), not an sswt."""
+    wt = m.get("worktreePath")
+    return m.get("type") == "local" or bool(wt and proj.get("path") and same_path(wt, proj["path"]))
+
+
+def skeletons(host, data, prs_by_slug, pr_errors, binds=None):
+    """One card per sswt (worktree workspace, not a root checkout) on this host, plus one per
+    plain git worktree of a root checkout (worktrees.py)."""
     projects = {p["id"]: p for p in data["projects"]}
     snap = {w["id"]: w for w in data["snapshot"].get("workspaces", [])}
-    cards = []
-    for m in data["workspaces"]:
-        proj = projects.get(m.get("projectId")) or {}
-        branch, wt = m.get("branch") or "", m.get("worktreePath")
-        if m.get("type") != "worktree" or branch in C.ROOT_BRANCHES or m.get("archivedAt"):
-            continue
-        if wt and proj.get("path") and same_path(wt, proj["path"]):
-            continue
+
+    def base(m, proj, branch, path):
         slug = C.repo_slug(proj.get("repo"))
         prs = (prs_by_slug.get(slug) or {}).get(branch, []) if slug else []
         best = C.best_pr(prs)
-        card = {
-            "id": m["id"], "name": m.get("name") or branch, "branch": branch, "project": m.get("projectName") or proj.get("name"),
+        return {
+            "id": m["id"], "workspace_id": m["id"], "kind": "sswt", "name": m.get("name") or branch, "branch": branch,
+            "project": m.get("projectName") or proj.get("name"),
             "repo": slug, "host": host.name, "host_id": "local" if host.local else host.id, "local": host.local,
-            "path": wt, "root": proj.get("path"), "url": m.get("url") or f"superset://v2-workspace/{m['id']}",
+            "path": path, "root": proj.get("path"), "url": m.get("url") or f"superset://v2-workspace/{m['id']}",
             "last_activity": (m.get("lastActivityAt") or 0) / 1000, "terminals": terminals_of(snap.get(m["id"], {})),
             "pr": best if best and best["state"] != "CLOSED" else None,
             "closed_pr": best["number"] if best and best["state"] == "CLOSED" else None,
@@ -59,7 +62,22 @@ def skeletons(host, data, prs_by_slug, pr_errors):
             "complete": not (slug and pr_errors.get(slug)) and not data.get("stale"),
             "stale": bool(data.get("stale")),
         }
-        cards.append(card)
+
+    cards, roots = [], []
+    for m in data["workspaces"]:
+        proj = projects.get(m.get("projectId")) or {}
+        branch, wt = m.get("branch") or "", m.get("worktreePath")
+        if m.get("archivedAt"):
+            continue
+        if is_root(m, proj):
+            roots.append((m, proj))
+            continue
+        if m.get("type") != "worktree" or branch in C.ROOT_BRANCHES:
+            continue
+        cards.append(base(m, proj, branch, wt))
+    owned = {W.real(m["worktreePath"]) for m in data["workspaces"] if m.get("worktreePath")}
+    all_terms = [t for w in snap.values() for t in terminals_of(w)]
+    cards += W.cards_for(host, data, roots, owned, all_terms, binds or {}, base)
     return cards
 
 
@@ -83,7 +101,7 @@ def enrich(card, host, binds):
                 card["ask_user"] = facts["ask_user"]
         if t["state"] not in ("idle", "blocked"):
             continue
-        parsed = facts["decisions"] if facts else C.screen_decisions(host, card["id"], t)
+        parsed = facts["decisions"] if facts else C.screen_decisions(host, t.get("ws") or card["workspace_id"], t)
         if parsed:
             found.append((facts["at"] if facts else 0, t["id"], parsed))
     if found:
@@ -124,7 +142,7 @@ def collect_cards(now):
                 banners.append({"kind": "github", "repo": slug, "error": err})
     binds = C.bindings()
     by_host = {h.id: h for h in hosts}
-    jobs = [(c, by_host[hid]) for hid, d in datas.items() for c in skeletons(by_host[hid], d, prs, errors)]
+    jobs = [(c, by_host[hid]) for hid, d in datas.items() for c in skeletons(by_host[hid], d, prs, errors, binds)]
     with ThreadPoolExecutor(8) as pool:
         cards = list(pool.map(lambda j: enrich(j[0], j[1], binds), jobs))
     return cards, banners, hosts_info
