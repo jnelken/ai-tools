@@ -22,6 +22,11 @@ Direct Claude/Codex starts (including desktop) receive a short global bootstrap 
 
 Both bootstraps carry Zen's minimum reply sign-off so a trivial first turn can use the answer-only glyph. Codex uses the shared `output-styles/zen.md` layout with native questions and watches. Claude's Stop hook handles its pending session-schedule warning. Wrapped development sessions can still load the bootstrap and skip redundant resolution. Explicit runtimes suppress the bootstrap and development hooks.
 
+For interactive development, a standalone `done?` reports open work or, when none remains,
+invokes the guarded self-destruct workflow. Both bootstraps carry the trigger for short
+turns that skip resolution; the composed development guidance owns its full meaning.
+Isolated runtime profiles do not receive it.
+
 Explicit profile (`--profile`, then `AGENT_PROFILE`) wins. Otherwise choose `development/auto`: explicit repository mapping, recognized remote owner, then configured root for a directory without an origin. An unrecognized remote remains unknown even under a personal root. Bare/unclassified directories load shared guidance only. Personal roots reuse the existing `PERSONAL_CODE_DIR`/Dropbox conventions. `~/code` is a work-root default, not a personal root.
 
 Configure a machine locally at `~/.config/agent-profiles/config.json` (or `AGENT_PROFILE_CONFIG`). Example:

@@ -6,6 +6,11 @@ If a composed profile already covers the current target in this session, use it 
 
 An explicit runtime launch supplies its own guidance and must not load this bootstrap. Profile selection in direct desktop/CLI sessions is model-mediated; use agent-run for composition before model startup. Start a new session after changing profiles.
 
+When Jake sends a standalone `done?`, check for open questions or unfinished tasks. If
+anything remains, report it; otherwise read and follow the self-destruct adapter at
+`${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/codex/SKILL.md`, including its
+guardrails. This applies even when the turn skips profile resolution.
+
 ## Zen for interactive replies
 
 For final replies in interactive development, use the maintained Zen style at `${AI_TOOLS_HOME:-$HOME/.ai-tools}/output-styles/zen.md`. Read it when you need the full layout and lettered decision protocol. Use Codex as the actor in place of Claude. Apply the style within the client’s required response format and the session’s existing permissions.

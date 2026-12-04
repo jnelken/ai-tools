@@ -7,3 +7,8 @@ If a composed profile already covers the current target in this session, use it 
 Every final message ends with one status line, `<glyph> <label, ≤8 words>`, using 🛑 ⚠️ ⏳ 💡 ✅ ⛏️ or 💬. This applies even to trivial turns that skip the resolver; nothing re-asks for a missing line, so write it in the same message. For a trivial informational reply, use `💬` (answer only). Before choosing another status, read its meaning in `${AI_TOOLS_HOME:-$HOME/.ai-tools}/instructions/providers/claude-development.md`; that file owns the full meanings and priority rules.
 
 An explicit runtime launch supplies its own guidance and must not load this bootstrap. Profile selection in direct desktop/CLI sessions is model-mediated; use agent-run for composition before model startup. Start a new session after changing profiles.
+
+When Jake sends a standalone `done?`, check for open questions or unfinished tasks. If
+anything remains, report it; otherwise read and follow the self-destruct skill at
+`${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/SKILL.md`, including its guardrails.
+This applies even when the turn skips profile resolution.

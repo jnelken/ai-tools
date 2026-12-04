@@ -6,6 +6,15 @@ Answer direct questions first. Treat observations and notes as context unless Ja
 
 At completion, report the verified outcome, any remaining gate, and the direct link to the PR, run, log, or artifact when one exists.
 
+## Done check
+
+When Jake sends a standalone `done?` (case-insensitive, surrounding whitespace ignored),
+check this conversation for open questions and unfinished tasks, including pending
+decisions, verification and active follow-up work. If any remain, report what's open and
+do not run self-destruct. Otherwise, treat `done?` as Jake's explicit request to run the
+installed self-destruct skill, and follow all its checks and confirmation requirements.
+Do not infer permission to skip those checks or discard work.
+
 ## Work ownership at the start of every coding task
 
 Before changing a repository, record the ticket (or `none`), exact provider session ID,

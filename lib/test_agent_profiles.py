@@ -67,6 +67,20 @@ class Profiles(unittest.TestCase):
         self.assertNotIn('Superset Workspaces',r['instructions'])
         self.assertNotIn('push `main` freely',r['instructions'])
         self.assertEqual(len(r['sources']),3)
+
+    def test_done_check_is_available_to_interactive_development_only(self):
+        for harness,bootstrap in (('claude','CLAUDE.md'),('codex','AGENTS.md')):
+            entry=(p.ROOT/'instructions/bootstrap'/bootstrap).read_text(encoding='utf-8')
+            self.assertIn('standalone `done?`',entry)
+            self.assertIn('otherwise read and follow the self-destruct',entry)
+            self.assertIn('skills/self-destruct/',entry)
+            for profile in ('development/personal','development/work','development/unknown'):
+                instructions=p.resolve(profile,self.base,harness,{})['instructions']
+                self.assertIn('standalone `done?`',instructions)
+                self.assertIn('do not run self-destruct',instructions)
+            for profile in ('runtime/slackagent','runtime/text'):
+                instructions=p.resolve(profile,self.base,harness,{})['instructions']
+                self.assertNotIn('standalone `done?`',instructions)
     def test_machine_precedence_and_validation(self):
         self.assertEqual(p.machine({})[0],None if os.uname().sysname!='Darwin' else 'mac')
         os.environ['CLAUDE_CODE_REMOTE']='true'

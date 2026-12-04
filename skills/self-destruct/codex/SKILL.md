@@ -1,6 +1,6 @@
 ---
 name: self-destruct
-description: End this session and clean up its merged Superset workspace using the maintained ai-tools self-destruct workflow. Use when the user explicitly invokes self-destruct, asks to close or reap this session, or handoff calls its non-destructive marker path after verifying a successor.
+description: End this session and clean up its merged Superset workspace using the maintained ai-tools self-destruct workflow. Use when the user explicitly invokes self-destruct, asks to close or reap this session, sends a standalone "done?" with no open questions or unfinished tasks, or handoff calls its non-destructive marker path after verifying a successor.
 ---
 
 # Self-destruct for Codex

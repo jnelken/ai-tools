@@ -91,7 +91,8 @@ The public subdirectories expose one skill each, avoiding discovery of both pers
 and public entrypoints with the same name. This installation does not build or publish
 the public plugin. Self-destruct's adapter sets `policy.allow_implicit_invocation: false`
 in `agents/openai.yaml`; Claude's `disable-model-invocation` frontmatter alone does not
-set Codex's invocation policy. Invoke it explicitly with `$self-destruct`.
+set Codex's invocation policy. Invoke it explicitly with `$self-destruct`, or say `done?`
+when no questions or tasks remain.
 See [OpenAI's skill documentation](https://learn.chatgpt.com/docs/build-skills).
 
 To install the Codex skills and roles from an existing deploy clone, without updating it

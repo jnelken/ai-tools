@@ -1,6 +1,18 @@
 ---
 name: self-destruct
-description: The session deletes its own Superset workspace (worktree, local branch, workspace registration, and this terminal tab) once its branch is confirmed merged, then signs off ⛏️. Without Superset IDs, in a project's root checkout, or with a missing tool, it destroys nothing: it runs /close-out, reaps the merged sswts that session spawned when the IDs are set (workspaces it created for dispatched agents), and prints a bomb instead of closing the terminal. Checks IN_PROGRESS.md, unpushed commits and sibling terminals first and puts any loss in front of the user like a delete-confirmation dialog, which can run /close-out or /pick-up first. This is the one command for ending a session. Use when the user types /self-destruct or explicitly asks this session to clean up after itself or close its terminal. Trigger phrases include "self-destruct", "close this terminal", "we're done, close it", "delete your own worktree", "reap this session", "reap this workspace", "close this workspace", "this PR merged, clean up this workspace", "tear down this superset workspace", "am I safe to close this workspace". Formerly named close-sswt.
+description: >-
+  The session deletes its own Superset workspace (worktree, local branch, workspace registration,
+  and this terminal tab) once its branch is confirmed merged, then signs off ⛏️. Without Superset
+  IDs, in a project's root checkout, or with a missing tool, it destroys nothing: it runs /close-out,
+  reaps merged workspaces this session spawned when IDs are available, and prints artwork instead
+  of closing the terminal. Checks IN_PROGRESS.md, unpushed commits and sibling terminals first and
+  puts any loss in front of the user like a delete-confirmation dialog, which can run /close-out
+  or /pick-up first. Use when the user types /self-destruct, asks this session to clean up or close,
+  or sends a standalone "done?" with no open questions or unfinished tasks. Trigger phrases include
+  "self-destruct", "close this terminal", "we're done, close it", "delete your own worktree",
+  "reap this session", "reap this workspace", "close this workspace", "this PR merged, clean up
+  this workspace", "tear down this superset workspace", and "am I safe to close this workspace".
+  Formerly named close-sswt.
 disable-model-invocation: true
 ---
 
@@ -14,6 +26,9 @@ session.
 
 This skill is `/reap` for the session itself. After a ⛏️ sign-off, a bare "reap" reply
 already authorizes the same teardown; `/self-destruct` is the explicit, guarded form of it.
+Jake's standalone `done?` is also an explicit request to run this skill **only if** this
+conversation has no open questions or unfinished tasks. Otherwise, report what remains
+open and do not run the workflow. All teardown guardrails and confirmations still apply.
 
 This is the single command for ending a session; the former `/done` (close only the tab) is
 the close-out path below. It shares one ecosystem with [[close-out]] and [[pick-up]]:
