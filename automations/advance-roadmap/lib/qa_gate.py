@@ -10,9 +10,10 @@ Review mode, the only one built so far (GrokBot is deferred):
     qa_gate.py run --request-file REQ --result-file RES --repo-dir DIR [--root R] [--stamp S]
 
 Runs ``/code-review low`` headless in the repo, with edit and write tools disallowed and plan
-permission mode, and reads the ``CODE_REVIEW_VERDICT_JSON`` fence the review ends with. Zero
-findings is ``pass``; any finding is ``fail``. The verdict is written to ``<root>/qa/<stamp>.json``,
-printed as JSON, and the exit status is 0 only for ``pass``.
+permission mode, and reads the ``CODE_REVIEW_VERDICT_JSON`` fence the review ends with. Nit-only
+findings (``severity: "nit"``) pass and are recorded; any other finding, or none of a known
+severity, is ``fail``. The verdict is written to ``<root>/qa/<stamp>.json``, printed as JSON, and
+the exit status is 0 only for ``pass``.
 
 Fail closed. A missing or malformed fence, a CLI error, a timeout, a limit banner, a branch that
 moved off the reported SHA, or an outcome other than ``ready-for-qa`` all give ``fail`` with
@@ -88,8 +89,16 @@ def parse_review_verdict(text: str) -> dict:
     findings = body["findings"]
     if any(not isinstance(f, dict) for f in findings):
         return {"status": "none", "findings": [], "reason": "verdict fence has a finding that is not an object"}
-    if findings:
-        return {"status": "fail", "findings": findings, "reason": f"{len(findings)} finding(s) from /code-review low"}
+    # Only findings that are explicitly "nit" pass. Any other severity, or none, blocks.
+    blocking = [f for f in findings if f.get("severity") != "nit"]
+    nits = len(findings) - len(blocking)
+    if blocking:
+        return {"status": "fail", "findings": findings,
+                "reason": f"{len(blocking)} blocking finding(s) from /code-review low"
+                          + (f"; {nits} nit(s) recorded" if nits else "")}
+    if nits:
+        return {"status": "pass", "findings": findings,
+                "reason": f"/code-review low reported {nits} nit(s) only; nits do not block"}
     return {"status": "pass", "findings": [], "reason": "/code-review low reported no findings"}
 
 

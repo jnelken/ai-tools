@@ -37,6 +37,30 @@ class ParseVerdictTest(unittest.TestCase):
         self.assertEqual(r["status"], "fail")
         self.assertEqual(len(r["findings"]), 1)
 
+    def test_nit_only_findings_pass_and_are_recorded(self):
+        nit = fence({"findings": [{"file": "calc.py", "line": 8, "severity": "nit", "summary": "duplicate helper"}]})
+        r = qa_gate.parse_review_verdict(nit)
+        self.assertEqual(r["status"], "pass")
+        self.assertEqual(len(r["findings"]), 1)
+        self.assertIn("nits do not block", r["reason"])
+
+    def test_nit_plus_blocking_finding_fails_and_keeps_both(self):
+        mixed = fence({"findings": [
+            {"file": "calc.py", "line": 8, "severity": "nit", "summary": "duplicate helper"},
+            {"file": "calc.py", "line": 3, "severity": "important", "summary": "off by one"}]})
+        r = qa_gate.parse_review_verdict(mixed)
+        self.assertEqual(r["status"], "fail")
+        self.assertEqual(len(r["findings"]), 2)
+        self.assertIn("1 nit(s) recorded", r["reason"])
+
+    def test_unknown_or_missing_severity_blocks(self):
+        for sev in ("high", "", None):
+            entry = {"file": "calc.py", "line": 3, "summary": "x"}
+            if sev is not None:
+                entry["severity"] = sev
+            r = qa_gate.parse_review_verdict(fence({"findings": [entry]}))
+            self.assertEqual(r["status"], "fail", sev)
+
     def test_missing_fence_is_none(self):
         r = qa_gate.parse_review_verdict("Looks fine to me. No findings.")
         self.assertEqual(r["status"], "none")
