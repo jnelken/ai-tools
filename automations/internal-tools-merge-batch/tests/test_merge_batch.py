@@ -306,6 +306,33 @@ class MergeBatchTests(unittest.TestCase):
         self.assertEqual(pr["body"], body + f"\n\n<!-- merge-queued sha=new-head queuedAt={mb.iso(T0 + 120)} -->\n")
         self.assertFalse(self.state.exists())  # enqueue has no lock/state writes.
 
+    def test_enqueue_expected_head_rejects_moved_and_malformed_heads(self):
+        head = "a" * 40
+        pr = self.fake.add(12, headRefOid=head, labels=[])
+        self.invoke("enqueue", "12", "--expected-head", "b" * 40, expect=1)
+        self.assertEqual(self.calls("gh", "pr", "edit"), [])
+        self.invoke("enqueue", "12", "--expected-head", "not-a-sha", expect=1)
+        self.assertEqual(self.calls("gh", "pr", "edit"), [])
+        self.invoke("enqueue", "12", "--expected-head", head)
+        self.assert_labeled(12)
+        self.assertEqual(mb.marker(pr["body"])["sha"], head)
+
+    def test_head_moving_during_enqueue_is_rejected_by_the_slot_gate(self):
+        head = "a" * 40
+        pr = self.fake.add(12, headRefOid=head, labels=[])
+        def racing_run(*cmd, **kwargs):
+            if cmd[:3] == ("gh", "pr", "edit") and "--body-file" in cmd:
+                pr["headRefOid"] = "b" * 40
+            return self.fake(*cmd, **kwargs)
+        with patch.object(mb, "run", racing_run):
+            self.invoke("enqueue", "12", "--expected-head", head)
+        self.assertEqual(mb.marker(pr["body"])["sha"], head)
+        self.assert_labeled(12)
+        self.config(lastSlotAt=mb.iso(T0))
+        self.invoke(at=T0 + 900)
+        self.assert_labeled(12, False)
+        self.assertIn("head moved", pr["comments"][0])
+
     def test_enqueue_whitespace_marker_preserves_surrounding_body(self):
         old = f"<!--  merge-queued  sha = old   queuedAt = {mb.iso(T0 - 600)}  -->"
         body = f"before\n\n{old}\r\n![image](x)\nend\n"

@@ -545,7 +545,8 @@ Superset right-sidebar browser pane beside the orchestrator session. Root checko
   auto-merge (📣 badge or auto-merge), Queued for #pr-review (`<!-- pr-review-queued -->`, or
   internal-tools' `merge-queued` label), /post-pr running (`post-pr-marks` in the git dir), PR open,
   Pre-PR (a remote host's no-PR workspace), Implementing (net-new vs main or dirty), Planning.
-  Sub-PRs into a trunk skip the #pr-review columns; internal-tools never reaches Posted.
+  Sub-PRs into a trunk skip the #pr-review columns. An internal-tools PR reaches Posted
+  when it has the Slack badge; its merge-queued label alone remains in Queued.
 - **Needs Jake** (any column): 🛑 in the tab title, a blocked agent, a host.db permission prompt, an
   `AskUserQuestion` dialog, changes requested, or a pending `❖ Decisions` block.
 - **Data:** per host `paradev snapshot`, `workspaces list` and `projects list`; per repo two `gh pr
@@ -584,6 +585,14 @@ still gets its own message (`<url|[api][hygiene] title>`, unfurl off), all of a 
 messages go out together, and only after a real post does it append
 `pr-review-posted.jsonl`, badge the body, `gh pr ready` and `gh pr merge --auto`. No model calls.
 
+An eligible `Concentro-Inc/internal-tools` entry instead carries
+`internalToolsMergeQueue: true` and `autoMerge: null`. After the real post, the flusher
+records the reviewed head, badges and undrafts the PR, and enqueues that exact head in the
+internal-tools merge queue. `pr-review-merge-handoff.jsonl` records completed or dropped
+handoffs; pending ones retry on later ticks without another Slack post. A moved head, closed
+PR, failed checks or failed post never triggers the handoff. Unrequested Claudio drafts and
+non-default-branch PRs retain their existing treatment.
+
 Before posting it re-checks each entry and drops (with the reason in the log) any PR that is no
 longer OPEN, no longer targets the default branch, is already in `pr-review-posted.jsonl`, or
 whose head moved past the queued `headSha` (that push's own `/post-pr` run re-enqueues it). A gh
@@ -596,8 +605,8 @@ from a crash is merged back on the next run.
 `flush.py` reads `windowMin` from `~/.claude/state/pr-review-batch.json` (default 30 when the
 file or key is missing), records `lastFlushAt` there, and flushes only when
 `floor(now / window) > floor(lastFlushAt / window)` — so posts land within 5 minutes after
-`:00` and `:30`. A tick that crosses no boundary exits silently without calling gh, and an
-empty queue logs nothing.
+`:00` and `:30`. A tick that crosses no boundary exits silently without calling gh unless an
+internal-tools post has a pending merge handoff; an empty queue with no handoff logs nothing.
 
 ```sh
 # Turn batching off (post within ~5 min of /post-pr), or change the window, without reloading launchd:
@@ -906,6 +915,8 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.internal-tools-
 Never load it on jake2: two Macs would double-run slots; flock protects only one machine.
 jake2 can only enqueue (the marker and label live on GitHub). For an immediate slot from
 jake2, run `--now` through a Superset terminal **on jake1**, never as a local jake2 tick.
+`enqueue <PR_URL> --expected-head <FULL_SHA>` refuses a changed head before writing the queue
+marker. The PR-review flusher uses this form for its post-to-merge handoff.
 Logs: `~/.claude/automations/internal-tools-merge-batch/logs/` (`merge_batch.log` when stdout
 is not a terminal). No-argument scheduled ticks use `script-automation`, which redirects
 non-terminal output to that log (the launchd plist calls it directly). With CLI arguments,

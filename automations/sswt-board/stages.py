@@ -101,8 +101,8 @@ def git(c):
 RULES = [
     ("orchestrating", lambda c: c.get("role") in ("orchestrator", "unlinked")),
     ("merged", lambda c: bool(c.get("pr")) and c["pr"].get("state") == "MERGED"),
-    ("posted", lambda c: pr_open(c) and not sub_pr(c) and not internal_tools(c)
-        and (BADGE in body(c) or bool(c["pr"].get("autoMerge")))),
+    ("posted", lambda c: pr_open(c) and not sub_pr(c)
+        and (BADGE in body(c) or (not internal_tools(c) and bool(c["pr"].get("autoMerge"))))),
     ("queued", lambda c: pr_open(c) and not sub_pr(c)
         and (QUEUED in body(c) or (internal_tools(c) and "merge-queued" in labels(c)))),
     ("postpr", lambda c: c.get("git") is not None and bool(git(c).get("post_pr_marks"))
@@ -235,7 +235,7 @@ def actions_for(card):
         acts.append("clear_hold")
     if reap_ready(card):
         acts.append("reap")
-    if col == "queued" and card.get("local") and not internal_tools(card):
+    if col == "queued" and card.get("local") and (not internal_tools(card) or QUEUED in body(card)):
         acts.append("release")
     if (col == "implementing" and primary_state(card) == "idle" and card.get("agent_terminal")
             and (card.get("kind") not in ("session", "worktree") or (card.get("role") == "worker"

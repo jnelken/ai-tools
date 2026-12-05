@@ -53,6 +53,11 @@ class ColumnRules(unittest.TestCase):
         self.assertIn(("4 PM", "a"), st.chips(case("queued deferred")))
         self.assertIn(("→ trunk/big", "b"), st.chips(case("sub-PR with auto-merge stays PR open")))
 
+    def test_internal_tools_posted_badge_takes_priority_over_merge_queue(self):
+        card = case("internal-tools queued by label")
+        card["pr"]["body"] += "\n" + st.BADGE
+        self.assertEqual(st.classify(card), "posted")
+
     def test_column_names(self):
         self.assertEqual(st.column_id("PR open"), "pr_open")
         self.assertEqual(st.column_id("pr-open"), "pr_open")
@@ -177,6 +182,14 @@ class Actions(unittest.TestCase):
         self.assertIn("release", self.acts("queued by marker"))
         self.assertNotIn("release", self.acts("queued by marker", local=False, git=None))
         self.assertNotIn("release", self.acts("internal-tools queued by label"))
+
+    def test_release_internal_tools_review_queue_but_not_merge_queue(self):
+        card = case("internal-tools queued by label")
+        card["pr"]["labels"] = []
+        card["pr"]["body"] += "\n" + st.QUEUED
+        card["column"] = st.classify(card)
+        self.assertEqual(card["column"], "queued")
+        self.assertIn("release", st.actions_for(card))
 
     def test_post_pr_needs_an_idle_agent(self):
         self.assertIn("post_pr", self.acts("implementing by net-new commits", agent_terminal="t-1"))

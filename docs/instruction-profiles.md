@@ -20,6 +20,8 @@ agent-run --profile runtime/text -- codex exec -m gpt-6.1-sol 'Return OK'
 
 Direct Claude/Codex starts (including desktop) receive a short global bootstrap instructing the model to run the resolver. This is model-mediated, not a pre-launch guarantee. The wrapper composes before launching. Desktop tool configuration is unchanged. A remote-control session can stay at a code root: resolve each target repository again before working there, and read local/nested repository instructions. Policies from another target confer no permissions on the current target. Begin new sessions after changing profile sources; existing prompts are not rewritten.
 
+The work profile's automatic `post-pr` workflow includes main-targeted internal-tools PRs: the review post precedes their existing merge-rollup queue. The skill and `pr-review-batch` automation own the gates and handoff.
+
 Both bootstraps carry Zen's minimum reply sign-off so a trivial first turn can use the answer-only glyph. Codex uses the shared `output-styles/zen.md` layout with native questions and watches. Claude's Stop hook handles its pending session-schedule warning. Wrapped development sessions can still load the bootstrap and skip redundant resolution. Explicit runtimes suppress the bootstrap and development hooks.
 
 For interactive development, a standalone `done?` reports open work or, when none remains,

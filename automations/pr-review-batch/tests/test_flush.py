@@ -9,6 +9,7 @@ import glob
 import http.server
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -111,10 +112,14 @@ elif a[:2] == ["pr", "view"]:
     out["headRefName"] = pr.get("headRefName", "branch-" + url.rsplit("/", 1)[1])
     print(json.dumps(out))
 elif a[:2] == ["pr", "edit"]:
+    if os.path.exists(os.path.join(d, "badge_fails")):
+        sys.exit("fake gh: badge failed")
     body = open(a[a.index("--body-file") + 1]).read()
     pr["body"] = body
     event(f"badge {url} posted={posted_has(url)}")
 elif a[:2] == ["pr", "ready"]:
+    if os.path.exists(os.path.join(d, "ready_fails")):
+        sys.exit("fake gh: undraft failed")
     pr["isDraft"] = False
     event(f"ready {url}")
 elif a[:2] == ["pr", "merge"]:
@@ -125,6 +130,18 @@ json.dump(prs, open(prs_path, "w"))
 '''
 
 FAKE_SECURITY = "#!/bin/sh\necho xoxp-test\n"
+FAKE_MERGE_BATCH = r'''#!/usr/bin/env python3
+import json, os, sys
+d = os.environ["FAKE_DIR"]
+a = sys.argv[1:]
+assert len(a) == 4 and a[0] == "enqueue" and a[2] == "--expected-head"
+with open(os.path.join(d, "events"), "a") as f:
+    f.write("enqueue " + a[1] + " " + a[3] + "\n")
+prs = json.load(open(os.path.join(d, "prs.json")))
+pr = prs[a[1]]
+if os.path.exists(os.path.join(d, "enqueue_fails")) or pr["headRefOid"] != a[3] or pr["isDraft"]:
+    sys.exit(1)
+'''
 
 
 class Slack(http.server.BaseHTTPRequestHandler):
@@ -162,6 +179,8 @@ class Harness(unittest.TestCase):
             os.chmod(path, 0o755)
         self.queue = os.path.join(self.state, "pr-review-queue.jsonl")
         self.posted = os.path.join(self.state, "pr-review-posted.jsonl")
+        self.handoff = os.path.join(self.state, "pr-review-merge-handoff.jsonl")
+        self.flush_path = FLUSH
         self.config = os.path.join(self.state, "pr-review-batch.json")
         self.prs = {}
         for url, n in ((A, 1), (B, 2), (C, 3)):
@@ -199,12 +218,23 @@ class Harness(unittest.TestCase):
             "USER": "tester", "PR_REVIEW_BATCH_NOW": str(now),
             "PR_REVIEW_BATCH_SLACK_API": f"http://127.0.0.1:{self.srv.server_port}",
         }
-        res = subprocess.run([sys.executable, "-I", FLUSH, *args], env=env, capture_output=True, text=True)
+        res = subprocess.run([sys.executable, "-I", self.flush_path, *args], env=env, capture_output=True, text=True)
         self.assertEqual(res.returncode, expect, res.stdout + res.stderr)
         with open(os.path.join(self.fake, "prs.json")) as f:
             self.prs = json.load(f)
         self.out = res.stdout
         return res.stdout
+
+    def fake_merge_runner(self):
+        root = os.path.join(self.tmp.name, "automations")
+        review = os.path.join(root, "pr-review-batch")
+        merge = os.path.join(root, "internal-tools-merge-batch")
+        os.makedirs(review)
+        os.makedirs(merge)
+        self.flush_path = os.path.join(review, "flush.py")
+        shutil.copyfile(FLUSH, self.flush_path)
+        with open(os.path.join(merge, "merge_batch.py"), "w") as f:
+            f.write(FAKE_MERGE_BATCH)
 
     def last_flush(self, when):
         with open(self.config, "w") as f:
@@ -327,13 +357,146 @@ class FlushTest(Harness):
         self.flush()
         self.assert_dropped("base feature/x is not the default branch main")
 
-    def test_drop_never_announced_repo(self):
+    def test_drop_internal_tools_without_explicit_reviewed_handoff(self):
         self.last_flush(T0 - 60)
         self.enqueue(self.entry(A, repo="Concentro-Inc/internal-tools"))
         self.flush()
         self.assertEqual(self.posted_texts(), [])
         self.assertEqual(self.lines(self.queue), [])
-        self.assertIn("dropped Concentro-Inc/internal-tools#1: repo is never announced", self.out)
+        self.assertIn("dropped Concentro-Inc/internal-tools#1: internal-tools entry lacks", self.out)
+
+    def internal_entry(self):
+        url = "https://github.com/Concentro-Inc/internal-tools/pull/101"
+        sha = "a" * 40
+        self.prs[url] = {"state": "OPEN", "baseRefName": "main", "headRefOid": sha,
+                         "isDraft": True, "body": "## Summary\nFix"}
+        entry = self.entry(url, repo="Concentro-Inc/internal-tools", headSha=sha,
+                           text=f"<{url}|[tools] Fix>", internalToolsMergeQueue=True)
+        return url, sha, entry
+
+    def test_internal_tools_rejects_unsafe_or_mismatched_handoff(self):
+        url, sha, entry = self.internal_entry()
+        for changes in ({"autoMerge": "squash"}, {"pr": 102}, {"headSha": sha[:9]}):
+            with self.subTest(changes=changes):
+                self.last_flush(T0 - 60)
+                self.enqueue(dict(entry, **changes))
+                self.flush()
+                self.assertEqual(self.posted_texts(), [])
+                self.assertEqual(self.lines(self.queue), [])
+                self.assertIn("internal-tools entry lacks a valid reviewed-head merge handoff", self.out)
+
+    def test_internal_tools_posts_before_queuing_reviewed_head(self):
+        self.fake_merge_runner()
+        url, sha, entry = self.internal_entry()
+        self.last_flush(T0 - 60)
+        self.enqueue(entry)
+        self.flush()
+        self.assertEqual(self.posted_texts(), [entry["text"]])
+        events = [e for e in self.events() if not e.startswith(("view", "api", "checks"))]
+        self.assertEqual(events, [f"post {entry['text']}", f"badge {url} posted=True",
+                                  f"ready {url}", f"enqueue {url} {sha}"])
+        self.assertEqual(self.lines(self.handoff), [{"url": url, "headSha": sha, "state": "queued"}])
+        self.assertFalse(self.prs[url]["isDraft"])
+        self.assertFalse(any(e.startswith("merge ") for e in events))
+
+    def test_internal_tools_handoff_retries_without_reposting(self):
+        self.fake_merge_runner()
+        url, sha, entry = self.internal_entry()
+        failure = os.path.join(self.fake, "enqueue_fails")
+        open(failure, "w").close()
+        self.last_flush(T0 - 60)
+        self.enqueue(entry)
+        self.flush()
+        self.assertEqual(self.posted_texts(), [entry["text"]])
+        self.assertEqual(self.lines(self.handoff), [])
+        os.unlink(failure)
+        self.flush("--dry-run", now=T0 + 600)
+        self.assertEqual(sum(e.startswith("enqueue ") for e in self.events()), 1)
+        self.assertEqual(self.lines(self.handoff), [])
+        self.flush(now=T0 + 600)  # no review window or queued Slack message
+        self.assertEqual(self.posted_texts(), [entry["text"]])
+        self.assertEqual(self.lines(self.handoff), [{"url": url, "headSha": sha, "state": "queued"}])
+        self.assertEqual(sum(e.startswith("enqueue ") for e in self.events()), 2)
+        self.flush(now=T0 + 660)
+        self.assertEqual(sum(e.startswith("enqueue ") for e in self.events()), 2)
+
+    def test_internal_tools_moved_head_is_never_handed_to_merge_queue(self):
+        self.fake_merge_runner()
+        url, sha, entry = self.internal_entry()
+        failure = os.path.join(self.fake, "enqueue_fails")
+        open(failure, "w").close()
+        self.last_flush(T0 - 60)
+        self.enqueue(entry)
+        self.flush()
+        os.unlink(failure)
+        self.prs[url]["headRefOid"] = "b" * 40
+        self.flush(now=T0 + 600)
+        self.assertEqual(self.posted_texts(), [entry["text"]])
+        self.assertEqual(sum(e.startswith("enqueue ") for e in self.events()), 1)
+        self.assertEqual(self.lines(self.handoff)[0]["state"], "dropped")
+
+    def check_internal_retry_failed_step(self, failed_step):
+        self.fake_merge_runner()
+        url, sha, entry = self.internal_entry()
+        failure = os.path.join(self.fake, failed_step)
+        open(failure, "w").close()
+        self.last_flush(T0 - 60)
+        self.enqueue(entry)
+        self.flush()
+        self.assertTrue(self.prs[url]["isDraft"])
+        self.assertFalse(any(e.startswith("enqueue ") for e in self.events()))
+        os.unlink(failure)
+        self.flush(now=T0 + 600)
+        self.assertEqual(self.posted_texts().count(entry["text"]), 1)
+        self.assertEqual(self.lines(self.handoff), [{"url": url, "headSha": sha, "state": "queued"}])
+
+    def test_internal_tools_retries_badge_before_enqueue(self):
+        self.check_internal_retry_failed_step("badge_fails")
+
+    def test_internal_tools_retries_undraft_before_enqueue(self):
+        self.check_internal_retry_failed_step("ready_fails")
+
+    def test_internal_tools_handoff_waits_for_checks_to_recover(self):
+        self.fake_merge_runner()
+        url, sha, entry = self.internal_entry()
+        failure = os.path.join(self.fake, "enqueue_fails")
+        open(failure, "w").close()
+        self.last_flush(T0 - 60)
+        self.enqueue(entry)
+        self.flush()
+        os.unlink(failure)
+        self.prs[url]["checks"] = [{"name": "ci", "bucket": "fail"}]
+        self.flush(now=T0 + 600)
+        self.assertEqual(sum(e.startswith("enqueue ") for e in self.events()), 1)
+        self.assertEqual(self.lines(self.handoff), [])
+        self.prs[url]["checks"] = [{"name": "ci", "bucket": "pass"}]
+        self.flush(now=T0 + 660)
+        self.assertEqual(self.lines(self.handoff), [{"url": url, "headSha": sha, "state": "queued"}])
+        self.assertEqual(self.posted_texts(), [entry["text"]])
+
+    def test_internal_tools_failed_post_never_enqueues_or_undrafts(self):
+        self.fake_merge_runner()
+        url, _, entry = self.internal_entry()
+        self.srv.fail_texts.add(entry["text"])
+        self.last_flush(T0 - 60)
+        self.enqueue(entry)
+        self.flush()
+        self.assertTrue(self.prs[url]["isDraft"])
+        self.assertEqual(self.lines(self.handoff), [])
+        self.assertEqual(self.lines(self.posted), [])
+        self.assertFalse(any(e.startswith("enqueue ") for e in self.events()))
+        self.assertEqual(len(self.lines(self.queue)), 1)
+
+    def test_internal_tools_never_hands_off_an_override_channel(self):
+        self.fake_merge_runner()
+        url, _, entry = self.internal_entry()
+        self.last_flush(T0 - 60)
+        self.enqueue(entry)
+        self.flush("--channel", "D_TEST")
+        self.assertEqual(self.posted_texts(), [])
+        self.assertTrue(self.prs[url]["isDraft"])
+        self.assertEqual(self.lines(self.posted), [])
+        self.assertEqual(len(self.lines(self.queue)), 1)
 
     def test_drop_already_posted(self):
         self.last_flush(T0 - 60)

@@ -271,12 +271,15 @@ def parse_pr(value):
     raise argparse.ArgumentTypeError(f"expected a PR number or https://github.com/{REPO}/pull/<number>")
 
 
-def enqueue(number):
+def enqueue(number, expected_head=None):
     pr = view(number, "state,isDraft,baseRefName,headRefOid,body,title,labels")
     if pr is None:
         return 1
     if pr["state"] != "OPEN" or pr["isDraft"] or pr["baseRefName"] != "main":
         log(f"!!! cannot enqueue #{number}: requires an OPEN, non-draft PR targeting main")
+        return 1
+    if expected_head is not None and pr["headRefOid"] != expected_head:
+        log(f"!!! cannot enqueue #{number}: head moved after review")
         return 1
     body = pr["body"] or ""
     tag = marker(body)
@@ -831,7 +834,9 @@ def main(argv=None):
     flags.add_argument("--status", action="store_true")
     ap.add_argument("--now", action="store_true")
     sub = ap.add_subparsers(dest="command")
-    sub.add_parser("enqueue").add_argument("pr", type=parse_pr)
+    enq = sub.add_parser("enqueue")
+    enq.add_argument("pr", type=parse_pr)
+    enq.add_argument("--expected-head", help="refuse if the reviewed commit has moved")
     try:
         args = ap.parse_args(argv)
         if args.command and (args.dry_run or args.status or args.now):
@@ -841,7 +846,10 @@ def main(argv=None):
     except SystemExit as ex:
         return ex.code
     if args.command:
-        return enqueue(args.pr)
+        if args.expected_head is not None and not re.fullmatch(r"[a-f0-9]{40}", args.expected_head):
+            log("!!! expected head must be a full lowercase commit SHA")
+            return 1
+        return enqueue(args.pr, args.expected_head)
     if args.status:
         return status(read_config(), now_epoch())
     if args.dry_run:

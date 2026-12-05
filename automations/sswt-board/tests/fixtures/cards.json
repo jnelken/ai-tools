@@ -306,7 +306,7 @@
   }
  },
  {
-  "name": "internal-tools never posted",
+  "name": "internal-tools auto-merge alone is not a review post",
   "expect": "pr_open",
   "card": {
    "id": "00000000-0000-4000-8000-227204519588",

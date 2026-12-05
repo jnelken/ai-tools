@@ -19,8 +19,7 @@ Order, per run (all under one flock):
      the newest entry (queuedAt, then line order) per URL.
   2. Revalidate with gh. Drop (and log) entries whose PR is not OPEN, whose
      base is not the default branch, whose URL is already in
-     pr-review-posted.jsonl, whose repo is never announced (internal-tools),
-     or whose head moved past headSha. Anything that
+     pr-review-posted.jsonl, or whose head moved past headSha. Anything that
      merely failed (gh error, timeout) is requeued.
   2b. Pair cross-repo siblings: for an entry in api, woodrow or folio-platform
      whose text carries (CON-N), find Jake's open PRs into the default branch
@@ -42,8 +41,9 @@ Order, per run (all under one flock):
   3. Post each survivor with chat.postMessage, in queued order, except that
      same-ticket entries post together, api before woodrow.
   4. On ok, append to pr-review-posted.jsonl immediately.
-  5. Badge (and remove QUEUED_MARKER and DEFER_MARKER), 6. undraft, 7. auto-merge. A failure here is logged and never
-     undoes the post.
+  5. Badge (and remove QUEUED_MARKER and DEFER_MARKER), 6. undraft, 7. auto-merge.
+     For internal-tools, a durable handoff retries those steps and enqueues the
+     reviewed head in its separate merge queue instead of enabling auto-merge.
   8. Failed posts go back into the live queue.
 
     flush.py [--dry-run] [--only URL] [--channel ID] [--force] [--siblings URL]
@@ -85,6 +85,7 @@ STATE = os.path.join(HOME, ".claude", "state")
 QUEUE = os.path.join(STATE, "pr-review-queue.jsonl")
 POSTED = os.path.join(STATE, "pr-review-posted.jsonl")
 HOLDS = os.path.join(STATE, "pr-review-holds.jsonl")
+MERGE_HANDOFF = os.path.join(STATE, "pr-review-merge-handoff.jsonl")
 CONFIG = os.path.join(STATE, "pr-review-batch.json")
 LOCK = os.path.join(STATE, "pr-review-queue.lock")
 CHANNEL = "C0APAAD3PP0"  # #pr-review
@@ -101,9 +102,9 @@ TICK_S = 300  # launchd StartInterval: the longest a tick can lag behind a queue
 DEFAULT_SIBLING_HOLD_MIN = 60
 OWNER = "Concentro-Inc"
 SIBLING_REPOS = ("api", "woodrow", "folio-platform")  # also the posting order within a ticket
-# Repos whose PRs are never announced: they stay drafts for Jake, like Claudio's drafter leaves
-# them. /post-pr skips the enqueue for these; this drops a line that got queued anyway.
-NEVER_ANNOUNCED = {"concentro-inc/internal-tools"}
+INTERNAL_TOOLS = "concentro-inc/internal-tools"
+MERGE_BATCH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                           "internal-tools-merge-batch", "merge_batch.py")
 TICKET_RE = re.compile(r"\((CON-\d+)\)")
 SUBPR_RE = re.compile(r"^- #(\d+)\b", re.MULTILINE)
 GH_TIMEOUT = 60
@@ -291,11 +292,14 @@ def read_lines(path, offset=0):
     return entries, offset + cut
 
 
-def append_lines(path, entries):
+def append_lines(path, entries, *, sync=False):
     if not entries:
         return
     with open(path, "a", encoding="utf-8") as f:
         f.write("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries))
+        if sync:
+            f.flush()
+            os.fsync(f.fileno())
 
 
 def prune_holds():
@@ -410,12 +414,25 @@ def default_branch(repo):
     return _default_branch[repo]
 
 
+def is_internal_tools(e):
+    return str(e.get("repo", "")).lower() == INTERNAL_TOOLS
+
+
+def valid_internal_handoff(e):
+    match = re.fullmatch(r"https://github\.com/Concentro-Inc/internal-tools/pull/([1-9]\d*)/?",
+                         str(e.get("url", "")), re.IGNORECASE)
+    return (is_internal_tools(e) and e.get("internalToolsMergeQueue") is True and match is not None
+            and type(e.get("pr")) is int and e["pr"] == int(match.group(1))
+            and re.fullmatch(r"[a-f0-9]{40}", str(e.get("headSha", ""))) is not None
+            and not e.get("defer") and e.get("autoMerge") is None)
+
+
 def revalidate(e, posted):
     """('post', pr_info) | ('drop', reason) | ('requeue', reason)."""
     if e["url"] in posted:
         return "drop", "already in pr-review-posted.jsonl"
-    if str(e.get("repo", "")).lower() in NEVER_ANNOUNCED:
-        return "drop", "repo is never announced to #pr-review (its PRs stay drafts for Jake)"
+    if is_internal_tools(e) and not valid_internal_handoff(e):
+        return "drop", "internal-tools entry lacks a valid reviewed-head merge handoff"
     res = run("gh", "pr", "view", e["url"], "--json", "state,baseRefName,headRefOid,headRefName,isDraft")
     if res is None or res.returncode != 0:
         return "requeue", f"gh pr view: {err(res)}"
@@ -520,6 +537,78 @@ def auto_merge(url, method):
         return f"failed (unknown method {method!r})"
     res = run("gh", "pr", "merge", url, "--auto", f"--{method}")
     return method if res is not None and res.returncode == 0 else f"failed ({err(res)})"
+
+
+def json_records(path):
+    """Read complete JSON objects; a partial final line remains for a later tick."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.readlines()
+    except FileNotFoundError:
+        return []
+    records = []
+    for line in lines:
+        if not line.endswith("\n"):
+            continue
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict):
+            records.append(value)
+    return records
+
+
+def reconcile_internal_handoffs(only=None, channel=CHANNEL):
+    """Complete posted internal-tools PRs without posting to Slack a second time."""
+    if channel != CHANNEL:
+        return
+    complete = {(r.get("url"), r.get("headSha")) for r in json_records(MERGE_HANDOFF)
+                if r.get("state") in ("queued", "dropped")}
+    pending = {}
+    for e in json_records(POSTED):
+        if e.get("channel") != CHANNEL or not valid_internal_handoff(e):
+            continue
+        key = (e["url"], e["headSha"])
+        if key not in complete and (not only or e["url"] == only):
+            pending[key] = e
+    for key, e in pending.items():
+        try:
+            verdict, pr = revalidate(e, set())
+            if verdict == "drop":
+                append_lines(MERGE_HANDOFF, [{"url": key[0], "headSha": key[1],
+                                               "state": "dropped", "reason": pr}], sync=True)
+                log(f"internal-tools handoff dropped {label(e)}: {pr}")
+                continue
+            if verdict != "post":
+                log(f"internal-tools handoff pending {label(e)}: {pr}")
+                continue
+            if not isinstance(pr.get("isDraft"), bool):
+                log(f"internal-tools handoff pending {label(e)}: draft state unavailable")
+                continue
+            verdict, why = checks_gate(e)
+            if verdict != "post":
+                log(f"internal-tools handoff pending {label(e)}: {why}")
+                continue
+            b = badge(e["url"])
+            if b.startswith("failed"):
+                log(f"internal-tools handoff pending {label(e)}: badge {b}")
+                continue
+            d = undraft(e["url"], pr["isDraft"])
+            if d.startswith("failed"):
+                log(f"internal-tools handoff pending {label(e)}: draft {d}")
+                continue
+            res = run(sys.executable, "-I", MERGE_BATCH, "enqueue", e["url"],
+                      "--expected-head", e["headSha"])
+            if res is None or res.returncode != 0:
+                log(f"internal-tools handoff pending {label(e)}: enqueue {err(res)}")
+                continue
+            append_lines(MERGE_HANDOFF, [{"url": key[0], "headSha": key[1],
+                                           "state": "queued"}], sync=True)
+            log(f"internal-tools handoff queued {label(e)}: badge={b} draft={d}")
+        except Exception as x:
+            # The Slack post is already recorded; retry the handoff without reposting.
+            log(f"internal-tools handoff pending {label(e)}: {type(x).__name__}")
 
 
 # --- Siblings ----------------------------------------------------------------
@@ -907,6 +996,10 @@ def flush(only, channel):
         first = True
         for e, pr, text in post_order(ready):
             try:
+                if is_internal_tools(e) and channel != CHANNEL:
+                    log(f"requeued {label(e)}: internal-tools handoff requires #pr-review")
+                    keep.append(e)
+                    continue
                 if token is None and token_err is None:
                     token, token_err = slack_token()
                 if token is None:
@@ -921,14 +1014,21 @@ def flush(only, channel):
                     log(f"requeued {label(e)}: post failed ({perr})")
                     keep.append(e)
                     continue
-                append_lines(POSTED, [{"url": e["url"], "repo": e.get("repo"), "pr": e.get("pr"),
-                                       "postedAt": iso(time.time())}])
+                posted_record = {"url": e["url"], "repo": e.get("repo"), "pr": e.get("pr"),
+                                 "postedAt": iso(time.time())}
+                if is_internal_tools(e):
+                    posted_record.update({"internalToolsMergeQueue": True, "headSha": e["headSha"],
+                                          "channel": CHANNEL})
+                append_lines(POSTED, [posted_record], sync=is_internal_tools(e))
                 posted.add(e["url"])
                 ok_urls.add(e["url"])
-                b = badge(e["url"])
-                d = undraft(e["url"], pr.get("isDraft"))
-                m = auto_merge(e["url"], e.get("autoMerge"))
-                log(f"posted {label(e)}: badge={b} draft={d} automerge={m}")
+                if is_internal_tools(e):
+                    log(f"posted {label(e)}: internal-tools merge handoff pending")
+                else:
+                    b = badge(e["url"])
+                    d = undraft(e["url"], pr.get("isDraft"))
+                    m = auto_merge(e["url"], e.get("autoMerge"))
+                    log(f"posted {label(e)}: badge={b} draft={d} automerge={m}")
             except Exception as x:  # one bad entry must not cost the rest of the batch
                 if e["url"] in ok_urls:
                     log(f"posted {label(e)}, then unexpected error {type(x).__name__}: {x}")
@@ -937,6 +1037,7 @@ def flush(only, channel):
                     keep.append(e)
             finally:
                 pending.remove(e)
+        reconcile_internal_handoffs(only, channel)
         return only in ok_urls if only else True
     finally:
         append_lines(QUEUE, keep + pending)
@@ -969,6 +1070,7 @@ def main():
 
     with open(LOCK, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # blocking: --only must not silently no-op
+        reconcile_internal_handoffs(args.only, args.channel)
         if not (args.only or args.force):
             cfg = read_config()
             now = now_epoch()

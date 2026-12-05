@@ -1,6 +1,6 @@
 ---
 name: pr-review-gaps
-description: "Use when auditing which open sswt-tracked PRs across api/woodrow/folio-platform have not yet been posted to the #pr-review Slack channel, and optionally posting the gaps after confirmation. Trigger phrases include \"check pr-review gaps\", \"which PRs haven't been posted to pr-review\", \"find unshared PRs\", \"audit the pr-review channel\", \"sswt PRs not shared yet\"."---
+description: "Use when auditing which open sswt-tracked work PRs have not yet been posted to the #pr-review Slack channel, and optionally posting the gaps after confirmation. Trigger phrases include \"check pr-review gaps\", \"which PRs haven't been posted to pr-review\", \"find unshared PRs\", \"audit the pr-review channel\", \"sswt PRs not shared yet\"."---
 
 # PR Review Gaps
 
@@ -39,7 +39,8 @@ a periodic/ad-hoc audit and needs a confirmation step every time.
    - `woodrow` → `Concentro-Inc/woodrow`
    - `woodrow (alt)` → `Concentro-Inc/woodrow`
    - `folio-platform` → `Concentro-Inc/folio-platform`
-   - Anything else → skip, it's not a PR-tracked repo (e.g. `internal-tools`, `ai-tools`,
+   - `internal-tools` → `Concentro-Inc/internal-tools`
+   - Anything else → skip, it's not a PR-tracked repo (e.g. `ai-tools`,
      `gh-tab-mgmt`, `CC-statusline-node`).
 
 3. **Find each workspace's open PR.** For each (repo, branch) pair:
@@ -85,7 +86,10 @@ a periodic/ad-hoc audit and needs a confirmation step every time.
    Support "post all," "post none," a per-item choice, and a per-item "hold instead, because:
    `<reason>`" option. Do not post without this step, regardless of how confident the gap looks.
 
-9. **Enqueue approved items.** Don't post directly. For each PR the user approves, append one
+9. **Enqueue approved items.** Don't post directly. For an approved internal-tools PR, run
+   `/post-pr` to complete its review and CI gates and queue its reviewed head with the required
+   internal-tools handoff; do not announce or undraft an unrequested Claudio draft. For each
+   other PR the user approves, append one
    queue line exactly as `/post-pr` step 4 does (same `text` format with the repo label and
    `[hygiene]` rule, current `headSha`, `autoMerge` per that step's rules, `queuedAt`), built
    with `jq -nc` and written with a single `>>` to `pr-review-queue.jsonl`. The flusher posts
