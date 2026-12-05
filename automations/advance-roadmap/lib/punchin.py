@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Record the exact owner of in-progress work without replacing another session's notes."""
 import argparse
+import contextlib
 from contextlib import closing
-import fcntl
 import hashlib
 import json
 import os
@@ -11,6 +11,31 @@ import sqlite3
 import subprocess
 import tempfile
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
+
+
+@contextlib.contextmanager
+def exclusive_lock(handle):
+    """Hold an exclusive lock on an open file: flock on POSIX, msvcrt byte lock on Windows."""
+    if fcntl:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+        return
+    handle.seek(0)
+    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # retries ~10s, then raises OSError
+    try:
+        yield
+    finally:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def primary_checkout(path):
@@ -62,8 +87,7 @@ def punch_in(workspace, ticket, session, model, provider, *, automatic=False, en
     end = f'<!-- /agent-work:{session} -->'
     entry = (f'{marker}\n- [ ] Ticket: {clean(ticket)} | Session: {session} | '
              f'Provider: {clean(provider)} | Model: {clean(model)}\n{end}')
-    with lock.open('a') as locked:
-        fcntl.flock(locked, fcntl.LOCK_EX)
+    with lock.open('a+') as locked, exclusive_lock(locked):
         original = target.read_text(encoding='utf8') if target.exists() else '# In Progress\n'
         start = original.find(marker)
         if start >= 0:
@@ -113,8 +137,7 @@ def release(workspace, session):
     marker = f'<!-- agent-work:{session} -->'
     end = f'<!-- /agent-work:{session} -->'
     removed = False
-    with lock.open('a') as locked:
-        fcntl.flock(locked, fcntl.LOCK_EX)
+    with lock.open('a+') as locked, exclusive_lock(locked):
         for target in candidates:
             if target.is_symlink() or not target.is_file():
                 continue
