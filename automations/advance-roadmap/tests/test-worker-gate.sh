@@ -10,7 +10,7 @@ trap 'rm -rf "$TMP_ROOT"' EXIT INT TERM
 unset SUPERSET_TERMINAL_ID
 
 mkdir -p "$TMP_ROOT/root/lib" "$TMP_ROOT/bin"
-cp "$TEST_DIR/lib/models.sh" "$TEST_DIR/lib/tokens.py" "$TMP_ROOT/root/lib/"
+cp "$TEST_DIR/lib/models.sh" "$TEST_DIR/lib/tokens.py" "$TEST_DIR/lib/review_log.sh" "$TMP_ROOT/root/lib/"
 # Real usage.py for CLI assertions; the gate/live-limit stub below shadows it for worker.sh.
 
 cat > "$TMP_ROOT/root/lib/usage.py" <<'PY'
@@ -234,7 +234,8 @@ assert s["limited"] and s["limited"][0]["provider"] == "cursor", s
 PY
 
 # A second worker.sh pass on the same run dir (qa-handoff.sh's finalize) keeps the earlier
-# pass's review log and rounds; a failover inside one pass clears them.
+# pass's review log and rounds, including when one of its own attempts fails over: only the
+# rounds written during the failed attempt are dropped (lib/review_log.sh).
 seed_reviews() {
   print -r -- '{"round": 1, "reviewer": "codex", "verdict": "clean"}' > "$TMP_ROOT/reviews.jsonl"
   mkdir -p "$TMP_ROOT/reviews-rounds"; print -r -- "VERDICT: clean" > "$TMP_ROOT/reviews-rounds/round-1.txt"
@@ -246,8 +247,8 @@ WORKER_PROVIDERS="cursor" run_worker "" "$TMP_ROOT/status-finalize.json" || fail
 seed_reviews
 FAKE_AUTH=1 WORKER_PROVIDERS="cursor codex" run_worker "" "$TMP_ROOT/status-failover-reviews.json" \
   || fail "failover pass failed"
-[ ! -e "$TMP_ROOT/reviews.jsonl" ] || fail "a failed-over attempt's review log survived"
-[ ! -e "$TMP_ROOT/reviews-rounds" ] || fail "a failed-over attempt's review rounds survived"
+[ -s "$TMP_ROOT/reviews.jsonl" ] || fail "a failover inside a finalize pass deleted the build pass's review log"
+[ -s "$TMP_ROOT/reviews-rounds/round-1.txt" ] || fail "a failover inside a finalize pass deleted the build pass's review rounds"
 
 # Real usage.py live-limit CLI: echoed banner suppressed; is_error JSON counts on exit 0.
 cp "$TEST_DIR/lib/usage.py" "$TMP_ROOT/real-usage.py"

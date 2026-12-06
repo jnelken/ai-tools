@@ -323,6 +323,11 @@ fi
 # Step 5b's cross-model review. The log is what run.sh reads to prove it ran.
 REVIEW_LOG="${RESULT_FILE:+${RESULT_FILE:h}/reviews.jsonl}"
 REVIEW_LOG="${REVIEW_LOG:-${TMPDIR:-/tmp}/advance-roadmap-reviews-$STAMP.jsonl}"
+# What this invocation found in the log before any attempt. A failed-over attempt restores to
+# this, so a finalize pass keeps the build pass's review (lib/review_log.sh).
+. "$ROOT/lib/review_log.sh"
+REVIEW_SNAP="${REVIEW_LOG:r}-start"
+review_log_snapshot "$REVIEW_LOG" "$REVIEW_SNAP"
 
 prompt_for_provider() {
   local provider="$1" prompt
@@ -620,13 +625,12 @@ PY
   # Per-provider out paths already isolate attempts; still clear so a retry never sees stale JSON.
   rm -f "$out.last" "$out.json" "$out.session"
   [ -n "$RESULT_FILE" ] && rm -f "$RESULT_FILE"   # a failed-over attempt's result must not count
-  # A failed-over attempt's review rounds must not count either. Only clear them after an
-  # earlier attempt in this invocation: a finalize pass (qa-handoff.sh) re-runs worker.sh on
-  # the same run dir, and must keep the build pass's review as the merge's evidence.
+  # A failed-over attempt's review rounds must not count either. Restore the log to what this
+  # invocation started with: rounds from before this invocation (a build pass's review, when a
+  # finalize pass re-runs worker.sh on the same run dir) stay as merge evidence.
   attempts=$(( ${attempts:-0} + 1 ))
   if [ "$attempts" -gt 1 ]; then
-    rm -f "$REVIEW_LOG"
-    rm -rf "${REVIEW_LOG:r}-rounds"
+    review_log_restore "$REVIEW_LOG" "$REVIEW_SNAP"
   fi
   if [ -n "${SUPERSET_TERMINAL_ID:-}" ]; then
     # What Superset's own wrappers export: names this terminal's agent, so the nested
