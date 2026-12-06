@@ -303,10 +303,10 @@ Before merging, commit the work and run the review command from your prompt agai
 ~/.claude/automations/advance-roadmap/review.sh --repo <repo> --worker <you> --round 1 --log <log>
 ```
 
-Cursor is disabled for roadmap routing. Codex work is reviewed by Claude; Claude work is reviewed
-by Codex. A reviewer must differ from the worker and be under its quota gate. The command records
-its verdict and provider; do not invoke Cursor for review or remediation, even if an older plan
-requests it.
+Codex work is reviewed by Claude, Claude work by Codex, and Cursor work by Codex, then Claude.
+A reviewer must differ from the worker and be under its quota gate. The command records its
+verdict and provider. Cursor builds but never reviews: do not invoke it as a reviewer, even if an
+older plan requests it.
 
 - **`VERDICT: clean`** → go to Step 6.
 - **`VERDICT: findings`** or **`unparsed`** → assess the findings, fix real issues yourself,

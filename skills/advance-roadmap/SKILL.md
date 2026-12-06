@@ -27,9 +27,9 @@ passes. That's the only output Superset's Production Run leaderboard credits —
 and its plan kept for the next run. Merged workspaces are deleted by the next run, once Superset
 has recorded the merge (`lib/workspaces.py`). Why and how: [`../../docs/plans/production-run.md`](../../docs/plans/production-run.md).
 
-**Every item gets cross-provider review before merge.** Claude reviews Codex work, and Codex
-reviews Claude work. Cursor is disabled for roadmap routing. If the other provider is unavailable,
-stop before merging; record the review and verdict in `runs.jsonl`.
+**Every item gets cross-provider review before merge.** Claude reviews Codex work, Codex reviews
+Claude work, and Cursor work goes to Codex, then Claude. Cursor builds but never reviews. If no
+other provider is available, stop before merging; record the review and verdict in `runs.jsonl`.
 
 **Nothing to ship? Say so and stop.** When a repo has no dispatchable item, the run ends
 `blocked_no_item` with its reasons. There is no fallback work: the old code-health pass
@@ -71,9 +71,9 @@ automation friction. Recognition is deterministic (`followscan`); an optional re
 analyst (`followanalyst`, off with `ADVANCE_ROADMAP_FOLLOWUP_ANALYST=0`) may add corpus-verified
 findings. Repair and Linear tickets land when enabled. Details: `automations/README.md` → *Follow-ups*.
 
-**Use Codex and Claude.** Codex is the first planner, with Claude as fallback. Workers use either
-provider and require review from the other. Cursor is disabled, so reviews wait when the other
-provider is unavailable.
+**Use Cursor, Codex and Claude.** Codex is the first planner, with Claude as fallback. Workers run
+Cursor → Codex → Claude and require review from a different provider (Codex or Claude). Cursor
+never plans or reviews, so a review waits when no other reviewer is available.
 
 **Keep going while there's time (lone runs).** A `run.sh` outside a batch — a manual run — that
 ships a feature cleanly (`shipped`, deploy green) starts another run — fresh orchestrator pass,
@@ -97,7 +97,7 @@ For repos without a store file, fall back to a Linear scan for tickets carrying 
 | Role | Default | May mutate? | Doc |
 |---|---|---|---|
 | **Orchestrator** | Codex **Sol** high → Claude Sonnet medium | **No** | [`../conductor/ORCHESTRATOR.md`](../conductor/ORCHESTRATOR.md) |
-| **Worker** | Codex → Claude | **Yes** | [`WORKER.md`](WORKER.md) |
+| **Worker** | Cursor → Codex → Claude | **Yes** | [`WORKER.md`](WORKER.md) |
 | **Plan approver** | Codex **Sol** high → Claude Sonnet medium | **No** | [`PLAN_APPROVAL.md`](PLAN_APPROVAL.md) |
 | **Reviewer** | Claude for Codex work; Codex for Claude work | **No** | [`WORKER.md`](WORKER.md) Step 5b |
 | **Safety** | — | binds both | [`SAFETY.md`](SAFETY.md) |
@@ -109,7 +109,7 @@ For repos without a store file, fall back to a Linear scan for tickets carrying 
    when one prints a limit banner.
 3. Parse the `ORCHESTRATOR_RESULT_JSON` fence. No valid plan → record a `planner_error` and
    dispatch nothing (no worker, bookkeeping, pending plan or carried verdict).
-4. Dispatch `worker.sh` (Codex → Claude) in the item's Superset workspace terminal, with
+4. Dispatch `worker.sh` (Cursor → Codex → Claude) in the item's Superset workspace terminal, with
    same-run failover on limits.
 5. Persist usage for the next tick. Skip only when **no orchestrator** remains.
 
