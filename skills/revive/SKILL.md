@@ -95,8 +95,8 @@ and stop.
 **Protect the transcript if it's near expiry.** If `last_ts` is more than about 25 days old,
 copy the `.jsonl` to the scratchpad before doing anything else, and `touch` the original so
 the 30-day sweep can't delete it while you diagnose and wait for answers. If it's already
-gone, say so. The options are then a fresh session briefed from memex in the original cwd,
-or leaving it dead. Ask which.
+gone, say so. The options are then a fresh session briefed from memex in the original cwd
+(the "Transcript gone" fallback in step 4), or leaving it dead. Ask which.
 
 ## 2. Autopsy: why did it die?
 
@@ -201,6 +201,25 @@ Revive only after step 3 is answered. Start in the original **cwd** on the origi
   Verify it by the claude.ai banner. If reattach fails, fall back to `'claude','--resume','<uuid>','--remote-control','<title>'`
   the same way. If the launch doesn't reach the desktop (SSH can't
   always start GUI processes), give the user the exact command to run at the PC.
+- **Transcript gone: rebuild from memex.** Use this only after the user picks it; `--resume`
+  can't work without the `.jsonl`. memex's index is a set of search records, not a transcript,
+  so don't try to rebuild a `.jsonl` from it. Instead:
+  1. Read the conversation in order with `mcp__memex__session` (`session_id` = the UUID,
+     `machine` and `source_path` as `search` reported them). Page with `next_offset` and a
+     high `max_chars`. Read the start for the goal and the last ~100 records closely.
+  2. Check what survives outside the transcript: the cwd's `git status` and log, the files
+     it edited (scratchpad files are usually gone), and any artifact, PR or ticket URLs it
+     mentions. Note what's missing.
+  3. Write a brief to the scratchpad covering the goal, decisions made, current state
+     (shipped, verified, not verified), surviving files and URLs, what was lost, and the
+     user's last messages on the claude.ai thread that never got an answer (read them from the
+     thread page). Open with: "Rebuilt from memex after the original transcript was deleted;
+     check the state before acting."
+  4. Start it in the original cwd. Put the prompt before the flag, because `--remote-control`
+     takes an optional name:
+     `tmux new-session -d -s revive-<slug> -c <cwd> "claude \"\$(cat <brief>)\" --remote-control '<title>'"`.
+     Verify it the same way as the fallback (`/remote-control is active` with a new
+     `session_…` URL), then archive the old thread as in step 3 of the Remote Control steps.
 
 **If it died mid-turn** (`last_entry` is `tool_result` or `user_prompt`), don't let it
 blindly redo the last action. Make the revived session's first message say that it was
