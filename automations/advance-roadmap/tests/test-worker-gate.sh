@@ -233,6 +233,22 @@ assert s["used"] == "cursor", s
 assert s["limited"] and s["limited"][0]["provider"] == "cursor", s
 PY
 
+# A second worker.sh pass on the same run dir (qa-handoff.sh's finalize) keeps the earlier
+# pass's review log and rounds; a failover inside one pass clears them.
+seed_reviews() {
+  print -r -- '{"round": 1, "reviewer": "codex", "verdict": "clean"}' > "$TMP_ROOT/reviews.jsonl"
+  mkdir -p "$TMP_ROOT/reviews-rounds"; print -r -- "VERDICT: clean" > "$TMP_ROOT/reviews-rounds/round-1.txt"
+}
+seed_reviews
+WORKER_PROVIDERS="cursor" run_worker "" "$TMP_ROOT/status-finalize.json" || fail "finalize pass failed"
+[ -s "$TMP_ROOT/reviews.jsonl" ] || fail "a finalize pass deleted the build pass's review log"
+[ -s "$TMP_ROOT/reviews-rounds/round-1.txt" ] || fail "a finalize pass deleted the build pass's review rounds"
+seed_reviews
+FAKE_AUTH=1 WORKER_PROVIDERS="cursor codex" run_worker "" "$TMP_ROOT/status-failover-reviews.json" \
+  || fail "failover pass failed"
+[ ! -e "$TMP_ROOT/reviews.jsonl" ] || fail "a failed-over attempt's review log survived"
+[ ! -e "$TMP_ROOT/reviews-rounds" ] || fail "a failed-over attempt's review rounds survived"
+
 # Real usage.py live-limit CLI: echoed banner suppressed; is_error JSON counts on exit 0.
 cp "$TEST_DIR/lib/usage.py" "$TMP_ROOT/real-usage.py"
 banner=$'echoed prior log\nYou\'ve hit your usage limit. Resets 5pm.\n'
