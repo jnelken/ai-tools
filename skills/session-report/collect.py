@@ -14,8 +14,9 @@ to say what each one is doing.
 - A remote host's disk and memex index are out of reach, so its rows carry a
   tail of `agents read --host` and `memex: null`.
 
-Skips the terminal running this script and workspaces tagged `session-report`
-(the automation's own runs).
+Skips the terminal running this script, workspaces tagged `session-report`, and
+the dedicated workspace the scheduled runs use (id in
+~/.claude/automations/session-report/state/workspace-id).
 
 Usage: collect.py [--no-index] [--host NAME_OR_ID ...] [--out FILE]
        collect.py --digest FILE
@@ -37,6 +38,16 @@ import unblock as U  # noqa: E402
 
 HOME = os.path.expanduser("~")
 SELF_TAG = "session-report"
+STATE_DIR = os.path.join(HOME, ".claude", "automations", "session-report", "state")
+
+
+def own_workspace():
+    """The dedicated workspace the scheduled runs open their tabs in."""
+    try:
+        with open(os.path.join(STATE_DIR, "workspace-id")) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
 REMOTE_TAIL_CHARS = 4000
 
 
@@ -221,6 +232,7 @@ def workspace_meta(host):
 
 def collect(selectors, do_index):
     me = os.environ.get("PARADEV_TERMINAL_ID") or os.environ.get("SUPERSET_TERMINAL_ID")
+    own_ws = own_workspace()
     warnings = []
     if do_index:
         err = memex_index()
@@ -242,7 +254,7 @@ def collect(selectors, do_index):
         for ws in json.loads(snap.stdout).get("workspaces", []):
             wmeta = meta.get(ws["id"], {})
             tags = [t for t in (wmeta.get("tags") or "").split(",") if t]
-            if SELF_TAG in tags:
+            if SELF_TAG in tags or ws["id"] == own_ws:
                 continue
             for t in ws.get("terminals", []):
                 agent = t.get("agent") or {}

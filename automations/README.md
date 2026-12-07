@@ -32,7 +32,7 @@ runner: it runs `claude -p "/<skill> unattended" --permission-mode dontAsk` from
   "Unattended contract" section. Anything else leaves no marker, so the next trigger retries.
 - **Runtime files** live in `~/.claude/automations/<skill>/{logs,state,cwd}`, outside the deploy clone.
 - **Skill-backed so far:** `instruction-audit`, `wrapup-repos`.
-- **Paradev-scheduled:** `session-report` runs as a Paradev automation (two schedule triggers, `America/New_York`) instead of launchd, because it publishes a Claude Artifact and no headless `claude -p` run has done that; a Paradev run is a full interactive session. Its prompt is only `/session-report unattended`.
+- **Skill run in a Paradev tab:** `session-report` publishes a Claude Artifact, and headless `claude -p` has no Artifact tool (checked 2026-12-07), so its plist runs `launch.py` through `script-automation`. That opens `/session-report unattended` as an interactive Claude agent in a dedicated Paradev workspace. Paradev's own automations would fit, but they need the Pro plan.
 - **Prompt-backed, no skill:** `decisions-audit` (weekly audit of Jake's replies to Decisions blocks, run per Mac because memex only sees local sessions). Its `run.sh` runs `claude -p` with an explicit `dontAsk` allowlist, sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` so the Workflow can outlast headless's 10-minute background cap, and saves stdout as the report (headless `Write`/`Edit` rules did not apply).
 - **Script-backed (no model), for work that is not a skill:** the code stays in `automations/<name>/` and
   the plist runs `bin/script-automation <name> <script>`, which sets the PATH launchd lacks, logs to

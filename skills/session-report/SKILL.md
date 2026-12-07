@@ -5,7 +5,7 @@ description: >-
   Paradev terminals (all online hosts), read what each is doing from memex and its transcript, group
   them by goal in tables, republish the same artifact URL and DM Jake on Slack. Use for
   "/session-report", "what are all my sessions doing", "refresh the sessions report", or the
-  scheduled run (Paradev automation `session-report`, Mon 9:15 AM and Wed 2:00 PM ET).
+  scheduled run (launchd `com.jake.session-report`, Mon 9:15 AM and Wed 2:00 PM ET).
 allowed-tools: Read, Write, ToolSearch, Artifact, Bash(python3 -I ~/.claude/skills/session-report/collect.py *), Bash(python3 -I ~/.claude/skills/session-report/render.py *), Bash(python3 -I ~/.claude/skills/session-report/notify.py *), mcp__memex__session, mcp__memex__sessions, mcp__memex__show, mcp__memex__context, mcp__memex__search
 ---
 
@@ -19,13 +19,19 @@ Scripts live next to this file (stdlib Python, run with `python3 -I`):
 - `collect.py` refreshes the memex index, snapshots every online Paradev host, maps each local
   terminal to its exact Claude/Codex session id through Paradev's `host.db` (read-only), and pulls the
   memex label plus transcript excerpts. Remote hosts (jake2) have no memex index or host.db here, so
-  their rows carry a `paradev agents read` tail and `session_id: null`. It skips its own terminal and
-  workspaces tagged `session-report`. Host and transcript helpers are shared with
+  their rows carry a `paradev agents read` tail and `session_id: null`. It skips its own terminal, the
+  dedicated run workspace and workspaces tagged `session-report`. Host and transcript helpers are shared with
   `../unblock-sessions/unblock.py`.
 - `render.py` merges the collected rows with your grouping into the page. Every collected session
   lands in exactly one table; ids you leave out go to "Unassigned", unknown or repeated ids are
   dropped and listed in the page footer.
 - `notify.py` DMs Jake with his own Slack user token from Keychain (`slack-pr-review-user-token`).
+
+**Schedule.** `automations/session-report/` holds a launchd plist (Mon 9:15, Wed 14:00 local) that runs
+`launch.py`, which opens `/session-report unattended` as an interactive Claude tab in a dedicated
+project-less Paradev workspace (id in `~/.claude/automations/session-report/state/workspace-id`) and
+closes the previous run's tab. Not `claude -p`: headless runs have no Artifact tool. Not a Paradev
+automation: those need the Pro plan.
 
 `$ARGUMENTS`: `unattended` for the scheduled run (no questions; end with the `AUTOMATION_RESULT`
 line). Empty for on demand: same steps, and finish with a short Zen reply linking the artifact.
