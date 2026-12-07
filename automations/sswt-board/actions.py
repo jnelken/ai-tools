@@ -25,6 +25,7 @@ LOG = os.environ.get("SSWT_BOARD_ACTION_LOG", os.path.join(HOME, ".claude/automa
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 ALLOWED = {"focus", "post_pr", "send", "reap", "release", "clear_hold"}
 SEND_TIMEOUT_S = 30
+FOCUS_SETTLE_S = 0.7
 
 
 class Refused(Exception):
@@ -103,7 +104,9 @@ def typed_into(card, term_id, text, need_hash=None):
 
 
 def focus_commands(card):
-    """Prefer the current terminal's pane; the workspace deeplink is the fallback."""
+    """Open the workspace (the deeplink brings it to the front), then, for a session, focus its pane.
+    `panes focus` alone only moves the active pane inside a workspace the app is not showing."""
+    deeplink = ["open", f"superset://v2-workspace/{workspace_of(card)}"]
     if card.get("kind") == "session":
         try:
             snap = C.cli_snapshot(host_of(card))
@@ -112,10 +115,10 @@ def focus_commands(card):
                     for pane in tab.get("panes") or []:
                         if pane.get("terminalId") == card["id"]:
                             flags = [] if card["local"] else ["--host", card["host_id"]]
-                            return [[C.PARADEV, "panes", "focus", *flags, "--workspace", ws["id"], "--pane", pane["id"]]]
+                            return [deeplink, [C.PARADEV, "panes", "focus", *flags, "--workspace", ws["id"], "--pane", pane["id"]]]
         except (RuntimeError, ValueError):
             pass
-    return [["open", f"superset://v2-workspace/{workspace_of(card)}"]]
+    return [deeplink]
 
 
 def plan(card, action, payload):
@@ -194,15 +197,14 @@ def run_action(workspace_id, action, payload):
         board.refresh_soon()
         return {"ok": True, "commands": [], "note": note}
     outputs = []
-    for c in cmds:
+    for i, c in enumerate(cmds):
+        if action == "focus" and i:
+            time.sleep(FOCUS_SETTLE_S)  # let the app switch workspaces before the pane is focused
         rc, out, err = C.run(c, timeout=SEND_TIMEOUT_S if action in ("send", "post_pr", "focus") else 300)
         log(f"{label}: {json.dumps(c)} -> {rc}")
         outputs.append({"argv": c, "rc": rc, "out": (out + err).strip()[-2000:]})
-        if rc != 0 and action == "focus" and c[0] != "open":
-            fallback = ["open", f"superset://v2-workspace/{workspace_of(card)}"]
-            rc, out, err = C.run(fallback, timeout=SEND_TIMEOUT_S)
-            log(f"{label}: fallback {json.dumps(fallback)} -> {rc}")
-            outputs.append({"argv": fallback, "rc": rc, "out": (out + err).strip()[-2000:]})
+        if rc != 0 and action == "focus" and i:
+            continue  # the workspace is already in front; the pane step is best effort
         if rc != 0:
             board.refresh_soon()
             return {"ok": False, "error": f"{c[0]} failed ({rc}): {(err or out).strip()[:300]}", "outputs": outputs}

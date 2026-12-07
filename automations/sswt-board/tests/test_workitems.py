@@ -88,15 +88,16 @@ class Workitems(unittest.TestCase):
                         entry()
                 execute.assert_not_called()
 
-    def test_focus_prefers_the_sessions_actual_pane_and_falls_back_on_failure(self):
+    def test_focus_opens_the_workspace_then_the_sessions_actual_pane(self):
         c=self.cards()[0]; c.update(actions=['focus'],branch='feature')
         snapshot={'workspaces':[{'id':WS,'layout':{'tabs':[{'panes':[{'id':'pane-actual','terminalId':T1}]}]}}]}
+        deeplink=['open','superset://v2-workspace/'+WS]
         with mock.patch.object(C,'cli_snapshot',return_value=snapshot):
             cmds,_=actions.plan(c,'focus',{})
-            self.assertEqual(cmds,[[C.PARADEV,'panes','focus','--workspace',WS,'--pane','pane-actual']])
-            with mock.patch.object(board,'find_card',return_value=c), mock.patch.object(C,'run',side_effect=[(1,'','failed'),(0,'','')]) as run, \
-                 mock.patch.object(actions,'dry_run',return_value=False), mock.patch.object(actions,'log'):
+            self.assertEqual(cmds,[deeplink,[C.PARADEV,'panes','focus','--workspace',WS,'--pane','pane-actual']])
+            with mock.patch.object(board,'find_card',return_value=c), mock.patch.object(C,'run',side_effect=[(0,'',''),(1,'','failed')]) as run, \
+                 mock.patch.object(actions,'dry_run',return_value=False), mock.patch.object(actions,'log'), mock.patch.object(actions.time,'sleep'):
                 self.assertTrue(actions.run_action(c['id'],'focus',{})['ok'])
-                self.assertEqual(run.call_args_list[-1].args[0],['open','superset://v2-workspace/'+WS])
+                self.assertEqual([x.args[0] for x in run.call_args_list],cmds)
 
 if __name__=='__main__': unittest.main()
