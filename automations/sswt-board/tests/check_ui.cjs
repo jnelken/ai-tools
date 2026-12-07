@@ -28,15 +28,19 @@ const checkRefresh = require('./check_refresh.cjs');
       assert.match(await supa.innerText(), /turn failed/);
       assert.equal(await supa.evaluate(e => e.closest('.lane').dataset.col), 'orchestrating');
     }
-    // The pane lists a session's sibling tabs, not its own, and has no empty Tabs section.
+    // Facts open with host > workspace > tabs; the card's own tab says "(this session)"; no Tabs sections.
     const sess = await page.evaluate(() => { const c = SB.cards().find(x => x.kind === 'session' && (x.ws_terminals || []).length > 1);
       if (!c) return null; SB.selected = c.id; SB.pane.render(); const p = document.getElementById('pane');
-      return { heads: [...p.querySelectorAll('h3')].map(h => h.textContent), tabs: p.querySelectorAll('.tab').length,
-        want: c.ws_terminals.length - 1, ws: p.innerText.includes('workspace') };
+      return { heads: [...p.querySelectorAll('h3')].map(h => h.textContent), tabs: p.querySelectorAll('.where .l2').length,
+        want: c.ws_terminals.length, self: [...p.querySelectorAll('.where .l2')].filter(t => t.textContent.includes('(this session)')).length };
     });
-    if (sess) { assert(sess.heads.includes('Other tabs in this workspace')); assert.equal(sess.tabs, sess.want); assert(sess.ws); }
+    if (sess) {
+      assert(!sess.heads.some(h => /tabs/i.test(h)));
+      assert.equal(sess.tabs, sess.want);
+      assert.equal(sess.self, 1);
+    }
     assert(await page.evaluate(() => { SB.selected = SB.cards().find(x => x.kind === 'worktree').id; SB.pane.render();
-      return ![...document.querySelectorAll('#pane h3')].some(h => h.textContent === 'Tabs'); }));
+      return !document.querySelector('#pane .where .l2') && ![...document.querySelectorAll('#pane h3')].some(h => /tabs/i.test(h.textContent)); }));
     await page.evaluate(() => { SB.selected = null; SB.pane.render(); });
     const focus = page.locator('.card [data-act="focus"]').first();
     await focus.click();

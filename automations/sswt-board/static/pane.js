@@ -148,22 +148,19 @@
           "Send ", h("span", { class: "mono" }, reply.join(" ") || "…"))));
   }
 
-  // A session card shows its workspace's name and type; a workspace card is its own workspace.
-  // Vacant worktree cards have none.
-  function workspaceRow(c) {
-    if (!c.workspace_id || (c.kind !== "session" && c.kind !== "sswt")) return null;
-    const ws = c.workspace;
-    const n = (c.ws_terminals || c.terminals || []).length;
-    return ["workspace", [ws ? ws.name : c.name, ws && ws.type, `${n} tab${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ")];
-  }
-
-  // Session cards are one tab each, so they list only their siblings; no section when empty.
-  function tabsSection(c) {
-    const own = c.kind === "session" ? new Set((c.terminals || []).map((t) => t.id)) : new Set();
-    const tabs = (c.kind === "session" ? c.ws_terminals || [] : c.terminals || []).filter((t) => !own.has(t.id));
-    if (!tabs.length) return null;
-    return h("section", null, h("h3", null, c.kind === "session" ? "Other tabs in this workspace" : "Tabs"), tabs.map((t) => h("div", { class: "tab" },
-      h("span", { class: "tt" }, t.title || t.id), h("span", { class: "note" }, t.agent ? `${t.agent} ${t.state || ""}` : "shell"))));
+  // Host, workspace and the workspace's tabs as one unlabeled indented list. The card's own
+  // tab (session cards) is marked; vacant worktree cards have no workspace, so only the host.
+  function where(c) {
+    const ws = c.kind === "session" || c.kind === "sswt" ? c.workspace_id : null;
+    const own = new Set(c.kind === "session" ? (c.terminals || []).map((t) => t.id) : []);
+    const tabs = ws ? c.ws_terminals || c.terminals || [] : [];
+    const line = (l, ...kids) => h("div", { class: "tab l" + l }, ...kids);
+    return h("div", { class: "where" },
+      line(0, h("span", { class: "tt" }, [c.host, c.project].filter(Boolean).join(" · "))),
+      ws ? line(1, h("span", { class: "tt" }, [c.workspace ? c.workspace.name : c.name, c.workspace && c.workspace.type].filter(Boolean).join(" · "))) : null,
+      tabs.map((t) => h("div", { class: "tab l2" + (own.has(t.id) ? " self" : "") },
+        h("span", { class: "tt" }, (t.title || t.id) + (own.has(t.id) ? " (this session)" : "")),
+        h("span", { class: "note" }, t.agent ? `${t.agent} ${t.state || ""}` : "shell"))));
   }
 
   function facts(c) {
@@ -171,7 +168,7 @@
     const g = c.git;
     const rows = [
       ["stage", c.manual ? `${c.column_label} (✋ manual; derived ${c.derived})` : c.column_label],
-      ["host", [c.host, c.project].filter(Boolean).join(" · ")], workspaceRow(c), c.branch ? ["branch", c.branch] : null,
+      c.branch ? ["branch", c.branch] : null,
       pr ? ["PR", `#${pr.number} ${pr.state.toLowerCase()}${pr.isDraft ? " draft" : ""} → ${pr.baseRefName}`] : ["PR", c.closed_pr ? `closed #${c.closed_pr}` : "none"],
       pr && pr.checks ? ["CI", pr.checks] : null,
       pr && pr.reviewDecision ? ["review", pr.reviewDecision.toLowerCase().replace(/_/g, " ")] : null,
@@ -179,7 +176,8 @@
       c.manual && c.manual.reason ? ["hold", c.manual.reason] : null,
       ["activity", SB.ago(c.last_activity) + (SB.ago(c.last_activity) === "now" ? "" : " ago")],
     ].filter(Boolean);
-    return h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("span", { class: "k" }, k), h("span", { class: "v" }, v)]));
+    return h("div", null, where(c),
+      h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("span", { class: "k" }, k), h("span", { class: "v" }, v)])));
   }
 
   function actionsRow(c) {
@@ -209,7 +207,6 @@
       confirmBox(c),
       h("section", null, h("h3", null, "Actions"), actionsRow(c)),
       h("section", null, h("h3", null, "Facts"), facts(c)),
-      SB.evidence.block(c),
-      tabsSection(c)].filter(Boolean));
+      SB.evidence.block(c)].filter(Boolean));
   };
 })();

@@ -159,6 +159,9 @@ a { color: inherit; }
 .result { font-family: var(--mono); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line); }
 .result.err { border-color: var(--red); color: var(--red); }
 .tab { display: flex; gap: 6px; font-size: 11px; }
+.where { display: grid; gap: 3px; margin-bottom: 8px; }
+.tab.l1 { padding-left: 12px; } .tab.l2 { padding-left: 24px; }
+.tab.self .tt { font-weight: 600; }
 .tab .tt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Narrow (the Superset sidebar): the pane slides over the board from the right */
