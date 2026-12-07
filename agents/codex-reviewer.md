@@ -19,7 +19,13 @@ Expect these inputs from the caller:
 - Optional "do not re-report" lines.
 - Lens label for the log filename (use a filename-safe label).
 
-Run from the worktree (`cd <path>`). Set `LOG="$(git rev-parse --git-dir)/peer-review-<label>.log"` and resolve its directory to an absolute path for the returned `log:`. Set `REVIEW_MODEL=gpt-6.2-sol`, the current Sol release, and `REVIEW_EFFORT` to the caller's requested effort (default `high`). The explicit `model` override takes precedence over the everyday default in `~/.codex/config.toml`.
+Run from the worktree (`cd <path>`). Set `LOG="$(git rev-parse --git-dir)/peer-review-<label>.log"` and resolve its directory to an absolute path for the returned `log:`. Set `REVIEW_EFFORT` to the caller's requested effort (default `high`). Resolve the `gpt-latest-sol` alias before every review:
+
+```bash
+REVIEW_MODEL=$(python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/peer-review/scripts/resolve-model.py" gpt-latest-sol)
+```
+
+The resolver selects the newest current Sol advertised by the Codex model picker. If lookup fails, return `status: failed` with the resolver error and skip the review. The launch passes the resolved model ID explicitly so the everyday Codex default cannot select another model.
 
 Choose the scope or prompt and put its arguments in the Bash array `REVIEW_ARGS`:
 - Without focus or exclusion lines, use `--base <branch>` for base scope or `--uncommitted` for uncommitted scope.
@@ -43,7 +49,7 @@ Keep issuing polls until EXITED. Never end your turn while it runs, say "I'll wa
 
 Read the full log after exit. Take the effective model and effort only from header lines `model: …` and `reasoning effort: …`; report `unknown` for either absent value, never guess. If log/stderr says the workspace is out of credits or hit its usage limit, return `usage_limited`. If it shows a transient throttle instead (HTTP 429, `rate limit`, `tokens per minute`/`TPM`, `requests per minute`, "try again in …", or retries exhausted on such errors) and the review never produced a response, return `rate_limited` and add a `retry_after: <seconds>` line parsed from the log's "try again in …" hint (omit it if absent). Out-of-credits and usage-limit text always wins over a throttle match. Otherwise a nonzero exit means `failed`; include the last roughly 20 log lines verbatim inside the output block, labeled `reason:` / `log tail:`. For timeout, also include `reason: timeout`.
 
-Before returning `ok`, require the header's `model:` to match `REVIEW_MODEL` exactly. If it differs or is absent, return `status: failed` with `reason: wrong model <header value or unknown>`.
+Before returning `ok`, require the header's `model:` to match the resolved `REVIEW_MODEL` exactly. If it differs or is absent, return `status: failed` with `reason: wrong model <header value or unknown>`. A `codex` marker followed only by a runtime error is a failed review even if the CLI exited successfully.
 
 Normalize severity: Critical/High/P0/P1 → P1; Major/Medium/P2 → P2; Minor/nit/P3 → P3. Preserve every Codex finding and its claim faithfully; do not judge, filter, or deduplicate. Escape table pipes if needed. Triage belongs to the caller.
 

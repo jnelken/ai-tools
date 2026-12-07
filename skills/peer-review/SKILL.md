@@ -18,9 +18,9 @@ For addressing comments **already posted** on a GitHub PR by a bot reviewer, see
 
 ## Reviewer models and effort (defaults)
 
-Review rounds default to the latest **Sol** for Codex and **Opus** for Claude, both at **high** effort. Update the Codex reviewer pin when a new Sol release ships.
+Review rounds default to the latest **Sol** for Codex and **Opus** for Claude, both at **high** effort.
 
-- **Codex:** the `codex-reviewer` agent owns the current Sol model ID. It passes that ID with `-c model=…` on every call and requires an exact match in the review transcript before reporting success.
+- **Codex:** the `codex-reviewer` agent resolves `gpt-latest-sol` from the Codex model picker before launching each review. It passes the resolved model ID with `-c model=…` and requires an exact match in the review transcript before reporting success.
 - **Claude:** the latest Opus, via `model: opus` in `agents/claude-reviewer.md` (the alias tracks the latest).
 - **Effort:** high. The one documented exception is step 2's step-down to medium on a round 3+ that follows a P1-free round; never go below medium.
 
