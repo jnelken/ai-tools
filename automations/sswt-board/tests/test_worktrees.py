@@ -124,6 +124,44 @@ class Enumerate(Fixture):
         self.assertEqual(W.session_cwd(path), self.wt)
 
 
+class AgentWorktrees(unittest.TestCase):
+    QUIET = {"kind": "worktree", "agent_worktree": True, "needs_jake": [], "terminals": [], "ws_terminals": []}
+
+    def test_agent_kind_names_the_session_type(self):
+        for path, kind in (("/Users/j/code/woodrow/.claude/worktrees/agent-a83", "subagent"),
+                           ("/Users/j/.claude/jobs/fee5a2cd/tmp/ev-sort-bar", "job"),
+                           ("/private/tmp/claude-501/x/scratchpad/wt", "scratch"), ("/tmp/wt", "scratch"),
+                           ("/Users/j/code/worktrees/folio-platform-updates-dec-3", None)):
+            self.assertEqual(W.agent_kind(path), kind, path)
+            self.assertEqual(W.agent_path(path), kind is not None, path)
+
+    def test_quiet_agent_worktrees_hide_but_live_or_waiting_ones_show(self):
+        self.assertTrue(W.hidden_by_default(self.QUIET))
+        self.assertFalse(W.hidden_by_default(dict(self.QUIET, needs_jake=["decisions pending"])))
+        self.assertFalse(W.hidden_by_default(dict(self.QUIET, ws_terminals=[{"id": "t"}])))
+        self.assertFalse(W.hidden_by_default(dict(self.QUIET, terminals=[{"id": "t"}])))
+        self.assertFalse(W.hidden_by_default(dict(self.QUIET, kind="session")))  # a session card is a live tab
+        self.assertFalse(W.hidden_by_default(dict(self.QUIET, agent_worktree=False)))
+
+    def test_build_flags_and_labels_the_card(self):
+        cards = [dict(c["card"], complete=True) for c in json.loads((HERE / "fixtures" / "cards.json").read_text())[:1]]
+        cards[0].update(agent_worktree=True, agent_wt_kind="subagent", terminals=[])
+        out, _ = board.build([dict(cards[0])], {}, now=1)
+        card = next(c for col in out["columns"] for c in col["cards"])
+        self.assertTrue(card["agent_hidden"])
+        self.assertIn(("subagent worktree", "a"), card["chips"])
+        live = dict(cards[0], kind="session", agent="claude", terminals=[{"id": "t", "glyph": "", "state": "idle", "agent": "claude"}])
+        out, _ = board.build([live], {}, now=1)
+        card = next(c for col in out["columns"] for c in col["cards"])
+        self.assertFalse(card["agent_hidden"])
+        self.assertIn(("subagent worktree · claude", "a"), card["chips"])
+        asked = dict(cards[0], ask_user="Which SHA?", terminals=[])
+        out, _ = board.build([asked], {}, now=1)
+        card = next(c for col in out["columns"] for c in col["cards"])
+        self.assertTrue(card["needs_jake"])
+        self.assertFalse(card["agent_hidden"])
+
+
 class Classify(Fixture):
     def built(self, **git):
         c = dict(self.plain[0], complete=True, git=dict({"dirty": False, "net_new": "has", "post_pr_marks": False}, **git))

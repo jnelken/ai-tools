@@ -255,6 +255,8 @@ def chips(card):
     out = [(card.get("project") or "?", "m")]
     if card.get("worktree_kind", card.get("kind")) == "git_worktree":
         out.append(("git worktree", "b"))
+    if card.get("agent_worktree"):  # which kind of short-lived session this is, and its agent
+        out.append((f"{card.get('agent_wt_kind') or 'agent'} worktree" + (f" · {card['agent']}" if card.get("agent") else ""), "a"))
     if not card.get("local"):
         out.append((card.get("host") or "remote", "p"))
     pr = card.get("pr")

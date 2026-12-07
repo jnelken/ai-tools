@@ -183,6 +183,7 @@ def build(cards, overrides, now):
         card.update(column=col, derived=derived, manual=({"key": key, **kept} if kept else None))
         card["ticket"] = S.ticket_of(card)
         card["needs_jake"] = S.needs_jake(card)
+        card["agent_hidden"] = W.hidden_by_default(card)
         card["actions"] = S.actions_for(card)
         card["chips"] = S.chips(card)
         for target in card.get("targets") or []:

@@ -11,12 +11,12 @@
     { key: "vacant", param: "vacant", default: true, label: "Show worktrees without a session",
       hint: "Keep worktrees visible after their agent session ends" },
     { key: "agentwt", param: "agentwt", label: "Show agent worktrees",
-      hint: "Short-lived worktrees under .claude/worktrees, .claude/jobs/*/tmp, /tmp or a scratchpad" },
+      hint: "Quiet short-lived worktrees (.claude/worktrees, .claude/jobs/*/tmp, /tmp, a scratchpad). One that needs you or has a live tab always shows" },
   ];
 
   // Whether a card is on the board at all, before search and filters.
   S.shows = function (c) {
-    return (S.agentwt || !c.agent_worktree) && (S.vacant || c.kind !== "worktree");
+    return (S.agentwt || !c.agent_hidden) && (S.vacant || c.kind !== "worktree");
   };
 
   function save() {
@@ -48,7 +48,7 @@
     const btn = document.getElementById("settings");
     btn.setAttribute("aria-expanded", String(S.open));
     menu.hidden = !S.open;
-    const hidden = SB.data ? SB.cards().filter((c) => c.agent_worktree).length : null;
+    const hidden = SB.data ? SB.cards().filter((c) => c.agent_hidden).length : null;
     menu.replaceChildren(h("div", { class: "menu-title" }, "More settings"), ...TOGGLES.map((t) =>
       h("label", { class: "menu-row", title: t.hint },
         h("input", { type: "checkbox", checked: S[t.key], onchange: (e) => S.set(t.key, e.target.checked) }),

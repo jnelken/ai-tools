@@ -55,12 +55,33 @@ def plain_worktrees(root, owned):
             and w["branch"] not in C.ROOT_BRANCHES and real(w["path"]) not in owned and os.path.isdir(w["path"])]
 
 
-AGENT_PATH = re.compile(r"(/\.claude/worktrees/|/\.claude/jobs/[^/]+/tmp/|/scratchpad/|^/(private/)?tmp/)")
+AGENT_KINDS = [  # (type of agent worktree, path pattern); the first match wins
+    ("subagent", re.compile(r"/\.claude/worktrees/")),
+    ("job", re.compile(r"/\.claude/jobs/[^/]+/tmp/")),
+    ("scratch", re.compile(r"/scratchpad/|^/(private/)?tmp/")),
+]
+
+
+def agent_kind(path):
+    """'subagent' (.claude/worktrees), 'job' (.claude/jobs/*/tmp) or 'scratch' (a scratchpad or
+    /tmp) for a short-lived agent worktree, else None."""
+    for p in (path or "", real(path) or ""):
+        for kind, rx in AGENT_KINDS:
+            if rx.search(p + "/"):
+                return kind
+    return None
 
 
 def agent_path(path):
     """A short-lived agent worktree: Claude's subagent worktrees, a job's tmp, a scratchpad or /tmp."""
-    return bool(AGENT_PATH.search((path or "") + "/") or AGENT_PATH.search((real(path) or "") + "/"))
+    return agent_kind(path) is not None
+
+
+def hidden_by_default(card):
+    """An agent worktree card stays off the board unless 'Show agent worktrees' is on, except
+    when it needs Jake or has a live tab. A session card is a live tab by construction."""
+    return (bool(card.get("agent_worktree")) and card.get("kind") != "session" and not card.get("needs_jake")
+            and not (card.get("terminals") or card.get("ws_terminals")))
 
 
 def card_id(root_ws_id, path):
@@ -117,7 +138,7 @@ def cards_for(host, data, roots, owned, all_terms, binds, base):
             terms = [t for t in all_terms if inside(cwds.get(t["id"]), w["path"])]
             card = base(ws, proj, w["branch"], w["path"])
             ats = [(binds.get(t["id"]) or {}).get("at", 0) / 1000 for t in terms]
-            card.update(id=card_id(ws["id"], w["path"]), workspace_id=ws["id"], kind="git_worktree", name=w["branch"], agent_worktree=agent_path(w["path"]),
+            card.update(id=card_id(ws["id"], w["path"]), workspace_id=ws["id"], kind="git_worktree", name=w["branch"], agent_worktree=agent_path(w["path"]), agent_wt_kind=agent_kind(w["path"]),
                         terminals=terms, last_activity=max(ats + [index_mtime(w["path"])]))
             cards.append(card)
     return cards
