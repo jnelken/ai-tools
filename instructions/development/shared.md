@@ -26,6 +26,8 @@ record the information you can in the handoff and report the missing field. Upda
 ticket or model changes; preserve other sessions' entries and existing handoff notes. This is for
 substantive coding work, not read-only questions or assistant runtime jobs.
 
+**Never ask Jake whether to remove an `IN_PROGRESS.md` item, and do not put a removal in Decisions.** Judge it yourself and remove aggressively: an item that is done, landed, merged, stale, tracked elsewhere, obsolete, or one of this session's own entries once its work ends goes, with a one-line note in the report. Err away from caution, because leftover items cost Jake more than a wrong removal. Only an item leased by another live session stays.
+
 When the work is an open item already in that file, also lease the item so another session does
 not duplicate it: `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py claim --workspace <repo-root-or-worktree> --session <exact-session-id> --provider <provider> --match '<text unique to the item>'`.
 Exit 3 means a live session holds it: stop and tell Jake. A lease records only an expected finish
