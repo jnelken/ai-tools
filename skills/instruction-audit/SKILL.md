@@ -7,7 +7,7 @@ description: >-
   tokens saved and diffs against last month. Report-only; never edits instructions. Use for "audit my
   instructions", "what is eating my context", "instruction overhead", "token overhead check", or the
   monthly scheduled run (automation `instruction-audit`).
-allowed-tools: Read, ToolSearch, Bash(python3 ~/.claude/skills/instruction-audit/scripts/audit.py *), Bash(python3 ~/.ai-tools/bin/agent-profile resolve *), Bash(grep *), Bash(ls *), Bash(wc *), mcp__claude_ai_Slack__slack_send_message
+allowed-tools: Read, ToolSearch, Bash(python3 ~/.claude/skills/instruction-audit/scripts/audit.py *), Bash(python3 ~/.ai-tools/bin/agent-profile resolve *), Bash(grep *), Bash(ls *), Bash(wc *), Bash(~/.ai-tools/bin/slack-post *)
 ---
 
 # Instruction audit
@@ -58,8 +58,8 @@ It prints the report path. On demand, tell Jake the top findings and the path an
 
 ## 4. Post to Slack (unattended only)
 
-When `$ARGUMENTS` is `unattended` and `save` succeeded, post one message with
-`mcp__claude_ai_Slack__slack_send_message` (load it with ToolSearch first if it is not loaded).
+When `$ARGUMENTS` is `unattended` and `save` succeeded, post one message with the Bash command
+`~/.ai-tools/bin/slack-post --channel C0BAK0N631R --text '<message>'` (single-quote the message and avoid apostrophes; no Slack connector is loaded).
 
 - **Channel:** `#sandbox-jake`, id `C0BAK0N631R`. This is the test channel until Jake approves the format;
   then change this line to the real channel and id.

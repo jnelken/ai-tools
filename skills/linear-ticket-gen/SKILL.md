@@ -28,7 +28,7 @@ Turning feedback or a feature list into well-placed Linear issues: resolve the t
 
 ## Access
 
-Prefer MCP (`mcp__claude_ai_Linear__*` or `mcp__plugin_linear_linear__*`) if real issue tools are loaded. **Otherwise use the `linear` CLI — see [[linear-cli]], which owns the mechanics, the verified commands, and the silent-empty-result traps.** Don't hand-roll `curl`; `linear api '<graphql>'` already carries the auth.
+Claude Code projects normally have no Linear connector loaded (connectors are disabled in code projects), so **use the `linear` CLI — see [[linear-cli]], which owns the mechanics, the verified commands, and the silent-empty-result traps.** Don't hand-roll `curl`; `linear api '<graphql>'` already carries the auth.
 
 ```bash
 printenv | grep -i LINEAR            # check first — don't assume

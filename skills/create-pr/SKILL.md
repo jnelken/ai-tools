@@ -167,11 +167,11 @@ If no ticket is found and the base (step 2) is a `feature/*` trunk, look up the 
 Otherwise, proceed directly to creating a Linear issue without asking.
 
 ### Creating a Linear issue
-Use `mcp__claude_ai_Linear__list_teams` to find the team:
+Create the issue through [[linear-ticket-gen]] (the `linear` CLI is the normal path: Linear connectors are off in code projects). Find the team first:
 - Prefer a team with key `CON` or name `Engineering` — select it automatically without asking.
 - Otherwise show the list and ask the user which team to use.
 
-Use `mcp__claude_ai_Linear__save_issue` to create the issue:
+Create the issue with:
 - `team`: resolved team name or ID
 - `title`: the cleaned PR title (no ticket decoration)
 - `description`: 2-3 sentence summary + `\nBranch: <branch>\nPR: <url>` (omit PR line if creating before the PR exists)

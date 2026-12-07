@@ -20,8 +20,8 @@ Pick the lowest-maintenance path that can reliably complete the task with verifi
 2. **Use the REST API through `pup api <path>`** when `pup` has no subcommand for the
    operation (see Known Gaps). It reuses pup's auth and site, so prefer it to hand-written
    `curl`.
-3. **Use the Datadog MCP connector (`mcp__claude_ai_Datadog__*`) last**, only for product
-   surfaces with no `pup` equivalent.
+3. **The Datadog MCP connector is off in code projects.** For a product surface with no `pup`
+   equivalent, ask Jake to enable it for that session (`/mcp`).
 
 ## Folio's Datadog config: use `datadog-researcher`
 

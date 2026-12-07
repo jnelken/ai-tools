@@ -73,7 +73,7 @@ work. If a plan is copied, account for its unchecked threads as touched in this 
 
 A **pending decision**, **blocked work**, or **deferred promise** is not an item you keep holding until step 5 — hand it straight to step 4's `IN_PROGRESS.md` write. An **unfiled finding** is concrete, actionable work with no decision attached; it goes to Linear, same as before. The distinction is "does closing this out require someone's judgment?" — if yes, `IN_PROGRESS.md`; if no, file it and move on.
 
-**Retracted claims get verified, not remembered.** If you corrected yourself mid-session, the correction is only real if it landed in the artifact. Go read the artifact — `gh pr view <n> --json body`, `mcp__claude_ai_Linear__get_issue`, `mcp__claude_ai_Linear__list_comments` — and confirm the wrong claim is actually gone or annotated. A correction that exists only in chat is an **outstanding item**: the durable record still says the wrong thing, and whoever reads it next has no idea.
+**Retracted claims get verified, not remembered.** If you corrected yourself mid-session, the correction is only real if it landed in the artifact. Go read the artifact — `gh pr view <n> --json body`, `linear issue view <ID>` and its comments (see [[linear-cli]]) — and confirm the wrong claim is actually gone or annotated. A correction that exists only in chat is an **outstanding item**: the durable record still says the wrong thing, and whoever reads it next has no idea.
 
 This applies more broadly: **prefer the durable system over the conversation's own narrative.** The transcript is a record of what you believed at the time, and parts of it were superseded. Linear, GitHub, and the filesystem are what's actually true now.
 
@@ -141,18 +141,18 @@ planned tickets are retained after completion; preserve their details on merged 
 
 Follow [[linear-ticket-gen]] for access, ID resolution, and the state/cycle defaults (including the Triage trap). If Linear MCP tools aren't authenticated, that skill owns the fallback — don't re-derive it here.
 
-**Duplicate-check FIRST, before creating anything.** Run `mcp__claude_ai_Linear__list_issues` with a keyword query built from the finding's core terms, and read descriptions, not just titles. If an overlapping ticket exists, **comment on it** (`mcp__claude_ai_Linear__save_comment`) instead of filing a near-duplicate. Creating a second ticket for work someone already tracked is a worse outcome than a slightly-off comment.
+**Duplicate-check FIRST, before creating anything.** Search Linear (the `linear` CLI via [[linear-ticket-gen]]; connectors are off in code projects) with a keyword query built from the finding's core terms, and read descriptions, not just titles. If an overlapping ticket exists, **comment on it** (a Linear comment) instead of filing a near-duplicate. Creating a second ticket for work someone already tracked is a worse outcome than a slightly-off comment.
 
 Rules for what you file:
 
 - **Assign every ticket to the user.** `jake@concentro.io`, assignee id `20d3377a-786b-41e2-8308-3c7e1c07df2e`.
 - **Bundle by change, not by symptom.** Three findings that all get fixed by one edit and one deploy are **one ticket** — filing three means three restarts of the same work. Genuinely independent work gets its own ticket. Ask yourself: "would fixing these ship together?"
 - **Bodies carry the evidence, not a summary of it.** `file.ts:142` with the offending lines quoted; the verbatim error string; the measured number ("p99 3.4s across 812 requests, 2026-07-28"); the log excerpt; the PR/commit SHA. Someone picking this up cold in three weeks must not have to re-derive anything you already knew. "Investigate the slow query in the files route" is a failed ticket; the query, its plan, and its timing is a real one.
-- **Observability gaps get the `telemetry` label**, id `df76fea0-b81f-4c48-8068-c0f3a50271d0`. The separate `datadog` label exists for a different purpose — do not reach for it because the finding came from Datadog. Confirm label ids with `mcp__claude_ai_Linear__list_issue_labels` if anything looks off.
+- **Observability gaps get the `telemetry` label**, id `df76fea0-b81f-4c48-8068-c0f3a50271d0`. The separate `datadog` label exists for a different purpose — do not reach for it because the finding came from Datadog. Confirm label ids with the label list in [[linear-cli]] if anything looks off.
 - **If a ticket corrects an earlier claim, say so explicitly and date it.** e.g. "Correction (2026-07-30): the 2026-07-28 comment on CON-3271 said the rows were nulled by the migration. They were not — verified against prod, 19 rows still carry the old value."
 - **Never fabricate ticket content.** If you can't produce the evidence for a finding — the line number is gone, the log has rotated, the number was a guess — write *"evidence not captured; re-derive by <specific step>"* in the ticket. Inventing a plausible file:line is worse than admitting the gap, because it reads as verified.
 
-Create/update via `mcp__claude_ai_Linear__save_issue`. **Exception: tickets for a personal repo (team Dev, `jnelken` workspace — including every `## Ticket candidates` entry from [[wrapup-repos]]) go through [[jnelken-linear]]'s `jlin.py new --repo <dir>`**, which applies the required `repo/*` label; those are assigned to nobody, not to the Concentro id above. Record every identifier and URL you touched — step 5 reports them.
+Create/update through [[linear-ticket-gen]]. **Exception: tickets for a personal repo (team Dev, `jnelken` workspace — including every `## Ticket candidates` entry from [[wrapup-repos]]) go through [[jnelken-linear]]'s `jlin.py new --repo <dir>`**, which applies the required `repo/*` label; those are assigned to nobody, not to the Concentro id above. Record every identifier and URL you touched — step 5 reports them.
 
 ### 4. Write what still needs the human to IN_PROGRESS.md
 

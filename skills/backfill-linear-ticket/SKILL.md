@@ -36,7 +36,7 @@ Normalize any found ID to uppercase (e.g. `con-123` → `CON-123`).
 
 ### Step 3 — Create a Linear issue
 
-1. Use `mcp__claude_ai_Linear__list_teams` to get available teams.
+1. List the available teams through [[linear-ticket-gen]] (the `linear` CLI; connectors are off in code projects).
    - If a team with key `CON` or name `Engineering` exists, select it automatically without asking.
    - Otherwise show the list and ask the user which team to use.
 
@@ -44,7 +44,7 @@ Normalize any found ID to uppercase (e.g. `con-123` → `CON-123`).
    - `[CON-123] Title` → `Title`
    - `Title (CON-123)` → `Title`
 
-3. Use `mcp__claude_ai_Linear__save_issue` to create the issue:
+3. Create the issue through [[linear-ticket-gen]] (the `linear` CLI is the normal path: Linear connectors are off in code projects):
    - `team`: the resolved team name or ID
    - `title`: the cleaned title
    - `description`: 2-3 sentence summary of the change + `\nBranch: <branch>\nPR: <url>` (omit PR line if no PR exists)

@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Post one Slack message as Jake from the shell, without the claude.ai Slack connector.
+
+Uses the user token in Keychain service `slack-pr-review-user-token` (chat:write), the one
+automations/pr-review-batch/flush.py uses. Prints {"ok": true, "channel": ..., "ts": ...}.
+
+Usage: slack-post --channel C0BAK0N631R --text 'message' [--thread-ts TS] [--dry-run]
+       slack-post --channel U09K1SJTVSM --text-file message.md
+"""
+
+import argparse
+import getpass
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+TOKEN_SERVICE = "slack-pr-review-user-token"
+SLACK_API = os.environ.get("SLACK_POST_API", "https://slack.com/api").rstrip("/")
+
+
+def token():
+    user = os.environ.get("USER") or getpass.getuser()
+    res = subprocess.run(["security", "find-generic-password", "-s", TOKEN_SERVICE, "-a", user, "-w"],
+                         capture_output=True, text=True)
+    if res.returncode != 0 or not res.stdout.strip():
+        sys.exit(f"slack-post: no Slack token in Keychain service {TOKEN_SERVICE}")
+    return res.stdout.strip()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--channel", required=True, help="channel or user id")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--text")
+    src.add_argument("--text-file")
+    ap.add_argument("--thread-ts")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    text = a.text if a.text is not None else open(a.text_file, encoding="utf-8").read()
+    if not text.strip():
+        sys.exit("slack-post: empty message")
+    body = {"channel": a.channel, "text": text, "unfurl_links": False}
+    if a.thread_ts:
+        body["thread_ts"] = a.thread_ts
+    if a.dry_run:
+        print(json.dumps(body, ensure_ascii=False))
+        return
+    req = urllib.request.Request(f"{SLACK_API}/chat.postMessage", data=json.dumps(body).encode(), method="POST",
+                                 headers={"Authorization": f"Bearer {token()}",
+                                          "Content-Type": "application/json; charset=utf-8"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            out = json.loads(resp.read().decode())
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        sys.exit(f"slack-post: http: {e}")
+    if not out.get("ok"):
+        sys.exit(f"slack-post: slack: {out.get('error', 'not ok')}")
+    print(json.dumps({"ok": True, "channel": out.get("channel"), "ts": out.get("ts")}))
+
+
+if __name__ == "__main__":
+    main()

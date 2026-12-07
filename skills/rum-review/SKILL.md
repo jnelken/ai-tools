@@ -86,8 +86,8 @@ Wait for the user's response before proceeding.
 
 For each approved finding:
 
-1. Use `mcp__claude_ai_Linear__list_teams` to resolve the team if not provided via argument.
-2. Use `mcp__claude_ai_Linear__save_issue` to create the issue with:
+1. Resolve the team if not provided via argument, using [[linear-ticket-gen]] (the `linear` CLI is the normal path: Linear connectors are off in code projects).
+2. Create the issue the same way with:
    - **title**: the suggested issue title (or a refined version if the user indicated changes)
    - **description** (markdown):
      ```
