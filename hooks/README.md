@@ -2,6 +2,17 @@
 
 Symlinked into `~/.claude/hooks/` by `install.sh`. Each hook needs to be **wired up** in `~/.claude/settings.json` to actually fire — symlinking the script alone does nothing.
 
+## agent_tree.py
+
+A **Claude and Codex `SessionStart` + `PostToolUse` (Bash) hook** that keeps one global log of who started each agent session: `~/.claude/state/agent-tree/events.jsonl` (`AGENT_TREE_LOG` overrides). `SessionStart` appends a `boot` record (session id, source, cwd, machine, and the Paradev terminal/workspace ids from `PARADEV_*`/`SUPERSET_*`). `PostToolUse` appends a `spawn` record when a Bash call ran `paradev|superset workspaces create --agent`, `agents create`, `sessions create` or `terminals create --command claude|codex`, with the parent session/terminal and the child workspace and terminal ids parsed from the output. `Tree.origin()` resolves a session to `jake` (booted by hand, no spawn), `agent` (parent ids), or `unknown`. Automations without a hook call `agent_tree.record_spawn(label, command, output)`. `backfill [--days N]` replays recent Claude and Codex transcripts once (size:mtime index). Errors are swallowed; always exits 0. Used by `skills/session-report`. Tests: `skills/session-report/tests/`.
+
+```json
+"SessionStart": [{ "hooks": [{ "type": "command", "command": "python3 \"$HOME/.claude/hooks/agent_tree.py\" hook --harness claude", "timeout": 5 }] }],
+"PostToolUse":  [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "python3 \"$HOME/.claude/hooks/agent_tree.py\" hook --harness claude", "timeout": 5 }] }]
+```
+
+Codex: the same two events in `~/dotfiles/codex/hooks.json` with `--harness codex` (matcher `^Bash$`).
+
 ## codex-turn-activity.py
 
 A **Codex `UserPromptSubmit`, `Stop`, and `Interrupt` hook** that writes one JSON object per lifecycle event to `~/.codex/turn-activity.jsonl` and keeps the latest status for each session in `~/.codex/turn-state/<session_id>.json`. Status is `active` after prompt submission, `idle` after a stop, and `interrupted` after an interruption. Records include timestamps, event, status, session ID, turn ID, and working directory; prompt and response text are never logged.

@@ -5,7 +5,10 @@ Posts with Jake's own user token (Keychain service `slack-pr-review-user-token`,
 the one automations/pr-review-batch/flush.py uses; it has chat:write) to his
 DM with himself. Exit 0 and print the message ts on success.
 
-Usage: notify.py --url ARTIFACT_URL --summary "33 sessions · 9 goals · 1 blocked" [--dry-run]
+Also shows a Paradev desktop banner on this machine; clicking it opens the
+terminal that ran the report (skip with --no-desktop).
+
+Usage: notify.py --url ARTIFACT_URL --summary "33 sessions · 9 goals · 1 blocked" [--dry-run] [--no-desktop]
 """
 
 import argparse
@@ -36,6 +39,7 @@ def main():
     ap.add_argument("--url", required=True)
     ap.add_argument("--summary", required=True)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--no-desktop", action="store_true")
     a = ap.parse_args()
     text = f":clipboard: Open-sessions report updated: {a.summary}\n<{a.url}|Open the report>"
     if a.dry_run:
@@ -51,7 +55,12 @@ def main():
         sys.exit(f"notify: http: {e}")
     if not body.get("ok"):
         sys.exit(f"notify: slack: {body.get('error', 'not ok')}")
-    print(json.dumps({"ok": True, "channel": body.get("channel"), "ts": body.get("ts")}))
+    result = {"ok": True, "channel": body.get("channel"), "ts": body.get("ts")}
+    if not a.no_desktop:
+        res = subprocess.run(["paradev", "notifications", "show", "Session report updated", "--body", a.summary,
+                              "--json"], capture_output=True, text=True)
+        result["desktop"] = "shown" if res.returncode == 0 else (res.stderr or res.stdout).strip()[:200]
+    print(json.dumps(result))
 
 
 if __name__ == "__main__":

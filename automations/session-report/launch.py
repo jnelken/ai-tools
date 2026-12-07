@@ -19,6 +19,9 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "hooks"))
+import agent_tree  # noqa: E402
+
 STATE = os.path.expanduser("~/.claude/automations/session-report/state")
 PROMPT = "/session-report unattended"
 
@@ -45,7 +48,9 @@ def main():
             paradev("terminals", "close", "--local", "--workspace", ws, "--terminal", tid)
     print(f"start {PROMPT!r} in workspace {ws}")
     if not dry:
-        out = paradev("agents", "create", "--local", "--workspace", ws, "--agent", "claude", "--prompt", PROMPT)
+        args = ["agents", "create", "--local", "--workspace", ws, "--agent", "claude", "--prompt", PROMPT]
+        out = paradev(*args)
+        agent_tree.record_spawn("automation:session-report", "paradev " + " ".join(args), json.dumps(out))
         print(json.dumps(out)[:500])
 
 

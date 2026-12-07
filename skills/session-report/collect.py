@@ -36,6 +36,9 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "unblock-sessions"))
 import unblock as U  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "hooks"))
+import agent_tree as AT  # noqa: E402
+
 HOME = os.path.expanduser("~")
 SELF_TAG = "session-report"
 STATE_DIR = os.path.join(HOME, ".claude", "automations", "session-report", "state")
@@ -220,6 +223,40 @@ def remote_summary(host, ws_id, term_id):
 
 # --- Main -----------------------------------------------------------------------
 
+def role_of(wtype, branch, title):
+    """orchestrator: a root checkout (`local`) or a project-less session (`session`).
+    In a worktree: reviewer for review branches or review tabs, else worker."""
+    if wtype in ("local", "session"):
+        return "orchestrator"
+    if wtype == "worktree":
+        text = f"{branch or ''} {title or ''}".lower()
+        return "reviewer" if branch and branch.startswith("review/") or "review" in text else "worker"
+    return "unknown"
+
+
+def link_parents(rows):
+    """Attach each session's origin from the global agent tree (hooks/agent_tree.py):
+    who started it, Jake or another agent. Spawns that predate the hooks are first
+    backfilled from recent local transcripts (deduplicated in the log)."""
+    try:
+        AT.backfill_recent()
+    except OSError:
+        pass
+    tree = AT.Tree()
+    by_session = {r["session_id"]: r for r in rows if r.get("session_id")}
+    by_terminal = {r["terminal_id"]: r for r in rows}
+    for r in rows:
+        o = tree.origin(r.get("session_id"), r["terminal_id"], r["workspace_id"])
+        parent = by_terminal.get(o.get("parent_terminal_id")) or by_session.get(o.get("parent_session_id"))
+        if parent is r:
+            parent = None
+        r["origin"] = o["origin"]
+        r["origin_evidence"] = o.get("evidence")
+        r["parent_session_id"] = o.get("parent_session_id")
+        r["parent_label"] = o.get("parent_label")
+        r["parent_terminal_id"] = parent["terminal_id"] if parent else None
+
+
 def workspace_meta(host):
     res = U.superset("workspaces", "list", *host.snapshot_flags, check=False)
     try:
@@ -278,7 +315,11 @@ def collect(selectors, do_index):
                     "session_id": b.get("session_id"),
                     "bound_event": b.get("last_event"),
                     "bound_last_event_at": iso(b.get("last_event_at")),
+                    "workspace_type": wmeta.get("type"),
+                    "role": role_of(wmeta.get("type"), ws.get("branch"), t.get("title")),
                     "link": f"paradev://v2-workspace/{ws['id']}?terminalId={t['id']}",
+                    "web_url": (wmeta.get("webUrl") or f"https://app.paradev.com/workspaces/{ws['id']}")
+                               + f"?terminalId={t['id']}",
                 }
                 if host.local:
                     summary, path = local_summary(agent.get("id"), b)
@@ -290,6 +331,14 @@ def collect(selectors, do_index):
     mx = memex_sessions(sorted({r["session_id"] for r in rows if r.get("session_id")}))
     for r in rows:
         r["memex"] = mx.get(r.get("session_id")) if r["local"] else None
+    link_parents(rows)
+    open_ids = {r.get("session_id") for r in rows}
+    closed = sorted({r["parent_session_id"] for r in rows
+                     if r.get("parent_session_id") and r["parent_session_id"] not in open_ids})
+    labels = memex_sessions(closed)
+    for r in rows:
+        if r.get("parent_session_id") in labels and not r.get("parent_terminal_id"):
+            r["parent_closed_label"] = labels[r["parent_session_id"]].get("label")
     return {
         "generated_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "hosts": [{"name": h.name, "id": h.id, "local": h.local, "online": h.online} for h in hosts],
@@ -309,7 +358,7 @@ def digest(path):
     for s in data["sessions"]:
         mx = s.get("memex") or {}
         print("\n## " + " | ".join(str(x) for x in (
-            s["terminal_id"], s["host"], s["agent"], s["state"], s.get("project"), s.get("branch"),
+            s["terminal_id"], s["host"], s.get("role"), s["agent"], s["state"], s.get("project"), s.get("branch"),
             (s.get("session_id") or "remote")[:8])))
         print("title:", s.get("title"))
         if mx.get("label"):
@@ -317,6 +366,8 @@ def digest(path):
         for key, limit in (("first_prompt", 300), ("last_user_message", 400), ("final_message", 700)):
             if s.get(key):
                 print(f"{key}:", " ".join(trunc(s[key], limit).split()))
+        print("origin:", s.get("origin"), "| parent terminal:", s.get("parent_terminal_id") or "-",
+              "| parent session:", (s.get("parent_session_id") or "-")[:8], "|", s.get("origin_evidence"))
         if s.get("pending_tool_use"):
             print("pending_tool_use:", (s["pending_tool_use"] or {}).get("name"))
         if s.get("transcript_tail"):
