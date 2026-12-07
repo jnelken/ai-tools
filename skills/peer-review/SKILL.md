@@ -18,9 +18,9 @@ For addressing comments **already posted** on a GitHub PR by a bot reviewer, see
 
 ## Reviewer models and effort (defaults)
 
-Review rounds use the **latest sol** for Codex and the **latest Opus** for Claude, both at **high** effort. Name the tier, not a version: a newer model of that tier replaces the current one when it ships.
+Review rounds default to the latest **Sol** for Codex and **Opus** for Claude, both at **high** effort. Update the Codex reviewer pin when a new Sol release ships.
 
-- **Codex:** the latest sol (`gpt-6.1-sol` today). `codex review` has no `-m` flag and ignores `review_model`, so the `codex-reviewer` agent pins it with `-c model=<sol>` on every call. The `model` default in `~/.codex/config.toml` may be another tier for everyday work; without the pin a review silently runs on that tier (2026-11-23, folio-platform #89; once before on `gpt-6-astra`).
+- **Codex:** the `codex-reviewer` agent owns the current Sol model ID. It passes that ID with `-c model=…` on every call and requires an exact match in the review transcript before reporting success.
 - **Claude:** the latest Opus, via `model: opus` in `agents/claude-reviewer.md` (the alias tracks the latest).
 - **Effort:** high. The one documented exception is step 2's step-down to medium on a round 3+ that follows a P1-free round; never go below medium.
 
@@ -467,7 +467,7 @@ EOF
 
    | Reviewer | Reviewee / triage |
    | --- | --- |
-   | Codex `gpt-6.1-sol` · high effort | Claude Sonnet 5 · high effort |
+   | Codex `<recorded Sol model>` · high effort | Claude Sonnet 5 · high effort |
 
    Found one real bug: `groupKey` used `??`, which only falls back on null/undefined — so items with `label: ""` (rather than `null`) all collapsed into a single group and got hidden as spurious duplicates of one another. Fixed by falling back with `||` instead, added a regression test for the empty-string case, and re-ran the full suite clean (committed as `abc1234de`).
    ```
