@@ -611,6 +611,13 @@ class ReapTest(unittest.TestCase):
         self.assertEqual(out['status'],'reaped')
         self.assertFalse(self.wt.exists())
 
+    def test_malformed_provider_data_still_returns_structured_failure(self):
+        path=Path(self.transcripts[TERM][0])
+        path.write_text(json.dumps(dict(type='assistant',message='invalid record'))+'\n')
+        out=self.targeted('--check',rc=1)
+        self.assertFalse(out['ok']); self.assertFalse(out['retryable'])
+        self.assertTrue(self.wt.exists()); self.assertFalse(self.torn_down())
+
     def test_legacy_shell_success_is_verified(self):
         self.prepare()
         out=self.invoke([],command=['sh',str(SHELL),WS,str(self.root),str(self.wt),'feat',TERM,self.head])

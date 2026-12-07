@@ -530,8 +530,9 @@ def main():
                 out = sweep(args)
     except Refusal as exc:
         out = result(False, 'failed' if exc.failed else 'blocked', exc.retryable, str(exc), args.workspace)
-    except (OSError, ValueError, TypeError, KeyError) as exc:
-        out = result(False, 'failed', False, f'cannot verify safe cleanup: {exc}', args.workspace)
+    except Exception as exc:
+        # Malformed host/provider data must still honor the single-result CLI contract.
+        out = result(False, 'failed', False, f'cannot verify safe cleanup: {type(exc).__name__}: {exc}', args.workspace)
     print(json.dumps(out), flush=True)
     return 0 if out['ok'] else 1
 
