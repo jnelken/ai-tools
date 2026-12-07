@@ -74,7 +74,7 @@ def yesterday_activity(root, day):
 def repair_inputs(root):
     if not (root / "workqueue.sqlite3").is_file():
         return "scheduler database missing"
-    if (root / "session-hold.json").exists():
+    if scheduler.batch.shared.session_held(root):
         return "scheduler held"
     # Use the same controller lock as the quota tick so the scheduler cannot replace
     # the snapshot or wake time while this audit is repairing them.

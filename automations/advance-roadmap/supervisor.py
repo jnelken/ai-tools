@@ -99,6 +99,31 @@ def read_json(path):
         return None
 
 
+def session_held(root=None, now=None):
+    """True while session-hold.json pauses roadmap work.
+
+    A hold with an ISO-8601 `until` releases itself once that time passes: the file is renamed
+    to session-hold.released-<stamp>.json so a timed pause ("pause for today") needs no second
+    scheduler. A hold without `until`, or one that cannot be parsed, stays until removed."""
+    path = Path(root or ROOT) / "session-hold.json"
+    if not path.exists():
+        return False
+    until = (read_json(path) or {}).get("until")
+    try:
+        expires = datetime.fromisoformat(str(until)).timestamp()
+    except (TypeError, ValueError):
+        return True
+    if (time.time() if now is None else now) < expires:
+        return True
+    try:
+        path.rename(path.with_name(f"session-hold.released-{datetime.now().strftime('%Y%m%d-%H%M%S')}.json"))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return True
+    return False
+
+
 def run_records(stamps):
     out = {}
     try:

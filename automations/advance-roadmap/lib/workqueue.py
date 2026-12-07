@@ -359,20 +359,19 @@ def eligibility_fingerprint(repo, code, snapshot, skill_root):
 
 
 def no_item_fingerprint(repo, snapshot, code=None, skill_root=None):
-    """No-item inputs: scoped tickets, deployed HEAD and policy; not branch or dirty churn."""
+    """Inputs that can turn a clean no-work verdict into work: the repo's open tickets (plus the
+    blockers and directive carriers linearscope keeps), never repo HEAD or the policy docs.
+
+    A no-work verdict rests on ticket gates (attended-only, parked, waiting on Jake or another
+    ticket). Hashing HEAD and the skill docs woke every repo on each ai-tools commit and re-ran
+    a ~100k-token planner to restate the same skips. `code` and `skill_root` are accepted for
+    callers' compatibility and ignored; the weekly safety recheck covers anything else."""
     from linearscope import scope_issues
-    relevant = scope_issues(snapshot.get('issues', []), repo)
+    relevant = scope_issues(snapshot.get('issues', []), repo, open_only=True)
     inputs = [{k: i.get(k) for k in ('id', 'title', 'description', 'state', 'priority',
                                      'labels', 'blocked_by', 'human_comments_sha')}
               for i in sorted(relevant, key=lambda issue: issue['id'])]
-    value = {'issues': inputs}
-    if code is not None:
-        value['head'] = git(Path(code) / repo, 'rev-parse', 'HEAD')
-    if skill_root is not None:
-        skill_root = Path(skill_root)
-        policy_files = sorted([*skill_root.glob('*.md'), *(skill_root.parent / 'conductor').glob('*.md')])
-        value['policy'] = [(str(p.relative_to(skill_root.parent)), p.read_text()) for p in policy_files]
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps({'issues': inputs}, sort_keys=True).encode()).hexdigest()
 
 
 def human_inputs(plan, snapshot):

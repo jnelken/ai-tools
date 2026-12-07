@@ -194,6 +194,15 @@ fix cap.
      commits his WIP, or fixes the env var directly), and that live re-check — with the
      comment dedup above already preventing spam — is the whole point.
 
+   - **Gated on another ticket, a device in hand, or Jake's "not yet"** → encode the gate, no
+     comment and no `@jnelks` (nothing is being asked): `linear issue relation add DEV-N
+     blocked-by DEV-M` for each gating ticket, or `linear issue update DEV-N --add-label human-only`
+     (a phone, a vendor sign-in, a by-eye check only Jake can run), or `--add-label parked` (Jake
+     already decided not to build it yet). These come from the orchestrator's `blockers[]` entries with a `gate` (see
+     ORCHESTRATOR.md *Make every skip stick*). The scheduler drops such tickets without a model
+     call until the gate lifts; leaving the gate in prose re-runs a ~100k-token planner daily to
+     restate it. Add labels with the ticket's existing labels kept.
+
    Skip the CLI call if the ticket is already in the target state. This is a plain state
    change, not a label — it doesn't interact with `human-only` or an unconsumed `## Directive`
    marker. Never set either on a ROADMAP.md item with no backing Linear issue; there's no

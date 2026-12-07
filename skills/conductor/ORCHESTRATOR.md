@@ -600,6 +600,14 @@ an issue exists somewhere; read both, then pick one item by the prefer/skip rule
   count it among the items you report as considered. Log `skipped-human-only` plus the `DEV-N` id
   in run memory and move on. It's a flat workspace label that coexists with the issue's `repo/*`
   label, so check labels for both independently.
+- **`parked` is Jake's recorded "not yet", and also silent.** Treat it exactly like `human-only`:
+  drop it before triage, no comment, not counted as considered. Jake removes the label when he
+  wants it built.
+- **Linear's state is the ticket's status; don't re-verify it elsewhere.** `Done` means shipped and
+  any open state means not shipped. When triaging a gate or dependency, don't search git history,
+  branches or GitHub for the ticket id to confirm what Linear already says. (Step 0's
+  interrupted-run reconciliation and Step 2e's already-landed check are the exceptions: they look
+  for work Linear can't know about.)
 - **Scope going stale or changing is a `Needs Input` case, not a label.** Jake moves the ticket to
   `Needs Input` himself when its scope needs a rewrite before this skill should touch it — the same
   silent-skip bullet above covers it for *implementation*. The one thing you still do with a
@@ -651,6 +659,24 @@ and runs its own Step 2b directly — you never see them in triage.)
 
 If an issue lacks a repo label, name that as the blocker too: comment on that same issue and ask
 which repo it belongs to.
+
+### Make every skip stick
+
+The scheduler picks repos with no model call: it drops tickets in `Needs Input`, labeled
+`human-only` or `parked`, or with an open `blocked_by` relation. **A ticket you skip but leave
+eligible is a bug**: tomorrow's run pays for a full planner pass to restate the same skip. So every
+skip that only a person or another ticket can lift goes into `blockers[]` with a `gate` the worker
+encodes, instead of only appearing in `considered`:
+
+| Skip reason | `gate` | Worker writes |
+|---|---|---|
+| Depends on an unbuilt ticket (even if the dependency is only in prose) | `blocked-by:DEV-M` (comma-separate several) | `blocked-by` relation; no comment |
+| Needs a device in hand, a vendor sign-in, or an attended/visual check only Jake can do | `human-only` | label; no comment |
+| Jake already decided "not yet" / "don't build yet" | `parked` | label; no comment |
+| Waiting on Jake's decision or access grant | (none) | comment + `Needs Input`, as above |
+
+Only skips that can resolve on their own (dirty tree, red deploy, a transient outage) stay
+eligible. If a dependency ticket is in `Needs Input`, gate on it rather than restating why.
 
 ### Deduplicate scheduled-run pings
 

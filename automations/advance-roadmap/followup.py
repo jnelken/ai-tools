@@ -117,6 +117,31 @@ def repo_path(repo):
         return None
 
 
+NO_WORK_OUTCOMES = {"blocked-no-item", "nothing-qualified", "skipped-unchanged", "skipped-backoff",
+                    "skipped-quota", "skipped-superset"}
+
+
+def children_ran_worker(stamps):
+    """True when any run in `stamps` launched a worker (or its record is unreadable/missing)."""
+    wanted, seen = set(stamps), set()
+    try:
+        with open(ROOT / "runs.jsonl", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if row.get("stamp") in wanted:
+                    seen.add(row["stamp"])
+                    if row.get("outcome") in NO_WORK_OUTCOMES:
+                        continue  # bookkeeping-only, even when a worker posted blocker comments
+                    if row.get("worker") not in (None, "", "none") or row.get("worker_session"):
+                        return True
+    except OSError:
+        return True
+    return seen != wanted  # fail open: an unrecorded child may have done work
+
+
 def run_dir_for(stamp, external=None):
     """Resolved run dir for a stamp: external map entry, or $ROOT/runs/<stamp>."""
     external = external or {}
@@ -1793,7 +1818,13 @@ def scan(st):
         findings, quiet = followscan.tooling_scan(ROOT, children, cleanups, st.get("run_dirs"))
         files = followscan.corpus_files(ROOT, children, st.get("run_dirs"), stages=cleanups)
     try:
-        more, rejected = followanalyst.analyze(st, findings, files)
+        if st["stage"] != STAGES["cleanup"] and not children_ran_worker(st.get("children") or []):
+            # A no-work unit has no implementation transcript to analyze; the free deterministic
+            # scan above already covers its friction. Don't spend a model call restating it.
+            st["analyst"] = "skipped: no worker ran in this batch"
+            more, rejected = [], []
+        else:
+            more, rejected = followanalyst.analyze(st, findings, files)
     except Exception as e:  # optional analyst must never abort deterministic findings
         st["analyst"] = f"failed: {type(e).__name__}: {e}"
         more, rejected = [], []

@@ -19,6 +19,8 @@ SHADOW_DAYS = 7
 TRIAL_DAYS = 7
 # Two scheduled one-thread slots permit two attempts per repo/day. Resume attempts count too.
 MAX_ATTEMPTS_PER_REPO_DAY = 2
+# Unchanged tickets after a clean no-work verdict: recheck weekly, not daily (2026-12-07).
+NO_ITEM_RECHECK_S = 7 * DAY
 
 
 def digest(value):
@@ -119,9 +121,9 @@ def observe_completed(store, root):
                 # repetition count, though later input changes should wake the repo.
                 age = completed - prior.get('completed', 0)
                 count = prior.get('count', 0) + 1 if 0 <= age <= 24 * 3600 else 1
-                # A clean no-work result should not select this repo again on an
-                # hourly loop. Recheck after a bounded interval or any input change.
-                delay = 24 * 3600
+                # A clean no-work result should not select this repo again until one of
+                # its open tickets changes; a weekly recheck is the safety net.
+                delay = NO_ITEM_RECHECK_S
                 store.set('no_item_yield:' + repo, {'fingerprint': fingerprint, 'count': count,
                                                    'input_fingerprint': store.get('no_item_inputs_at_start:' + stamp),
                                                    'stamp': stamp, 'completed': completed,
@@ -440,7 +442,7 @@ def main():
                 decisions = policy(store, [r for r in repos if r not in live], snapshot)
                 record_shadow(store, decisions)
                 store.set('last_error', None)
-                held = (args.root / 'session-hold.json').exists()
+                held = batch.shared.session_held(args.root)
                 quota_driven = store.get('quota_scheduler_enabled', False)
                 if not held and not quota_driven:
                     advance_rollout(store, decisions)

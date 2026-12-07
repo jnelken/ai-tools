@@ -160,7 +160,10 @@ then `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.advance-r
 It has `RunAtLoad=false`; a bootstrap does not start a model or force a roadmap batch.
 A local `session-hold.json` under the automation root pauses live dispatch and promotion without
 claiming a scheduled slot; shadow observations may continue. Remove it when the implementation
-session finishes. An unloaded/disabled LaunchAgent must also be enabled and bootstrapped again.
+session finishes, or give it an ISO-8601 `"until"` (e.g. `"2026-12-08T00:00:00-05:00"` to pause for
+today): the first check after that time renames it to `session-hold.released-<stamp>.json` and work
+resumes on its own. Prefer this to `quota_scheduler.py --disable`, which leaves the shadow job free to
+auto-promote while the quota scheduler is off. An unloaded/disabled LaunchAgent must also be enabled and bootstrapped again.
 
 ### Schedule, concurrency, and recovery
 

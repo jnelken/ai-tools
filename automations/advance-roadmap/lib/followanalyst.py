@@ -362,7 +362,7 @@ def run_analyst(st, provider, prompt, sandbox):
         p = procrun.run(
             [CLAUDE, "-p", prompt, "--permission-mode", "plan",
              "--tools", "",
-             "--strict-mcp-config", "--mcp-config", "{}",
+             "--strict-mcp-config", "--mcp-config", "{\"mcpServers\": {}}",
              "--disallowedTools", CLAUDE_DENY_TOOLS,
              "--output-format", "json"],
             timeout=ANALYST_TIMEOUT_S, text=True, cwd=str(sandbox))

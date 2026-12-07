@@ -304,6 +304,17 @@ class FollowupTest(unittest.TestCase):
                 self.assertNotEqual(src.name, "review-markers.excerpt")
         self.assertTrue(followscan.added_markers(self.code / "demo", sha))
 
+    def test_analyst_gate_sees_worker_only_in_runs_that_did_work(self):
+        import followup as fu
+        fu.ROOT = self.root
+        rows = [{"stamp": "s1", "outcome": "blocked-no-item", "worker": "cursor", "worker_session": "x"},
+                {"stamp": "s2", "outcome": "blocked-no-item", "worker": "none"},
+                {"stamp": "s3", "outcome": "shipped", "worker": "codex"}]
+        (self.root / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.assertFalse(fu.children_ran_worker(["s1", "s2"]))
+        self.assertTrue(fu.children_ran_worker(["s1", "s3"]))
+        self.assertTrue(fu.children_ran_worker(["s1", "unrecorded"]))
+
     def test_path_ids_reject_traversal_and_hook_recovers_empty_dir(self):
         import followup as fu
         fu.ROOT = self.root

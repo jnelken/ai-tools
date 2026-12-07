@@ -62,7 +62,8 @@
         "properties": {
           "repo": { "type": "string" },
           "linear_id": { "type": ["string", "null"] },
-          "detail": { "type": "string" }
+          "detail": { "type": "string" },
+          "gate": { "type": ["string", "null"], "description": "Skip the worker encodes in Linear instead of commenting: 'blocked-by:DEV-M[,DEV-K]', 'human-only' or 'parked'." }
         }
       }
     },

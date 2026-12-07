@@ -271,7 +271,8 @@ def eligible_tickets(snapshot):
             continue
         labels = issue.get('labels') or []
         normalized_labels = {str(label).lower() for label in labels}
-        if normalized_labels & {'human-only', 'human only'}:
+        # Gates the planner would only restate: a human at a keyboard, or Jake's "not yet".
+        if normalized_labels & {'human-only', 'human only', 'parked'}:
             continue
         # Match the planner's feature-only policy before picking a repository.
         if 'code-health' in normalized_labels and 'do-next' not in normalized_labels:
@@ -370,7 +371,7 @@ def tick(root):
 
 def _tick(root):
     tick_started = time.time()
-    if (root / 'session-hold.json').exists():
+    if batch.shared.session_held(root):
         return 'held'
     code = batch.shared.code_dir()
     if not code:

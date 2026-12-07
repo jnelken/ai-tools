@@ -160,6 +160,7 @@ class QuotaSchedulerTest(unittest.TestCase):
             issue('DEV-6', 'c', 1, blocked_by=['DEV-404']),
             {**issue('DEV-7', 'd', 1), 'state': 'Needs Input'},
             {**issue('DEV-8', 'e', 1), 'labels': ['repo/e', 'human-only']},
+            {**issue('DEV-12', 'e', 1), 'labels': ['repo/e', 'parked']},
             {**issue('DEV-9', 'f', 1), 'state_type': 'completed'},
             {**issue('DEV-10', 'health', 1), 'labels': ['repo/health', 'code-health']},
             {**issue('DEV-11', 'urgent', 1), 'labels': ['repo/urgent', 'CODE-HEALTH', 'DO-NEXT']}]}

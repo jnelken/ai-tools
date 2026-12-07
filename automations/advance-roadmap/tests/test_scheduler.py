@@ -162,7 +162,7 @@ class SchedulerTest(unittest.TestCase):
             s.observe_completed(self.store, self.root)
             s.observe_completed(self.store, self.root)
         state = self.store.get('no_item_yield:a')
-        self.assertEqual((state['count'], state['not_before']), (2, 96400))
+        self.assertEqual((state['count'], state['not_before']), (2, 10000 + 7 * 86400))
         self.assertEqual(self.decide()['decision'], 'wait')
         self.write([{'id': 'DEV-1', 'labels': ['repo/a'], 'human_comments_sha': 'new'}])
         self.assertEqual(self.decide()['decision'], 'plan')
@@ -178,7 +178,7 @@ class SchedulerTest(unittest.TestCase):
             self.write([{'id': 'DEV-1', 'labels': ['repo/a'], 'title': 'changed'}])
             self.assertEqual(self.decide()['decision'], 'plan')
 
-    def test_no_item_fingerprint_tracks_both_feature_and_conductor_policy(self):
+    def test_no_item_fingerprint_ignores_policy_docs_and_head(self):
         skill = self.root / 'skills' / 'advance-roadmap'
         conductor = skill.parent / 'conductor'
         skill.mkdir(parents=True)
@@ -188,7 +188,19 @@ class SchedulerTest(unittest.TestCase):
         snapshot = json.loads(self.snapshot.read_text())
         original = q.no_item_fingerprint('a', snapshot, self.root / 'code', skill)
         (conductor / 'ORCHESTRATOR.md').write_text('changed')
-        self.assertNotEqual(original, q.no_item_fingerprint('a', snapshot, self.root / 'code', skill))
+        with patch.object(q, 'git', return_value='new HEAD'):
+            self.assertEqual(original, q.no_item_fingerprint('a', snapshot, self.root / 'code', skill))
+
+    def test_no_item_fingerprint_ignores_closed_tickets_but_tracks_open_ones(self):
+        self.write([{'id': 'DEV-1', 'labels': ['repo/a'], 'state_type': 'backlog'},
+                    {'id': 'DEV-2', 'labels': ['repo/a'], 'state_type': 'completed', 'title': 'old'}])
+        before = q.no_item_fingerprint('a', json.loads(self.snapshot.read_text()))
+        self.write([{'id': 'DEV-1', 'labels': ['repo/a'], 'state_type': 'backlog'},
+                    {'id': 'DEV-2', 'labels': ['repo/a'], 'state_type': 'completed', 'title': 'edited'}])
+        self.assertEqual(before, q.no_item_fingerprint('a', json.loads(self.snapshot.read_text())))
+        self.write([{'id': 'DEV-1', 'labels': ['repo/a'], 'state_type': 'backlog', 'state': 'Needs Input'},
+                    {'id': 'DEV-2', 'labels': ['repo/a'], 'state_type': 'completed', 'title': 'edited'}])
+        self.assertNotEqual(before, q.no_item_fingerprint('a', json.loads(self.snapshot.read_text())))
 
     def test_changed_no_item_fingerprint_is_not_held_by_older_eligibility_cache(self):
         fp = self.cached()['fingerprint']
@@ -196,7 +208,7 @@ class SchedulerTest(unittest.TestCase):
                                           'not_before': 20000})
         self.assertEqual(self.decide()['decision'], 'plan')
 
-    def test_completed_no_item_plan_waits_until_a_day_or_inputs_change(self):
+    def test_completed_no_item_plan_waits_a_week_or_until_tickets_change(self):
         stamp = '20261112-100001'
         self.planner_result(stamp)
         fp = self.decide()['fingerprint']
@@ -212,9 +224,10 @@ class SchedulerTest(unittest.TestCase):
             s.observe_completed(self.store, self.root)
         self.assertEqual(self.decide()['decision'], 'wait')
         self.assertEqual(s.policy(self.store, ['a'], self.snapshot, now=13601)[0]['decision'], 'wait')
-        self.assertEqual(s.policy(self.store, ['a'], self.snapshot, now=96401)[0]['decision'], 'plan')
+        self.assertEqual(s.policy(self.store, ['a'], self.snapshot, now=96401)[0]['decision'], 'wait')
+        self.assertEqual(s.policy(self.store, ['a'], self.snapshot, now=10001 + 7 * 86400)[0]['decision'], 'plan')
         with patch.object(q, 'git', return_value='new HEAD'):
-            self.assertEqual(self.decide()['decision'], 'plan')
+            self.assertEqual(self.decide()['decision'], 'wait')
 
     def test_skipped_unchanged_after_expired_no_item_backoff_stays_quiet(self):
         fp = self.decide()['fingerprint']

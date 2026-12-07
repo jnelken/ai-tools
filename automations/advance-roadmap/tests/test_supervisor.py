@@ -126,5 +126,36 @@ class SupervisorTest(unittest.TestCase):
         self.assertFalse((self.root / "logs").exists())        # a catch-up fire leaves no trace
 
 
+class SessionHoldTest(unittest.TestCase):
+    def setUp(self):
+        sys.path[:0] = [str(HERE), str(HERE / "lib")]
+        import supervisor
+        self.sup = supervisor
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root)
+
+    def hold(self, **fields):
+        (self.root / "session-hold.json").write_text(json.dumps({"reason": "test", **fields}))
+
+    def test_no_file_is_not_held(self):
+        self.assertFalse(self.sup.session_held(self.root))
+
+    def test_hold_without_until_stays(self):
+        self.hold()
+        self.assertTrue(self.sup.session_held(self.root, now=4e9))
+
+    def test_timed_hold_releases_itself_after_until(self):
+        self.hold(until="2026-12-08T00:00:00-05:00")
+        expires = datetime.fromisoformat("2026-12-08T00:00:00-05:00").timestamp()
+        self.assertTrue(self.sup.session_held(self.root, now=expires - 1))
+        self.assertFalse(self.sup.session_held(self.root, now=expires + 1))
+        self.assertFalse((self.root / "session-hold.json").exists())
+        self.assertEqual(len(list(self.root.glob("session-hold.released-*.json"))), 1)
+
+    def test_unparseable_until_stays_held(self):
+        self.hold(until="tomorrow")
+        self.assertTrue(self.sup.session_held(self.root, now=4e9))
+
+
 if __name__ == "__main__":
     unittest.main()

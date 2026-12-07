@@ -26,6 +26,13 @@ TOKENS_PY="$ROOT/lib/tokens.py"
 
 CLAUDE="${ADVANCE_ROADMAP_CLAUDE_BIN:-/Users/jake/.local/bin/claude}"
 AGENT="${ADVANCE_ROADMAP_AGENT_BIN:-/Users/jake/.local/bin/agent}"
+# Other CLIs (Grok's installer, 2026-12-06) can take over ~/.local/bin/agent. Without an explicit
+# override, use Cursor's own newest install whenever the shared name points anywhere else.
+if [ -z "${ADVANCE_ROADMAP_AGENT_BIN:-}" ] && [[ "${AGENT:A}" != */cursor-agent/versions/* ]]; then
+  for candidate in $HOME/.local/share/cursor-agent/versions/*/cursor-agent(NOn); do
+    AGENT="$candidate"; break
+  done
+fi
 CODEX="${ADVANCE_ROADMAP_CODEX_BIN:-/opt/homebrew/bin/codex}"
 
 CLAUDE_WORKER_MODEL="${ADVANCE_ROADMAP_CLAUDE_WORKER_MODEL:-$CLAUDE_WORKER_MODEL_DEFAULT}"
@@ -701,10 +708,13 @@ PY
   # An auth/login rejection happens before the agent starts and cannot produce a result.
   # Treat it like a missing CLI so a daily batch can use its next eligible provider.
   if [ "$rc" -ne 0 ] && [ ! -s "$out.last" ] && grep -Eiq \
-    'Authentication required|agent login|set CURSOR_API_KEY|not (logged|signed) in|failed to authenticate|API key is invalid|invalid (API )?key' \
+    'Authentication required|agent login|set CURSOR_API_KEY|not (logged|signed) in|failed to authenticate|API key is invalid|invalid (API )?key|create session|not trusted' \
     "$out" 2>/dev/null; then
     echo "(auth/startup failure for $provider — failing over)"
     MISSING="$MISSING $provider"
+    # Gate it for 6h so the next run routes around a broken CLI instead of re-launching the
+    # same provider on every retry of a saved plan (9 instant Cursor failures, 2026-12-06/07).
+    record_limit "$provider" "startup failure: $(grep -Eim1 'error|not (logged|signed) in|trusted' "$out" | cut -c1-200); resets in 6h"
     if [ "${ADVANCE_ROADMAP_INCREMENTAL:-0}" = 1 ]; then used="$provider"; final_rc="$rc"; break; fi
     continue
   fi

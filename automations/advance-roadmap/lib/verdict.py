@@ -337,7 +337,10 @@ def cmd_save(a):
 
 
 def blocker_key(b):
-    return b.get("linear_id") or f'{b.get("repo")}:{b.get("detail")}'
+    key = b.get("linear_id") or f'{b.get("repo")}:{b.get("detail")}'
+    # A newly gated ticket is fresh bookkeeping even if a prose blocker was posted for it before:
+    # the worker still has to write the relation or label that lets the scheduler skip it.
+    return f'{key}|gate={b["gate"]}' if b.get("gate") else key
 
 
 def cmd_noop_check(a):
