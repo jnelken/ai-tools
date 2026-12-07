@@ -1,398 +1,538 @@
 #!/usr/bin/env python3
-"""Reap Superset sessions whose work is done: a ⛏️ sign-off, or a merged PR.
+"""Reap completed local workspaces through one fail-closed eligibility gate.
 
-Launched once a day (10:00) by launchd (com.jake.reap-sswts). For every Claude tab
-on this machine whose transcript ends on a ⛏️ sign-off that is at least
---grace-min old (default 60), and that is idle, with nothing typed since:
+reap.py [--dry-run] [--grace-min N]
+reap.py --workspace ID [--expected-head FULL_SHA] [--expected-pr OWNER/REPO#N]
+        [--caller-terminal EXACT_ID] [--check] [--automatic]
 
-- A verified handoff's tab-only sign-off closes just that tab after the grace period,
-  even when a successor is working in the same workspace. It never tears down the
-  workspace in that sweep.
-- sswt (a worktree workspace): tear down the whole workspace with
-  self-destruct's teardown.sh, but only if every other tab in it is also a
-  ⛏️ Claude tab or an idle shell prompt, the tree is clean, the branch's PR is
-  MERGED (none OPEN), HEAD is the commit that PR carried, and no gitignored
-  IN_PROGRESS.md would be lost. The ⛏️ is a model's claim; these checks are
-  what actually gate the delete.
-  Merge-driven pass (Jake, 2026-12-02: "always reap completed work"): an sswt none of
-  whose tabs signed off ⛏️ is still reaped when every Claude tab is idle with no
-  transcript activity for --grace-min, the rest are idle shell prompts, and the same
-  gates hold (clean tree, branch's PR MERGED, none OPEN, HEAD carried by it). That
-  covers a PR announced to #pr-review, which merges long after its run ended. Root
-  checkouts are never touched by this pass.
-- root checkout (type != worktree, the project's own path, or main/master):
-  close the tab's terminal only, like /self-destruct in a root checkout. The workspace is never touched.
-
-Anything that fails a check is logged and left alone. Local host only.
-
-    reap.py [--dry-run] [--grace-min N]
-    reap.py --workspace ID [--check] [--dry-run]   # one workspace, for the sswt board's Reap
-
---workspace skips the sign-off and grace checks (Jake clicked Reap) but keeps every other
-gate: a worktree, no tab busy, and worktree_blocker. It prints the gate checklist as JSON;
---check stops there and never tears down.
-
-Env (tests): REAP_SSWTS_NOW (epoch seconds), REAP_SSWTS_TEARDOWN (script path).
+Sweep, board and legacy shell callers all reach remove_workspace. Checks never
+remove anything. Automatic callers use grace and cannot exempt a terminal.
 """
-
 import argparse
 import datetime as dt
 import fcntl
-import glob
+import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import sqlite3
 import subprocess
 import sys
 import time
 
-HOME = os.path.expanduser("~")
-STATE = os.path.join(HOME, ".claude", "state")
-TEARDOWN = os.environ.get(
-    "REAP_SSWTS_TEARDOWN",
-    os.path.join(HOME, ".claude", "skills", "self-destruct", "scripts", "teardown.sh"),
-)
-PR_LEDGER = os.path.join(STATE, "pr-review-posted.jsonl")
-TAIL_BYTES = 2 * 1024 * 1024
-REAPABLE = "⛏"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from terminal_policy import bindings, classify, reconcile
+
+HOME = os.path.expanduser('~')
+STATE = os.path.join(HOME, '.claude', 'state')
+PR_LEDGER = os.path.join(STATE, 'pr-review-posted.jsonl')
 HANDOFF_SIGNOFF = "⛏️ Handoff complete — this tab is reapable"
-SHELL_PROMPT = re.compile(r"^\S+@\S+:")  # zsh's idle-prompt tab title: user@host:path
-ROOT_BRANCHES = {"main", "master"}
+ROOT_BRANCHES = {'main', 'master'}
+SHA = re.compile(r'[0-9a-f]{40}(?:[0-9a-f]{24})?')
 
 
-def log(msg):
-    print(f"{dt.datetime.now():%F %T} {msg}", flush=True)
+class Refusal(Exception):
+    def __init__(self, reason, retryable=False, failed=False):
+        super().__init__(reason)
+        self.retryable, self.failed = retryable, failed
 
 
-def run(*cmd, cwd=None, check=False):
-    res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
-    if check and res.returncode != 0:
-        raise RuntimeError(f"{' '.join(cmd[:4])}…: {(res.stderr or res.stdout).strip()[:300]}")
+def log(message):
+    print(f'{dt.datetime.now():%F %T} {message}', file=sys.stderr, flush=True)
+
+
+def run(*cmd, check=True):
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Refusal(f'{cmd[0]} unavailable: {exc}', retryable=True) from exc
+    if check and res.returncode:
+        raise Refusal(f'{" ".join(cmd[:4])} failed: {(res.stderr or res.stdout).strip()[:300]}', retryable=True)
     return res
 
 
 def sjson(*args):
-    return json.loads(run("superset", *args, "--json", check=True).stdout)
-
-
-# --- Transcripts -------------------------------------------------------------
-
-def bindings():
-    """terminal_id -> transcript path, from every org's host.db."""
-    out = {}
-    for db in glob.glob(os.path.join(HOME, ".superset", "host", "*", "host.db")):
-        try:
-            conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-            rows = conn.execute(
-                "select terminal_id, transcript_path, agent_session_id from terminal_agent_bindings"
-            ).fetchall()
-            conn.close()
-        except sqlite3.Error:
-            continue
-        for term, path, session in rows:
-            if not path and session:
-                hits = glob.glob(os.path.join(HOME, ".claude", "projects", "*", f"{session}.jsonl"))
-                path = max(hits, key=os.path.getmtime) if hits else None
-            if path:
-                out[term] = path
-    return out
-
-
-def tail_entries(path):
-    with open(path, "rb") as f:
-        size = os.path.getsize(path)
-        if size > TAIL_BYTES:
-            f.seek(size - TAIL_BYTES)
-            f.readline()
-        lines = f.read().decode("utf-8", "replace").splitlines()
-    entries = []
-    for line in lines:
-        try:
-            entries.append(json.loads(line))
-        except json.JSONDecodeError:
-            pass
-    return entries
-
-
-def final_signoff(path):
-    """(glyph_line, epoch) of the transcript's last turn when it ends on assistant
-    text, else (None, None). Any later user entry (a prompt or a tool result)
-    means the session moved on."""
-    last = None
-    for e in tail_entries(path):
-        if e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta"):
-            last = e
-    if not last or last.get("type") != "assistant":
-        return None, None
-    texts = [
-        b.get("text", "")
-        for b in last.get("message", {}).get("content") or []
-        if isinstance(b, dict) and b.get("type") == "text"
-    ]
-    lines = [ln.strip() for ln in "\n".join(texts).splitlines() if ln.strip()]
-    if not lines:
-        return None, None
-    ts = last.get("timestamp")
     try:
-        when = dt.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
-    except (AttributeError, ValueError):
-        when = os.path.getmtime(path)
-    return lines[-1], when
+        data = json.loads(run('superset', *args, '--json').stdout)
+        return data['data'] if isinstance(data, dict) and 'data' in data else data
+    except ValueError as exc:
+        raise Refusal('host service returned invalid JSON; restore host service', True) from exc
 
 
-# --- Git / GitHub checks -----------------------------------------------------
-
-def repo_slug(root):
-    url = run("git", "-C", root, "remote", "get-url", "origin").stdout.strip()
-    m = re.search(r"github\.com[:/](.+?)(?:\.git)?$", url)
-    return m.group(1) if m else None
-
-
-def worktree_blocker(wt, root, branch):
-    """None if the worktree is safe to tear down, else (reason, pr_number)."""
-    if not os.path.isdir(wt):
-        return "worktree folder missing", None
-    status = run("git", "-C", wt, "status", "--porcelain")
-    if status.returncode or status.stdout.strip():
-        return ("git status failed" if status.returncode else "uncommitted changes"), None
-    stashes = run("git", "-C", wt, "stash", "list", "--format=%gs")
-    if stashes.returncode:
-        return "stash lookup failed", None
-    if any(entry.startswith((f"On {branch}:", f"WIP on {branch}:"))
-           for entry in stashes.stdout.splitlines()):
-        return "branch has stashed changes", None
-    for rel in (".claude/IN_PROGRESS.md", "IN_PROGRESS.md"):
-        if os.path.exists(os.path.join(wt, rel)) and run("git", "-C", wt, "check-ignore", "-q", rel).returncode == 0:
-            return f"gitignored {rel} would be lost", None
-    slug = repo_slug(root)
-    if not slug:
-        return "origin is not a GitHub repo", None
-    res = run("gh", "pr", "list", "--repo", slug, "--head", branch, "--state", "all",
-              "--json", "number,state,headRefOid", "--limit", "20")
-    if res.returncode != 0:
-        return f"gh pr list failed: {res.stderr.strip()[:120]}", None
-    bases = run("gh", "pr", "list", "--repo", slug, "--base", branch, "--state", "open",
-                "--json", "number", "--limit", "1")
-    if bases.returncode:
-        return "open dependent PR lookup failed", None
-    try:
-        prs, dependents = json.loads(res.stdout), json.loads(bases.stdout)
-    except json.JSONDecodeError:
-        return "PR lookup returned invalid data", None
-    if not isinstance(prs, list) or not isinstance(dependents, list):
-        return "PR lookup returned incomplete data", None
-    if dependents:
-        return "an OPEN PR uses this branch as base", None
-    if any(p["state"] == "OPEN" for p in prs):
-        return "branch has an OPEN PR", None
-    merged = [p for p in prs if p["state"] == "MERGED"]
-    if not merged:
-        return "no MERGED PR for the branch", None
-    head = run("git", "-C", wt, "rev-parse", "HEAD").stdout.strip()
-    for p in merged:
-        if p["headRefOid"] == head:
-            return None, (slug, p["number"])
-    for p in merged:
-        shas = run("gh", "api", f"repos/{slug}/pulls/{p['number']}/commits", "--paginate", "--jq", ".[].sha").stdout.split()
-        if head in shas:
-            return None, (slug, p["number"])
-    return "HEAD has commits no merged PR carried", None
+def objects(value, label):
+    if not isinstance(value, list) or any(not isinstance(v, dict) or not v.get('id') for v in value):
+        raise Refusal(f'{label} returned incomplete data', True)
+    if len({v['id'] for v in value}) != len(value):
+        raise Refusal(f'{label} returned duplicate IDs', True)
+    return value
 
 
-def drop_ledger_entry(slug, number, dry):
-    if not os.path.exists(PR_LEDGER):
-        return
-    with open(PR_LEDGER, encoding="utf-8") as f:
-        lines = f.readlines()
-    keep = []
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except json.JSONDecodeError:
-            keep.append(line)
-            continue
-        if not (e.get("repo") == slug and e.get("pr") == number):
-            keep.append(line)
-    if len(keep) != len(lines) and not dry:
-        with open(PR_LEDGER, "w", encoding="utf-8") as f:
-            f.writelines(keep)
-
-
-# --- Sweep -------------------------------------------------------------------
-
-def last_activity(path):
-    """Epoch of the transcript's last user or assistant entry (None if there is none)."""
-    when = None
-    for e in tail_entries(path):
-        if e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta"):
-            try:
-                when = dt.datetime.fromisoformat(e["timestamp"].replace("Z", "+00:00")).timestamp()
-            except (KeyError, AttributeError, ValueError):
-                pass
-    return when
-
-
-def classify_terminal(t, bind, now, grace, glyph_required=True):
-    """('reapable', label) | ('shell', None) | ('blocker', reason).
-    glyph_required=False is the merge-driven pass: an idle Claude tab with no
-    transcript activity for `grace` counts, whatever it last said."""
-    agent = t.get("agent")
-    if not agent:
-        if SHELL_PROMPT.match(t.get("title") or ""):
-            return "shell", None
-        return "blocker", f"non-agent tab {t.get('title')!r}"
-    if agent.get("id") != "claude":
-        return "blocker", f"{agent.get('id')} tab"
-    if agent.get("state") != "idle":
-        return "blocker", f"claude {agent.get('state')}"
-    path = bind.get(t["id"])
-    if not path or not os.path.exists(path):
-        return "blocker", "no transcript"
-    if not glyph_required:
-        when = last_activity(path)
-        if when is None:
-            return "blocker", "no transcript activity"
-        if now - when < grace:
-            return "blocker", f"active {int((now - when) / 60)}m ago"
-        return "reapable", "merge-driven"
-    line, when = final_signoff(path)
-    if not line or not line.startswith(REAPABLE):
-        return "blocker", f"last line {(line or '')[:30]!r}"
-    if now - when < grace:
-        return "blocker", f"⛏️ only {int((now - when) / 60)}m old"
-    return "reapable", line
-
-
-def sweep(dry, grace_min):
-    now = float(os.environ.get("REAP_SSWTS_NOW") or time.time())
-    grace = grace_min * 60
-    me = os.environ.get("SUPERSET_TERMINAL_ID")
-    snap = sjson("snapshot")
-    meta = {w["id"]: w for w in sjson("workspaces", "list", "--local")}
-    roots = {p["id"]: p.get("path") for p in sjson("projects", "list", "--local")}
-    bind = bindings()
-
-    for ws in snap.get("workspaces", []):
-        terms = [t for t in ws.get("terminals", []) if t["id"] != me]
-        verdicts = {t["id"]: classify_terminal(t, bind, now, grace) for t in terms}
-        reapable = [t for t in terms if verdicts[t["id"]][0] == "reapable"]
-        handoffs = [t for t in reapable if verdicts[t["id"]][1] == HANDOFF_SIGNOFF]
-        if handoffs:
-            for t in handoffs:
-                log(f"{'DRY ' if dry else ''}close handoff tab: {ws.get('project') or '-'}/{ws.get('name')} [{t.get('title')}]")
-                if not dry:
-                    res = run("superset", "terminals", "close", "--workspace", ws["id"], "--terminal", t["id"], "--local")
-                    if res.returncode != 0:
-                        log(f"  close failed: {(res.stderr or res.stdout).strip()[:200]}")
-            # Never turn a tab-only handoff marker into workspace deletion in this sweep.
-            continue
-        merge_driven = False
-        if not reapable:
-            verdicts = {t["id"]: classify_terminal(t, bind, now, grace, glyph_required=False) for t in terms}
-            reapable = [t for t in terms if verdicts[t["id"]][0] == "reapable"]
-            merge_driven = bool(reapable)
-        if not reapable:
-            continue
-        w = meta.get(ws["id"], {})
-        name = w.get("name") or ws.get("name")
-        root = roots.get(w.get("projectId"))
-        wt = w.get("worktreePath")
-        branch = w.get("branch") or ws.get("branch")
-        is_root = (
-            w.get("type") != "worktree" or not wt or not root
-            or os.path.realpath(wt) == os.path.realpath(root) or branch in ROOT_BRANCHES
-        )
-
-        if is_root:
-            if merge_driven:
-                continue
-            for t in reapable:
-                log(f"{'DRY ' if dry else ''}close root tab: {ws.get('project') or '-'}/{name} [{t.get('title')}]")
-                if not dry:
-                    res = run("superset", "terminals", "close", "--workspace", ws["id"], "--terminal", t["id"], "--local")
-                    if res.returncode != 0:
-                        log(f"  close failed: {(res.stderr or res.stdout).strip()[:200]}")
-            continue
-
-        blockers = [v[1] for v in verdicts.values() if v[0] == "blocker"]
-        if blockers:
-            log(f"skip {ws.get('project') or '-'}/{name}: other tab not reapable ({blockers[0]})")
-            continue
-        reason, pr = worktree_blocker(wt, root, branch)
-        if reason:
-            log(f"skip {ws.get('project') or '-'}/{name}: {reason}")
-            continue
-        sha = run("git", "-C", wt, "rev-parse", "HEAD").stdout.strip()
-        log(f"{'DRY ' if dry else ''}reap {ws.get('project') or '-'}/{name}: {branch} (#{pr[1]} merged{', merge-driven' if merge_driven else ''}) @ {sha[:9]}")
-        drop_ledger_entry(pr[0], pr[1], dry)
-        env = dict(os.environ, SELF_DESTRUCT_DELAY="0")
-        if dry:
-            env.update(SELF_DESTRUCT_DRY_RUN="1", SELF_DESTRUCT_LOG="/dev/stdout")
-        subprocess.run(["sh", TEARDOWN, ws["id"], reapable[0]["id"], root, wt, branch, sha], env=env)
-
-
-def reap_one(ws_id, dry, check):
-    """The board's one-click Reap: gates for one workspace, then the sweep's teardown."""
-    ws = next((w for w in sjson("snapshot").get("workspaces", []) if w["id"] == ws_id), {})
-    w = next((x for x in sjson("workspaces", "list", "--local") if x["id"] == ws_id), None)
+def context(ws_id):
+    snapshot = sjson('snapshot')
+    workspaces = objects(sjson('workspaces', 'list', '--local'), 'workspaces list')
+    projects = objects(sjson('projects', 'list', '--local'), 'projects list')
+    if not isinstance(snapshot, dict):
+        raise Refusal('workspace snapshot missing', True)
+    snapshots = objects(snapshot.get('workspaces'), 'snapshot')
+    w = next((w for w in workspaces if w['id'] == ws_id), None)
     if not w:
-        print(json.dumps({"ok": False, "gates": [["workspace on this Mac", False, "not found"]]}))
-        return 1
-    root = {p["id"]: p.get("path") for p in sjson("projects", "list", "--local")}.get(w.get("projectId"))
-    wt, branch, terms = w.get("worktreePath"), w.get("branch"), ws.get("terminals", [])
-    is_root = (w.get("type") != "worktree" or not wt or not root
-               or os.path.realpath(wt) == os.path.realpath(root) or branch in ROOT_BRANCHES)
-    busy = [t.get("title") for t in terms if (t.get("agent") or {}).get("state") in ("working", "starting", "blocked")
-            or (not t.get("agent") and not SHELL_PROMPT.match(t.get("title") or ""))]
-    reason, pr = ("root checkout", None) if is_root else worktree_blocker(wt, root, branch)
-    gates = [["worktree, not a root checkout", not is_root, wt or "-"],
-             ["no tab working, waiting or running a command", not busy, f"busy: {busy[0]!r}" if busy else f"{len(terms)} tab(s) idle"],
-             ["clean tree, nothing to lose, PR merged, none open, HEAD carried", reason is None,
-              reason or f"{pr[0]}#{pr[1]} merged"]]
-    ok = all(g[1] for g in gates)
-    print(json.dumps({"ok": ok, "workspace": ws_id, "branch": branch, "gates": gates}), flush=True)
-    if check or not ok:
-        return 0 if ok else 1
-    sha = run("git", "-C", wt, "rev-parse", "HEAD").stdout.strip()
-    log(f"{'DRY ' if dry else ''}reap {ws.get('project') or '-'}/{w.get('name')}: {branch} (#{pr[1]} merged, board) @ {sha[:9]}")
-    drop_ledger_entry(pr[0], pr[1], dry)
-    env = dict(os.environ, SELF_DESTRUCT_DELAY="0")
-    if dry:
-        env.update(SELF_DESTRUCT_DRY_RUN="1", SELF_DESTRUCT_LOG="/dev/stdout")
-    if terms:
-        subprocess.run(["sh", TEARDOWN, ws_id, terms[0]["id"], root, wt, branch, sha], env=env)
-    else:  # teardown.sh needs a tab; with none, call the script it hands off to
-        env.update(REAP_DRY_RUN=env.get("SELF_DESTRUCT_DRY_RUN", ""))
-        subprocess.run(["sh", os.path.join(os.path.dirname(TEARDOWN), "reap-workspace.sh"), ws_id, root, wt, branch, "", sha], env=env)
-    return 0
+        raise Refusal('workspace not found on this Mac; verify target ID')
+    snap = next((w for w in snapshots if w['id'] == ws_id), None)
+    try:
+        terms = reconcile(snap, sjson('terminals', 'list', '--workspace', ws_id, '--local'), ws_id)
+        bind = bindings(HOME)
+    except ValueError as exc:
+        raise Refusal(str(exc), True) from exc
+    root = next((p.get('path') for p in projects if p['id'] == w.get('projectId')), None)
+    return dict(workspace=ws_id, root=root, wt=w.get('worktreePath'), branch=w.get('branch'),
+                project=w.get('projectId'), type=w.get('type'), terms=terms, bindings=bind,
+                last_activity=w.get('lastActivityAt'))
+
+
+def identity(c):
+    return tuple(c[k] for k in ('workspace', 'project', 'type', 'root', 'wt', 'branch'))
+
+
+def is_root(c):
+    return (c['type'] != 'worktree' or not c['wt'] or not c['root']
+            or os.path.realpath(c['wt']) == os.path.realpath(c['root']) or c['branch'] in ROOT_BRANCHES)
+
+
+def git(path, *args):
+    return run('git', '-C', path, *args).stdout.strip()
+
+
+def registrations(root):
+    data = git(root, 'worktree', 'list', '--porcelain', '-z')
+    return [dict(line.split(' ', 1) if ' ' in line else (line, '')
+                 for line in block.split('\0') if line) for block in data.split('\0\0') if block]
+
+
+def local_proof(c, head):
+    root, wt, branch = c['root'], c['wt'], c['branch']
+    if is_root(c) or not branch:
+        raise Refusal('root checkout or incomplete worktree identity; only tab closure is allowed')
+    if any(os.path.islink(p) or os.path.realpath(p) != os.path.abspath(p) for p in (root, wt)):
+        raise Refusal('root/worktree path is a symlink or alias; verify canonical identity')
+    if not os.path.isdir(wt):
+        raise Refusal('worktree folder missing; inspect recovery journal')
+    if git(root, 'rev-parse', '--show-toplevel') != root or git(wt, 'rev-parse', '--show-toplevel') != wt:
+        raise Refusal('root or worktree target identity changed')
+    # git can return .git relative to -C; resolve it against that checkout.
+    common = git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    if common != os.path.join(root, '.git') or git(wt, 'rev-parse', '--path-format=absolute', '--git-common-dir') != common:
+        raise Refusal('root is not the primary checkout or worktree belongs to another repository')
+    rows = [r for r in registrations(root) if r.get('worktree') == wt]
+    if len(rows) != 1 or rows[0].get('branch') != f'refs/heads/{branch}' or rows[0].get('HEAD') != head:
+        raise Refusal('worktree registration, branch or HEAD changed')
+    if 'locked' in rows[0] or 'prunable' in rows[0]:
+        raise Refusal('worktree is locked or prunable; inspect it manually')
+    if git(wt, 'rev-parse', 'HEAD') != head or git(root, 'rev-parse', f'refs/heads/{branch}') != head:
+        raise Refusal('expected HEAD changed; re-evaluate the new work')
+    environment_files(wt)
+    if git(wt, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'):
+        raise Refusal('uncommitted changes; preserve or finish the work')
+    for rel in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer'):
+        path = git(wt, 'rev-parse', '--git-path', rel)
+        if os.path.exists(path if os.path.isabs(path) else os.path.join(wt, path)):
+            raise Refusal('git operation in progress; finish it first')
+    for entry in git(wt, 'stash', 'list', '--format=%gs').splitlines():
+        match = re.match(r'^(?:On|WIP on) ([^:]+):', entry)
+        if not match:
+            raise Refusal('unclassified stash may belong to this worktree; preserve and classify it')
+        if match[1] == branch:
+            raise Refusal('branch has stashed changes; preserve or finish the work')
+    for rel in ('.claude/IN_PROGRESS.md', 'IN_PROGRESS.md'):
+        p = Path(wt, rel)
+        if p.exists() and run('git', '-C', wt, 'check-ignore', '-q', rel, check=False).returncode == 0:
+            raise Refusal(f'gitignored {rel} would be lost; preserve the handoff')
+    owners(c)
+
+
+def environment_files(wt):
+    """Inspect names only in the root and indexed source directories, never dependency trees.
+
+    Git's non-force removal still deletes ignored files. Local environment files
+    need an explicit secret-file procedure; ordinary reap authorization cannot waive it.
+    """
+    tracked = set(git(wt, 'ls-files', '-z').split('\0')) - {''}
+    directories = {Path(wt)}
+    dependencies = {'node_modules', 'vendor', '.venv', 'venv', '.git'}
+    for rel in tracked:
+        path = Path(rel)
+        if dependencies.intersection(path.parts):
+            continue
+        directories.update(Path(wt) / parent for parent in path.parents)
+    for directory in sorted(directories):
+        if directory.is_symlink() or not directory.is_dir():
+            continue
+        for entry in directory.iterdir():
+            name = entry.name
+            if not (name == '.env' or name.startswith('.env.') or name in ('.envrc', '.envrc.local', 'env.local')
+                    or name.endswith(('.env', '.env.local'))):
+                continue
+            rel = str(entry.relative_to(wt))
+            if rel in tracked and name.endswith(('.example', '.sample', '.template')):
+                continue  # indexed templates are recoverable source, not local env files
+            raise Refusal(f'local environment file {rel} would be deleted; preserve it outside the worktree '
+                          'or use an explicitly approved secret-file procedure')
+
+
+def owners(c):
+    """Only proven unrelated pending ownership can be ignored. Never edit owner state."""
+    needles = [c['workspace'], c['wt'], c['branch']]
+    needles += [r.get('agent_session_id') for tid, r in c['bindings'].items()
+                if tid in {t['id'] for t in c['terms']}]
+    for rel in ('.claude/IN_PROGRESS.md', 'IN_PROGRESS.md'):
+        path = Path(c['root'], rel)
+        if not path.exists():
+            continue
+        content = path.read_text()
+        for block in re.split(r'(?=^- \[|^<!-- agent-work:)', content, flags=re.M):
+            if '- Lease:' in block or (re.search(r'^- \[ \]', block, re.M)
+                                      and any(n and n in block for n in needles)):
+                raise Refusal('pending owner/lease in primary IN_PROGRESS.md; settle ownership first')
+    queue = Path(os.environ.get('ADVANCE_ROADMAP_ROOT', Path(HOME, '.claude/automations/advance-roadmap')))
+    db = queue / 'workqueue.sqlite3'
+    if db.exists():
+        try:
+            with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as conn:
+                for (raw,) in conn.execute("select plan from work where state != 'done'"):
+                    plan = json.loads(raw)
+                    if not isinstance(plan, dict) or not plan.get('branch'):
+                        raise Refusal('unclassified pending work owner; reconcile work queue')
+                    if plan['branch'] == c['branch']:
+                        raise Refusal('branch has a pending work owner; finish or release it')
+        except (sqlite3.Error, ValueError) as exc:
+            raise Refusal(f'pending owner lookup failed: {exc}', True) from exc
+    for path in sorted(Path(c['root']).parent.glob('.advance-roadmap/pending-plan*.json')):
+        saved = json.loads(path.read_text())
+        plan = saved.get('orchestrator') or saved
+        if not isinstance(plan, dict) or not plan.get('branch') or plan['branch'] == c['branch']:
+            raise Refusal('pending assignment owns or may own this branch; reconcile it first')
+
+
+def merged_pr(c, head, expected_pr=None):
+    url = git(c['root'], 'config', '--get', 'remote.origin.url')
+    match = re.search(r'github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$', url)
+    if not match:
+        raise Refusal('origin is not a GitHub repo')
+    slug = match[1]
+    if expected_pr and expected_pr.rsplit('#', 1)[0].lower() != slug.lower():
+        raise Refusal('expected PR repository does not match workspace origin')
+    def prs(*flags):
+        try:
+            data = json.loads(run('gh', 'pr', 'list', '--repo', slug, *flags, '--json',
+                                  'number,state,headRefOid,headRefName', '--limit', '100').stdout)
+        except ValueError as exc:
+            raise Refusal('PR lookup returned invalid data', True) from exc
+        if not isinstance(data, list) or any(not isinstance(p, dict) or not isinstance(p.get('number'), int)
+                                             or p.get('state') not in ('OPEN', 'CLOSED', 'MERGED') for p in data):
+            raise Refusal('PR lookup returned incomplete data', True)
+        if len(data) == 100:
+            raise Refusal('PR lookup truncated; inspect all branch PRs')
+        return data
+    history = prs('--head', c['branch'], '--state', 'all')
+    if prs('--base', c['branch'], '--state', 'open'):
+        raise Refusal('an OPEN PR uses this branch as base')
+    if any(p['state'] == 'OPEN' for p in history):
+        raise Refusal('branch has an OPEN PR')
+    merged = [p for p in history if p['state'] == 'MERGED'
+              and p.get('headRefName') == c['branch']
+              and (not expected_pr or p['number'] == int(expected_pr.rsplit('#', 1)[1]))]
+    if not merged:
+        raise Refusal('no MERGED PR for the branch matching expected PR' if expected_pr else 'no MERGED PR for the branch')
+    remote = git(c['root'], 'ls-remote', '--heads', 'origin', f'refs/heads/{c["branch"]}')
+    if remote and remote.split()[0] != head:
+        raise Refusal('branch has unpushed commits or remote HEAD changed; reconcile it first')
+    for p in merged:
+        if p.get('headRefOid') == head:
+            return slug, p['number']
+        carried = run('gh', 'api', f'repos/{slug}/pulls/{p["number"]}/commits', '--paginate', '--jq', '.[].sha').stdout.split()
+        if head in carried:
+            return slug, p['number']
+    raise Refusal('HEAD has commits no merged PR carried; expected HEAD must be published and merged')
+
+
+def terminal_proof(c, automatic, grace_min, caller=None):
+    now = float(os.environ.get('REAP_SSWTS_NOW') or time.time())
+    verdicts = {}
+    if automatic and not c['terms']:
+        activity = c.get('last_activity')
+        if not isinstance(activity, (float, int)) or activity <= 0:
+            raise Refusal('no terminal or workspace activity proof for automatic grace')
+        if now - activity / 1000 < grace_min * 60:
+            raise Refusal('workspace active within grace period', True)
+    for term in c['terms']:
+        row = c['bindings'].get(term['id'], {})
+        if row.get('workspace_id', c['workspace']) != c['workspace']:
+            raise Refusal('terminal binding workspace identity differs from target')
+        try:
+            verdicts[term['id']] = classify(term, c['bindings'], HOME, now,
+                grace_min * 60 if automatic else 0,
+                lambda tid: sjson('terminals', 'read', '--workspace', c['workspace'], '--terminal', tid,
+                                  '--local', '--max-lines', '150'), caller=None if automatic else caller)
+        except (ValueError, OSError) as exc:
+            reason = str(exc)
+            raise Refusal(reason, any(s in reason for s in ('within grace', ' working', ' starting'))) from exc
+    return verdicts
+
+
+def evaluate(ws_id, head=None, expected_pr=None, caller=None, automatic=False, grace_min=60, expected=None):
+    c = context(ws_id)
+    gates = [['worktree, not a root checkout', False, c['wt'] or '-'],
+             ['no tab working, waiting or running a command', False, 'not checked'],
+             ['clean tree, nothing to lose, PR merged, none open, HEAD carried', False, 'not checked']]
+    try:
+        if is_root(c):
+            raise Refusal('root checkout; only tab closure is allowed')
+        if expected and identity(c) != identity(expected):
+            raise Refusal('workspace target identity changed; inspect the new target')
+        gates[0][1] = True
+        verdicts = terminal_proof(c, automatic, grace_min, caller)
+        if any(v[1] == HANDOFF_SIGNOFF for v in verdicts.values()):
+            raise Refusal('tab-only handoff marker; close that exact tab, preserve the workspace')
+        gates[1][1:] = [True, f'{len(c["terms"])} terminal(s) verified']
+        head = head or git(c['wt'], 'rev-parse', 'HEAD')
+        if not SHA.fullmatch(head):
+            raise Refusal('expected HEAD must be a full commit SHA')
+        local_proof(c, head)
+        pr = merged_pr(c, head, expected_pr)
+        # Network and transcript reads can take time. Local identity/state is checked last too.
+        local_proof(c, head)
+        gates[2][1:] = [True, f'{pr[0]}#{pr[1]} merged @ {head}']
+        return c, head, pr, result(True, 'eligible', False, 'all safety gates passed', ws_id, gates, branch=c['branch'])
+    except Refusal as exc:
+        next(g for g in gates if not g[1])[2] = str(exc)
+        return c, head, None, result(False, 'blocked', exc.retryable, str(exc), ws_id, gates)
+
+
+def result(ok, status, retryable, reason, workspace=None, gates=None, **extra):
+    return dict(ok=ok, status=status, retryable=retryable, reason=reason,
+                workspace=workspace, gates=gates or [], **extra)
+
+
+def journal(c, head, pr, stage, recovery):
+    path = Path(STATE, 'reap-recovery.jsonl')
+    with path.open('a') as stream:
+        stream.write(json.dumps(dict(workspace=c['workspace'], root=c['root'], worktree=c['wt'],
+                                    branch=c['branch'], head=head, pr=pr, stage=stage,
+                                    recovery_ref=recovery, at=time.time())) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    return str(path)
+
+
+def drop_ledger_entry(slug, number):
+    path = Path(PR_LEDGER)
+    if not path.exists():
+        return
+    # Serialize with the ledger writer's lock rather than rewriting other sessions' entries.
+    with open(os.path.join(STATE, 'pr-review-queue.lock'), 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise Refusal('PR ledger lock busy; workspace removed, reconcile the retained ledger entry',
+                          failed=True) from exc
+        keep = []
+        for line in path.read_text().splitlines(keepends=True):
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                keep.append(line)
+                continue
+            if not (entry.get('repo') == slug and entry.get('pr') == number):
+                keep.append(line)
+        temporary = path.with_name(path.name + '.reap-tmp')
+        temporary.write_text(''.join(keep))
+        os.replace(temporary, path)
+
+
+def absent(c):
+    return not os.path.lexists(c['wt']) and not any(r.get('worktree') == c['wt'] for r in registrations(c['root']))
+
+
+def remove_workspace(c, head, pr, args):
+    """Single owner of workspace removal: sweep, --workspace, and the shell delegate here.
+
+    Never force-remove a worktree. Keep a durable recovery ref before removing the
+    directory; archive only after git confirms removal. Delete the branch by CAS.
+    """
+    if args.dry_run:
+        return result(True, 'eligible', False, 'dry run; all safety gates passed', c['workspace'])
+    recovery = f'refs/reap-recovery/{hashlib.sha256(c["workspace"].encode()).hexdigest()[:16]}/{head}'
+    started = False
+    try:
+        # Refresh everything, pinning the identity and HEAD chosen by the first check.
+        fresh, _, _, checked = evaluate(c['workspace'], head, args.expected_pr, args.caller_terminal,
+                                        args.automatic, args.grace_min, c)
+        if not checked['ok']:
+            return checked
+        git(c['root'], 'update-ref', recovery, head)
+        journal(c, head, pr, 'prepared', recovery)
+        # Refresh terminal state after the network checks, then check git last.
+        fresh = context(c['workspace'])
+        if identity(fresh) != identity(c):
+            raise Refusal('workspace identity changed before worktree removal')
+        terminal_proof(fresh, args.automatic, args.grace_min, args.caller_terminal)
+        local_proof(fresh, head)
+        started = True
+        removal = run('git', '-C', c['root'], 'worktree', 'remove', '--', c['wt'], check=False)
+        if removal.returncode:
+            # Dirty/HEAD races are permanent blockers, even though they appeared late.
+            local_proof(fresh, head)
+            raise Refusal(f'worktree removal failed: {(removal.stderr or removal.stdout).strip()[:300]}', failed=True)
+        if not absent(c):
+            raise Refusal('worktree removal postcondition failed', failed=True)
+        journal(c, head, pr, 'worktree-removed', recovery)
+        # A workspace may have been repointed or gained a live sibling in the meantime.
+        fresh = context(c['workspace'])
+        if identity(fresh) != identity(c):
+            raise Refusal('workspace identity changed before archive', failed=True)
+        terminal_proof(fresh, args.automatic, args.grace_min, args.caller_terminal)
+        owners(fresh)
+        if not absent(c) or git(c['root'], 'rev-parse', f'refs/heads/{c["branch"]}') != head:
+            raise Refusal('worktree or HEAD changed before archive; left new work intact', failed=True)
+        run('superset', 'workspaces', 'archive', c['workspace'], '--local')
+        if not absent(c):
+            raise Refusal('archive left or recreated a worktree; manual recovery required', failed=True)
+        active = objects(sjson('workspaces', 'list', '--local'), 'workspaces list')
+        if any(w['id'] == c['workspace'] for w in active):
+            raise Refusal('archive did not remove the active workspace', failed=True)
+        sessions = sjson('terminals', 'list', '--workspace', c['workspace'], '--local')
+        if not isinstance(sessions, dict) or not isinstance(sessions.get('sessions'), list):
+            raise Refusal('cannot verify terminal cleanup', failed=True)
+        if any(t.get('exited') is not True for t in sessions['sessions']):
+            raise Refusal('archive left live terminals; inspect partial cleanup', failed=True)
+        owners(c)
+        merged_pr(c, head, args.expected_pr)
+        if not absent(c) or any(r.get('branch') == f'refs/heads/{c["branch"]}' for r in registrations(c['root'])):
+            raise Refusal('worktree or checked-out branch reappeared before branch deletion', failed=True)
+        # compare-and-delete refuses a branch changed by another process.
+        git(c['root'], 'update-ref', '-d', f'refs/heads/{c["branch"]}', head)
+        if run('git', '-C', c['root'], 'show-ref', '--verify', '--quiet', f'refs/heads/{c["branch"]}', check=False).returncode != 1:
+            raise Refusal('branch deletion postcondition failed', failed=True)
+        journal(c, head, pr, 'complete', recovery)
+        drop_ledger_entry(*pr)
+        return result(True, 'reaped', False, 'workspace, worktree, branch and terminals removed and verified',
+                      c['workspace'], recovery_ref=recovery)
+    except Refusal as exc:
+        if started:
+            journal(c, head, pr, 'failed: ' + str(exc), recovery)
+        return result(False, 'failed' if started or exc.failed else 'blocked', exc.retryable and not started,
+                      f'{exc}; recovery: {recovery}' if started else str(exc), c['workspace'], recovery_ref=recovery)
+
+
+def close_tab(ws_id, tid, dry, grace_min, line):
+    # Re-read the exact binding, transcript, prompt and terminal ID before closing.
+    c = context(ws_id)
+    term = next((t for t in c['terms'] if t['id'] == tid), None)
+    if not term:
+        raise Refusal('tab changed before closure', True)
+    scoped = dict(c, terms=[term])
+    if terminal_proof(scoped, True, grace_min).get(tid) != ('reapable', line):
+        raise Refusal('tab transcript changed before closure')
+    if not dry:
+        try:
+            run('superset', 'terminals', 'close', '--workspace', ws_id, '--terminal', tid, '--local')
+        except Refusal as exc:
+            raise Refusal(str(exc), exc.retryable, failed=True) from exc
+        listed = sjson('terminals', 'list', '--workspace', ws_id, '--local')
+        if not isinstance(listed, dict) or not isinstance(listed.get('sessions'), list) or any(
+                t.get('terminalId') == tid and t.get('exited') is not True for t in listed['sessions']):
+            raise Refusal('terminal close postcondition failed', failed=True)
+
+
+def sweep(args):
+    outputs = []
+    for w in objects(sjson('workspaces', 'list', '--local'), 'workspaces list'):
+        try:
+            c = context(w['id'])
+            eligible = {}
+            # Root and exact handoff closure are tab-only, independent of busy siblings.
+            for t in c['terms']:
+                if t['id'] == os.environ.get('SUPERSET_TERMINAL_ID'):
+                    continue
+                try:
+                    scoped = dict(c, terms=[t])
+                    eligible.update(terminal_proof(scoped, True, args.grace_min))
+                except Refusal:
+                    pass
+            handoffs = [(tid, line) for tid, (kind, line) in eligible.items()
+                        if kind == 'reapable' and line == HANDOFF_SIGNOFF]
+            root_tabs = [(tid, line) for tid, (kind, line) in eligible.items()
+                         if kind == 'reapable' and line and line.startswith('⛏')]
+            if handoffs or is_root(c):
+                for tid, line in handoffs or root_tabs:
+                    close_tab(w['id'], tid, args.dry_run, args.grace_min, line)
+                    log(f'{"DRY " if args.dry_run else ""}close {"handoff" if handoffs else "root"} tab: {tid}')
+                continue
+            checked_c, head, pr, checked = evaluate(w['id'], automatic=True, grace_min=args.grace_min)
+            if checked['ok']:
+                checked = remove_workspace(checked_c, head, pr, args)
+            log(f'{w.get("name", w["id"])}: {checked["reason"]}')
+            outputs.append(checked)
+        except Refusal as exc:
+            outputs.append(result(False, 'failed' if exc.failed else 'blocked', exc.retryable, str(exc), w['id']))
+    blocked = [o for o in outputs if not o['ok']]
+    failed = any(o['status'] == 'failed' for o in blocked)
+    status = 'failed' if failed else 'blocked' if blocked else 'eligible' if args.dry_run else 'reaped'
+    return result(not blocked, status, bool(blocked) and all(o['retryable'] for o in blocked),
+                  'sweep completed' if not blocked else 'sweep has blockers or failed cleanup; inspect results', results=outputs)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--grace-min", type=int, default=int(os.environ.get("REAP_SSWTS_GRACE_MIN", "60")))
-    ap.add_argument("--workspace", help="reap just this workspace id (the sswt board's Reap)")
-    ap.add_argument("--check", action="store_true", help="with --workspace: print the gates, never tear down")
+    ap.add_argument('--workspace')
+    ap.add_argument('--expected-head')
+    ap.add_argument('--expected-pr')
+    ap.add_argument('--caller-terminal')
+    ap.add_argument('--check', action='store_true')
+    ap.add_argument('--automatic', action='store_true')
+    ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--grace-min', type=int, default=int(os.environ.get('REAP_SSWTS_GRACE_MIN', '60')))
+    # Legacy adapter supplies its recorded identity as additional assertions.
+    ap.add_argument('--expected-root')
+    ap.add_argument('--expected-worktree')
+    ap.add_argument('--expected-branch')
     args = ap.parse_args()
     if args.check and not args.workspace:
-        ap.error("--check needs --workspace")
-    os.makedirs(STATE, exist_ok=True)
-    with open(os.path.join(STATE, "reap-sswts.lock"), "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            log("another sweep is running")
-            return 0
-        try:
+        ap.error('--check needs --workspace')
+    try:
+        if not args.workspace and any((args.expected_head, args.expected_pr, args.caller_terminal,
+                                        args.expected_root, args.expected_worktree, args.expected_branch)):
+            raise Refusal('expected identity and caller terminal options require --workspace')
+        if args.grace_min < 0:
+            raise Refusal('grace must be nonnegative')
+        if args.expected_head and not SHA.fullmatch(args.expected_head):
+            raise Refusal('expected HEAD must be a full commit SHA')
+        if args.expected_pr and not re.fullmatch(r'[\w.-]+/[\w.-]+#[1-9][0-9]*', args.expected_pr):
+            raise Refusal('expected PR must be OWNER/REPO#N')
+        os.makedirs(STATE, exist_ok=True)
+        with open(os.path.join(STATE, 'reap-sswts.lock'), 'a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise Refusal('another reap holds the lock; retry later', True) from exc
             if args.workspace:
-                return reap_one(args.workspace, args.dry_run, args.check)
-            sweep(args.dry_run, args.grace_min)
-        except (RuntimeError, json.JSONDecodeError) as e:
-            log(f"sweep aborted: {e}")
-            return 1
-    return 0
+                c, head, pr, out = evaluate(args.workspace, args.expected_head, args.expected_pr,
+                                            args.caller_terminal, args.automatic, args.grace_min)
+                for key, value in (('root', args.expected_root), ('wt', args.expected_worktree), ('branch', args.expected_branch)):
+                    if value is not None and c[key] != value:
+                        raise Refusal(f'expected {key} does not match workspace target identity')
+                if out['ok'] and not args.check:
+                    out = remove_workspace(c, head, pr, args)
+            else:
+                args.automatic = True
+                out = sweep(args)
+    except Refusal as exc:
+        out = result(False, 'failed' if exc.failed else 'blocked', exc.retryable, str(exc), args.workspace)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        out = result(False, 'failed', False, f'cannot verify safe cleanup: {exc}', args.workspace)
+    print(json.dumps(out), flush=True)
+    return 0 if out['ok'] else 1
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     sys.exit(main())

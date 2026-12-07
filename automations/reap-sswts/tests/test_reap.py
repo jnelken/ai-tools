@@ -1,340 +1,613 @@
-"""reap.py against fake superset/gh CLIs, a real git worktree and a fake HOME.
-
-    python3 -m unittest discover -s automations/reap-sswts/tests
-"""
-
+"""Fake host/GitHub CLIs, isolated HOME, and real disposable git worktrees only."""
 import datetime as dt
+import fcntl
 import json
 import os
+from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
-import textwrap
 import unittest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-REAP = os.path.join(HERE, "..", "reap.py")
+HERE = Path(__file__).resolve().parent
+REAP = HERE.parent / 'reap.py'
+SHELL = HERE.parents[2] / 'skills/self-destruct/scripts/reap-workspace.sh'
+TEARDOWN = SHELL.with_name('teardown.sh')
 NOW = 1_800_000_000
-WS, TERM, ROOT_WS, ROOT_TERM = "ws-1", "term-1", "ws-root", "term-root"
+WS, TERM, ROOT_WS, ROOT_TERM = 'ws-1', 'term-1', 'ws-root', 'term-root'
 
 FAKE_SUPERSET = r'''#!/usr/bin/env python3
 import json, os, sys
-d = os.environ["FAKE_DIR"]
-a = [x for x in sys.argv[1:] if x != "--json"]
-if a[:1] == ["snapshot"]:
-    print(open(os.path.join(d, "snapshot.json")).read())
-elif a[:2] == ["workspaces", "list"]:
-    print(open(os.path.join(d, "workspaces.json")).read())
-elif a[:2] == ["projects", "list"]:
-    print(open(os.path.join(d, "projects.json")).read())
-elif a[:2] == ["terminals", "close"]:
-    open(os.path.join(d, "closed"), "a").write(a[a.index("--terminal") + 1] + "\n")
-else:
-    sys.exit(f"fake superset: unexpected {a}")
+from pathlib import Path
+d = Path(os.environ['FAKE_DIR'])
+a = [x for x in sys.argv[1:] if x != '--json']
+def read(name): return json.loads((d / name).read_text())
+def write(name, obj): (d / name).write_text(json.dumps(obj))
+def flag(name): return a[a.index(name)+1]
+with (d / 'calls').open('a') as out: out.write(json.dumps(a)+'\n')
+if a[:1] == ['snapshot']:
+    count = int((d/'snapcount').read_text())+1 if (d/'snapcount').exists() else 1
+    (d/'snapcount').write_text(str(count))
+    if count == 2 and (d/'mutate').exists():
+        exec((d/'mutate').read_text())
+    print((d/'snapshot.json').read_text())
+elif a[:2] == ['workspaces','list']:
+    print((d/'workspaces.json').read_text())
+elif a[:2] == ['projects','list']:
+    print((d/'projects.json').read_text())
+elif a[:2] == ['terminals','list']:
+    if (d/'hostfail').exists(): sys.exit('host unavailable')
+    print(json.dumps(read('terminals.json').get(flag('--workspace'), {'sessions':[]})))
+elif a[:2] == ['terminals','read']:
+    print(json.dumps(read('screens.json').get(flag('--terminal'), {})))
+elif a[:2] == ['terminals','close']:
+    tid, ws = flag('--terminal'), flag('--workspace')
+    if (d/'closefail').exists(): sys.exit('close failed')
+    with (d/'closed').open('a') as out: out.write(tid+'\n')
+    terms=read('terminals.json'); terms[ws]['sessions']=[t for t in terms[ws]['sessions'] if t['terminalId']!=tid]
+    write('terminals.json',terms)
+    snap=read('snapshot.json')
+    for w in snap['workspaces']:
+        if w['id']==ws: w['terminals']=[t for t in w['terminals'] if t['id']!=tid]
+    write('snapshot.json',snap)
+elif a[:2] == ['workspaces','archive']:
+    with (d/'teardown').open('a') as out: out.write(a[2]+'\n')
+    if (d/'archivefail').exists(): sys.exit('archive failed')
+    if not (d/'archivepartial').exists():
+        write('workspaces.json',[w for w in read('workspaces.json') if w['id']!=a[2]])
+    if not (d/'terminalpartial').exists():
+        terms=read('terminals.json'); terms[a[2]]={'sessions':[]}; write('terminals.json',terms)
+else: sys.exit('unexpected fake superset call: '+str(a))
 '''
-
 FAKE_GH = r'''#!/usr/bin/env python3
 import os, sys
-d = os.environ["FAKE_DIR"]
-if sys.argv[1:3] == ["pr", "list"]:
-    print(open(os.path.join(d, "dependents.json" if "--base" in sys.argv else "prs.json")).read())
-elif sys.argv[1] == "api":
-    print(open(os.path.join(d, "commits.txt")).read())
-else:
-    sys.exit("fake gh: unexpected")
+from pathlib import Path
+d=Path(os.environ['FAKE_DIR'])
+if (d/'ghfail').exists(): sys.exit('GitHub unavailable')
+if sys.argv[1:3]==['pr','list']:
+    print((d/('dependents.json' if '--base' in sys.argv else 'prs.json')).read_text())
+elif sys.argv[1]=='api': print((d/'commits.txt').read_text())
+else: sys.exit('unexpected fake gh')
+'''
+# Intercept only races/failures; all other git behavior is real.
+FAKE_GIT = r'''#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+d=Path(os.environ['FAKE_DIR']); a=sys.argv[1:]
+if 'remove' in a and 'worktree' in a:
+    if (d/'removerace').exists():
+        Path(a[-1], 'new-work.txt').write_text('do not lose')
+    if (d/'removefail').exists(): sys.exit('remove refused')
+if 'update-ref' in a and '-d' in a and (d/'branchrace').exists():
+    import subprocess
+    root=a[1]; ref=a[-2]
+    new=subprocess.check_output(['/usr/bin/git','-C',root,'rev-parse','main'],text=True).strip()
+    subprocess.check_call(['/usr/bin/git','-C',root,'update-ref',ref,new])
+os.execv('/usr/bin/git',['git',*a])
 '''
 
-FAKE_TEARDOWN = 'echo "$@" >> "$FAKE_DIR/teardown"\n'
 
-
-def slurp(path):
-    with open(path) as f:
-        return f.read()
-
-
-def sh(*cmd, cwd=None):
-    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+def sh(*cmd):
+    return subprocess.run([str(x) for x in cmd], check=True, capture_output=True, text=True).stdout.strip()
 
 
 class ReapTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        t = self.tmp.name
-        self.home = os.path.join(t, "home")
-        self.fake = os.path.join(t, "fake")
-        self.bin = os.path.join(t, "bin")
-        for p in (self.home, self.fake, self.bin, os.path.join(self.home, ".claude", "state")):
-            os.makedirs(p)
-        for name, body in (("superset", FAKE_SUPERSET), ("gh", FAKE_GH)):
-            path = os.path.join(self.bin, name)
-            with open(path, "w") as f:
-                f.write(body)
-            os.chmod(path, 0o755)
-        self.teardown = os.path.join(t, "teardown.sh")
-        with open(self.teardown, "w") as f:
-            f.write(FAKE_TEARDOWN)
-
-        # A root clone with a merged feature branch checked out in a worktree.
-        self.root = os.path.join(t, "repo")
-        self.wt = os.path.join(t, "wt")
-        sh("git", "init", "-q", "-b", "main", self.root)
-        sh("git", "-C", self.root, "remote", "add", "origin", "git@github.com:acme/app.git")
-        sh("git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init")
-        sh("git", "-C", self.root, "worktree", "add", "-q", "-b", "feat", self.wt)
-        sh("git", "-C", self.wt, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "work")
-        self.head = sh("git", "-C", self.wt, "rev-parse", "HEAD")
-
+        self.base = Path(self.tmp.name).resolve()
+        self.home, self.fake, self.bin = [self.base / n for n in ('home', 'fake', 'bin')]
+        for p in (self.home, self.fake, self.bin, self.home / '.claude/state'):
+            p.mkdir(parents=True, exist_ok=True)
+        for name, body in (('superset', FAKE_SUPERSET), ('gh', FAKE_GH), ('git', FAKE_GIT)):
+            (self.bin / name).write_text(body)
+            (self.bin / name).chmod(0o755)
+        self.root, self.wt, self.remote = [self.base / n for n in ('repo', 'wt', 'remote.git')]
+        sh('git', 'init', '-q', '--bare', self.remote)
+        sh('git', 'init', '-q', '-b', 'main', self.root)
+        sh('git', '-C', self.root, 'remote', 'add', 'origin', 'git@github.com:acme/app.git')
+        sh('git', '-C', self.root, 'config', f'url.{self.remote}.insteadOf', 'git@github.com:acme/app.git')
+        self.commit(self.root, 'init')
+        sh('git', '-C', self.root, 'worktree', 'add', '-q', '-b', 'feat', self.wt)
+        self.commit(self.wt, 'work')
+        self.head = sh('git', '-C', self.wt, 'rev-parse', 'HEAD')
+        sh('git', '-C', self.wt, 'push', '-q', 'origin', 'feat')
         self.transcripts = {}
-        self.terminals = [{"id": TERM, "title": "⛏️ done", "agent": {"id": "claude", "state": "idle"}}]
+        self.terminals = [self.agent(TERM)]
         self.root_terminals = []
-        self.prs = [{"number": 7, "state": "MERGED", "headRefOid": self.head}]
-        self.pr_commits = self.head
-        self.dependents = []
-        self.signoff(TERM, "⛏️ Reapable", age_min=120)
+        self.list_overrides, self.screens = {}, {}
+        self.prs = [dict(number=7, state='MERGED', headRefOid=self.head, headRefName='feat')]
+        self.pr_commits, self.dependents = self.head, []
+        self.omit_snapshot = False
+        self.extra_env = {}
+        self.signoff(TERM, '⛏️ Reapable', 120)
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def signoff(self, term, last_line, age_min, then_user=False):
-        when = dt.datetime.fromtimestamp(NOW - age_min * 60, dt.timezone.utc).isoformat().replace("+00:00", "Z")
-        entries = [
-            {"type": "user", "message": {"content": "do it"}, "timestamp": when},
-            {"type": "assistant", "message": {"content": [{"type": "text", "text": f"All done.\n\n{last_line}"}]}, "timestamp": when},
-        ]
-        if then_user:
-            entries.append({"type": "user", "message": {"content": "wait, one more thing"}, "timestamp": when})
-        path = os.path.join(self.tmp.name, f"{term}.jsonl")
-        with open(path, "w") as f:
-            f.write("\n".join(json.dumps(e) for e in entries) + "\n")
-        self.transcripts[term] = path
+    def commit(self, path, message):
+        sh('git', '-C', path, '-c', 'user.name=t', '-c', 'user.email=t@t',
+           'commit', '-q', '--allow-empty', '-m', message)
+
+    def agent(self, tid, provider='claude', state='idle'):
+        return dict(id=tid, title='agent', agent=dict(id=provider, state=state))
+
+    def signoff(self, term, last_line='✅ Done', age_min=120, then_user=False, provider='claude', complete=True):
+        timestamp = dt.datetime.fromtimestamp(NOW-age_min*60, dt.timezone.utc).isoformat()
+        if provider == 'claude':
+            entries = [dict(type='user', timestamp=timestamp, message=dict(content='do it')),
+                       dict(type='assistant', timestamp=timestamp, message=dict(
+                           stop_reason='end_turn' if complete else 'tool_use',
+                           content=[dict(type='text', text='All done.\n\n'+last_line)]))]
+            if then_user:
+                entries.append(dict(type='user', timestamp=timestamp, message=dict(content='wait, more work')))
+        else:
+            entries = [dict(type='session_meta', payload=dict(id='session-'+term)),
+                       dict(type='event_msg', timestamp=timestamp, payload=dict(type='task_started')),
+                       dict(type='response_item', timestamp=timestamp, payload=dict(type='message', role='assistant',
+                            phase='final_answer', content=[dict(type='output_text', text=last_line)]))]
+            if complete:
+                entries.append(dict(type='event_msg', timestamp=timestamp, payload=dict(type='task_complete')))
+            if then_user:
+                entries.append(dict(type='event_msg', timestamp=timestamp, payload=dict(type='user_message', message='more work')))
+        path = self.base / f'{term}.jsonl'
+        path.write_text(''.join(json.dumps(e)+'\n' for e in entries))
+        os.utime(path, (NOW-age_min*60, NOW-age_min*60))
+        self.transcripts[term] = (str(path), provider, 'session-'+term)
+        self.screens[term] = dict(text=f'{last_line}\n\n'+('› ' if provider=='codex' else '❯ '))
 
     def write(self, name, obj):
-        with open(os.path.join(self.fake, name), "w") as f:
-            f.write(obj if isinstance(obj, str) else json.dumps(obj))
+        (self.fake / name).write_text(obj if isinstance(obj, str) else json.dumps(obj))
 
-    def reap(self, *args, rc=0):
-        snapshot = {"workspaces": [
-            {"id": WS, "name": "#7 feat", "project": "app", "branch": "feat", "terminals": self.terminals},
-            {"id": ROOT_WS, "name": "local", "project": "app", "branch": "main", "terminals": self.root_terminals},
-        ]}
-        self.write("snapshot.json", snapshot)
-        self.write("workspaces.json", [
-            {"id": WS, "name": "#7 feat", "type": "worktree", "worktreePath": self.wt, "branch": "feat", "projectId": "p"},
-            {"id": ROOT_WS, "name": "local", "type": "local", "worktreePath": self.root, "branch": "main", "projectId": "p"},
-        ])
-        self.write("projects.json", [{"id": "p", "path": self.root}])
-        self.write("prs.json", self.prs)
-        self.write("dependents.json", self.dependents)
-        self.write("commits.txt", self.pr_commits)
-        db_dir = os.path.join(self.home, ".superset", "host", "org")
-        os.makedirs(db_dir, exist_ok=True)
-        conn = sqlite3.connect(os.path.join(db_dir, "host.db"))
-        conn.execute("create table if not exists terminal_agent_bindings (terminal_id text primary key, transcript_path text, agent_session_id text)")
-        conn.executemany("insert or replace into terminal_agent_bindings values (?, ?, null)", self.transcripts.items())
-        conn.commit()
-        conn.close()
-        env = {
-            "HOME": self.home, "FAKE_DIR": self.fake, "PATH": f"{self.bin}:/usr/bin:/bin",
-            "REAP_SSWTS_NOW": str(NOW), "REAP_SSWTS_TEARDOWN": self.teardown,
-        }
-        res = subprocess.run([sys.executable, "-I", REAP, *args], env=env, capture_output=True, text=True)
-        self.assertEqual(res.returncode, rc, res.stdout + res.stderr)
-        return res.stdout
+    def prepare(self):
+        snap = [dict(id=WS, name='#7 feat', branch='feat', terminals=self.terminals),
+                dict(id=ROOT_WS, name='local', branch='main', terminals=self.root_terminals)]
+        if self.omit_snapshot:
+            snap = [s for s in snap if s['id'] != WS]
+        self.write('snapshot.json', dict(workspaces=snap))
+        self.write('workspaces.json', [dict(id=WS, name='#7 feat', type='worktree', worktreePath=str(self.wt), branch='feat', projectId='p'),
+                                       dict(id=ROOT_WS, name='local', type='local', worktreePath=str(self.root), branch='main', projectId='p')])
+        self.write('projects.json', [dict(id='p', path=str(self.root))])
+        listed = {}
+        for ws, terms in ((WS,self.terminals),(ROOT_WS,self.root_terminals)):
+            listed[ws] = dict(sessions=[dict(terminalId=t['id'], workspaceId=ws, exited=False, title=t.get('title')) for t in terms])
+        listed.update(self.list_overrides)
+        self.write('terminals.json', listed)
+        self.write('screens.json', self.screens)
+        for name, obj in (('prs.json',self.prs),('dependents.json',self.dependents),('commits.txt',self.pr_commits)):
+            self.write(name,obj)
+        dbdir=self.home / '.paradev/host/org'; dbdir.mkdir(parents=True,exist_ok=True)
+        with sqlite3.connect(dbdir / 'host.db') as conn:
+            conn.execute('create table if not exists terminal_agent_bindings (terminal_id text primary key, transcript_path text, agent_id text, agent_session_id text)')
+            conn.execute('delete from terminal_agent_bindings')
+            conn.executemany('insert into terminal_agent_bindings values (?, ?, ?, ?)',[(t,*r) for t,r in self.transcripts.items()])
+        self.env = dict(HOME=str(self.home), FAKE_DIR=str(self.fake), PATH=f'{self.bin}:/usr/bin:/bin',
+                        REAP_SSWTS_NOW=str(NOW), SELF_DESTRUCT_DELAY='0', **self.extra_env)
+
+    def invoke(self, args, rc=0, command=None):
+        res=subprocess.run(command or [sys.executable,'-I',str(REAP),*args],env=self.env,capture_output=True,text=True)
+        out=json.loads(res.stdout)
+        self.assertEqual(res.returncode,(0 if out['ok'] else 1) if rc is None else rc,res.stdout+res.stderr)
+        self.assertEqual(len(res.stdout.splitlines()),1,'stdout must contain one JSON result')
+        for field in ('ok','status','retryable','reason'):
+            self.assertIn(field,out)
+        return out
+
+    def reap(self,*args,rc=None):
+        self.prepare()
+        return self.invoke(list(args),rc)
+
+    def targeted(self,*args,rc=0):
+        return self.reap('--workspace',WS,*args,rc=rc)
 
     def torn_down(self):
-        path = os.path.join(self.fake, "teardown")
-        return slurp(path).split() if os.path.exists(path) else None
+        return (self.fake/'teardown').exists()
 
     def closed(self):
-        path = os.path.join(self.fake, "closed")
-        return slurp(path).split() if os.path.exists(path) else []
+        return (self.fake/'closed').read_text().splitlines() if (self.fake/'closed').exists() else []
+
+    def sweep_reason(self,out):
+        return ' '.join(r['reason'] for r in out['results'])
 
     def test_reaps_merged_clean_worktree_after_grace(self):
-        out = self.reap()
-        self.assertIn("reap app/#7 feat", out)
-        self.assertEqual(self.torn_down(), [WS, TERM, self.root, self.wt, "feat", self.head])
+        out=self.reap()
+        self.assertTrue(out['ok'])
+        self.assertTrue(self.torn_down())
+        self.assertFalse(self.wt.exists())
+        recovery=json.loads((self.home/'.claude/state/reap-recovery.jsonl').read_text().splitlines()[-1])
+        self.assertEqual(recovery['stage'],'complete')
+        self.assertEqual(sh('git','-C',self.root,'rev-parse',recovery['recovery_ref']),self.head)
 
     def test_respects_grace(self):
-        self.signoff(TERM, "⛏️ Reapable", age_min=20)
-        self.reap()
-        self.assertIsNone(self.torn_down())
+        self.signoff(TERM,age_min=20)
+        self.reap(); self.assertFalse(self.torn_down())
 
     def test_other_glyph_within_grace_is_left_alone(self):
-        self.signoff(TERM, "✅ Done", age_min=20)
-        self.reap()
-        self.assertIsNone(self.torn_down())
+        self.signoff(TERM,'✅ Done',20)
+        self.reap(); self.assertFalse(self.torn_down())
 
     def test_merged_pr_reaps_without_the_glyph(self):
-        self.signoff(TERM, "✅ Done", age_min=120)
-        out = self.reap()
-        self.assertIn("merge-driven", out)
-        self.assertEqual(self.torn_down(), [WS, TERM, self.root, self.wt, "feat", self.head])
+        self.signoff(TERM,'SUPERSET_WORKER_DONE',120)
+        self.reap(); self.assertTrue(self.torn_down())
 
     def test_merge_driven_needs_a_merged_pr(self):
-        self.signoff(TERM, "✅ Done", age_min=120)
-        self.prs = [{"number": 7, "state": "CLOSED", "headRefOid": self.head}]
-        self.assertIn("no MERGED PR", self.reap())
-        self.assertIsNone(self.torn_down())
+        self.prs[0]['state']='CLOSED'
+        self.assertIn('no MERGED PR',self.sweep_reason(self.reap()))
+        self.assertFalse(self.torn_down())
 
     def test_merge_driven_never_closes_root_tabs(self):
-        self.terminals = []
-        self.root_terminals = [{"id": ROOT_TERM, "title": "✅ x", "agent": {"id": "claude", "state": "idle"}}]
-        self.signoff(ROOT_TERM, "✅ Done", age_min=120)
-        self.reap()
-        self.assertEqual(self.closed(), [])
+        self.terminals=[]; self.root_terminals=[self.agent(ROOT_TERM)]
+        self.signoff(ROOT_TERM,'✅ Done',120)
+        self.reap(); self.assertEqual(self.closed(),[])
 
     def test_user_reply_after_signoff_cancels(self):
-        self.signoff(TERM, "⛏️ Reapable", age_min=20, then_user=True)
-        self.reap()
-        self.assertIsNone(self.torn_down())
+        self.signoff(TERM,then_user=True)
+        out=self.targeted('--check',rc=1)
+        self.assertIn('pending input',out['reason']); self.assertFalse(out['retryable'])
 
     def test_working_session_is_left_alone(self):
-        self.terminals[0]["agent"]["state"] = "working"
-        self.reap()
-        self.assertIsNone(self.torn_down())
+        self.terminals[0]['agent']['state']='working'
+        self.reap(); self.assertFalse(self.torn_down())
+        self.assertTrue(self.targeted('--check',rc=1)['retryable'])
 
     def test_dirty_tree_blocks(self):
-        open(os.path.join(self.wt, "scratch.txt"), "w").close()
-        self.assertIn("uncommitted changes", self.reap())
-        self.assertIsNone(self.torn_down())
+        (self.wt/'scratch').touch()
+        out=self.targeted('--check',rc=1)
+        self.assertIn('uncommitted changes',out['reason']); self.assertFalse(out['retryable'])
+
+    def stash(self,branch=None,message=None):
+        path=self.wt
+        if branch:
+            path=self.base/'other'; sh('git','-C',self.root,'worktree','add','-q','-b',branch,path)
+        (path/'pending').write_text('keep me')
+        args=['git','-C',path,'-c','user.name=t','-c','user.email=t@t','stash','push','--include-untracked']
+        if message: args+=['-m',message]
+        sh(*args)
 
     def test_stashed_changes_block(self):
-        file = os.path.join(self.wt, "pending.txt")
-        with open(file, "w") as out:
-            out.write("pending work")
-        sh("git", "-C", self.wt, "-c", "user.name=t", "-c", "user.email=t@t",
-           "stash", "push", "--include-untracked")
-        result = self.reap()
-        self.assertIn("branch has stashed changes", result)
-        self.assertFalse(os.path.exists(os.path.join(self.fake, "teardown")))
+        self.stash()
+        self.assertIn('branch has stashed changes',self.targeted('--check',rc=1)['reason'])
+        self.assertTrue(sh('git','-C',self.root,'stash','list'))
+
+    def test_proven_other_branch_stash_is_preserved(self):
+        self.stash('other')
+        self.targeted()
+        self.assertIn('other',sh('git','-C',self.root,'stash','list'))
+
+    def test_unclassified_stash_blocks(self):
+        self.stash()
+        first=sh('git','-C',self.root,'rev-parse','refs/stash')
+        self.stash(message='second stash')
+        sh('git','-C',self.root,'stash','store','-m','unclassified',first)
+        self.assertIn('unclassified stash',self.targeted('--check',rc=1)['reason'])
 
     def test_open_dependent_pr_blocks(self):
-        self.dependents = [{"number": 8}]
-        result = self.reap()
-        self.assertIn("an OPEN PR uses this branch as base", result)
-        self.assertFalse(os.path.exists(os.path.join(self.fake, "teardown")))
+        self.dependents=[dict(number=8,state='OPEN')]
+        self.assertIn('OPEN PR uses',self.targeted('--check',rc=1)['reason'])
 
     def test_open_pr_blocks(self):
-        self.prs.append({"number": 9, "state": "OPEN", "headRefOid": self.head})
-        self.assertIn("OPEN PR", self.reap())
-        self.assertIsNone(self.torn_down())
+        self.prs.append(dict(number=8,state='OPEN',headRefName='feat'))
+        self.assertIn('OPEN PR',self.targeted('--check',rc=1)['reason'])
 
     def test_head_found_in_pr_commits(self):
-        self.prs[0]["headRefOid"] = "0" * 40
-        self.reap()
-        self.assertIsNotNone(self.torn_down())
+        self.prs[0]['headRefOid']='0'*40
+        self.targeted(); self.assertTrue(self.torn_down())
 
     def test_unmerged_head_blocks(self):
-        self.prs[0]["headRefOid"] = "0" * 40
-        self.pr_commits = ""
-        self.assertIn("HEAD has commits no merged PR carried", self.reap())
-        self.assertIsNone(self.torn_down())
+        self.prs[0]['headRefOid']='0'*40; self.pr_commits=''
+        self.assertIn('HEAD has commits no merged PR carried',self.targeted('--check',rc=1)['reason'])
 
     def test_busy_sibling_tab_blocks(self):
-        self.terminals.append({"id": "term-2", "title": "pnpm dev", "agent": None})
-        self.assertIn("other tab not reapable", self.reap())
-        self.assertIsNone(self.torn_down())
+        self.terminals.append(dict(id='t2',title='pnpm dev',agent=None))
+        self.assertIn('other tab not reapable',self.targeted('--check',rc=1)['reason'])
 
     def test_handoff_only_closes_parent_with_working_successor(self):
-        self.signoff(TERM, "⛏️ Handoff complete — this tab is reapable", age_min=120)
-        self.terminals.append({"id": "term-2", "title": "Claude", "agent": {"id": "claude", "state": "working"}})
-        self.assertIn("close handoff tab", self.reap())
-        self.assertEqual(self.closed(), [TERM])
-        self.assertIsNone(self.torn_down())
+        self.signoff(TERM,'⛏️ Handoff complete — this tab is reapable',120)
+        self.terminals.append(self.agent('t2',state='working'))
+        self.reap(); self.assertEqual(self.closed(),[TERM]); self.assertFalse(self.torn_down())
 
     def test_handoff_does_not_reap_workspace_when_successor_is_idle(self):
-        self.signoff(TERM, "⛏️ Handoff complete — this tab is reapable", age_min=120)
-        self.terminals.append({"id": "term-2", "title": "Claude", "agent": {"id": "claude", "state": "idle"}})
-        self.signoff("term-2", "⛏️ Reapable", age_min=120)
-        self.reap()
-        self.assertEqual(self.closed(), [TERM])
-        self.assertIsNone(self.torn_down())
+        self.signoff(TERM,'⛏️ Handoff complete — this tab is reapable',120)
+        self.terminals.append(self.agent('t2')); self.signoff('t2')
+        self.reap(); self.assertEqual(self.closed(),[TERM]); self.assertFalse(self.torn_down())
 
     def test_handoff_respects_grace_and_dry_run(self):
-        self.signoff(TERM, "⛏️ Handoff complete — this tab is reapable", age_min=20)
-        self.reap()
-        self.assertEqual(self.closed(), [])
-        self.signoff(TERM, "⛏️ Handoff complete — this tab is reapable", age_min=120)
-        self.assertIn("DRY close handoff tab", self.reap("--dry-run"))
-        self.assertEqual(self.closed(), [])
-        self.assertIsNone(self.torn_down())
+        self.signoff(TERM,'⛏️ Handoff complete — this tab is reapable',20)
+        self.reap(); self.assertEqual(self.closed(),[])
+        self.signoff(TERM,'⛏️ Handoff complete — this tab is reapable',120)
+        self.reap('--dry-run'); self.assertEqual(self.closed(),[]); self.assertFalse(self.torn_down())
 
     def test_idle_shell_sibling_is_fine(self):
-        self.terminals.append({"id": "term-2", "title": "jake@mac:~/wt", "agent": None})
-        self.reap()
-        self.assertIsNotNone(self.torn_down())
+        self.terminals.append(dict(id='shell',title='jake@mac:~/wt',agent=None))
+        self.screens['shell']=dict(text='jake@mac:~/wt % ')
+        self.targeted(); self.assertTrue(self.torn_down())
 
     def test_root_checkout_only_closes_the_tab(self):
-        self.terminals = []
-        self.root_terminals = [{"id": ROOT_TERM, "title": "⛏️ x", "agent": {"id": "claude", "state": "idle"}}]
-        self.signoff(ROOT_TERM, "⛏️ Reapable", age_min=120)
-        self.reap()
-        self.assertEqual(self.closed(), [ROOT_TERM])
-        self.assertIsNone(self.torn_down())
+        self.terminals=[]; self.root_terminals=[self.agent(ROOT_TERM)]
+        self.signoff(ROOT_TERM,'⛏️ Reapable',120)
+        self.reap(); self.assertEqual(self.closed(),[ROOT_TERM]); self.assertFalse(self.torn_down())
+
+    def ledger(self):
+        path=self.home/'.claude/state/pr-review-posted.jsonl'
+        path.write_text(json.dumps(dict(repo='acme/app',pr=7))+'\n'+json.dumps(dict(repo='acme/app',pr=8))+'\n')
+        return path
 
     def test_dry_run_changes_nothing(self):
-        ledger = os.path.join(self.home, ".claude", "state", "pr-review-posted.jsonl")
-        with open(ledger, "w") as f:
-            f.write(json.dumps({"repo": "acme/app", "pr": 7}) + "\n")
-        self.root_terminals = [{"id": ROOT_TERM, "title": "⛏️ x", "agent": {"id": "claude", "state": "idle"}}]
-        self.signoff(ROOT_TERM, "⛏️ Reapable", age_min=120)
-        self.reap("--dry-run")
-        self.assertEqual(self.closed(), [])
-        self.assertIn('"pr": 7', slurp(ledger))
+        ledger=self.ledger()
+        self.targeted('--dry-run')
+        self.assertIn('"pr": 7',ledger.read_text()); self.assertFalse(self.torn_down()); self.assertTrue(self.wt.exists())
 
     def test_drops_pr_ledger_entry(self):
-        ledger = os.path.join(self.home, ".claude", "state", "pr-review-posted.jsonl")
-        with open(ledger, "w") as f:
-            f.write(json.dumps({"repo": "acme/app", "pr": 7}) + "\n" + json.dumps({"repo": "acme/app", "pr": 8}) + "\n")
-        self.reap()
-        self.assertEqual([json.loads(x)["pr"] for x in slurp(ledger).splitlines()], [8])
+        ledger=self.ledger(); self.targeted()
+        self.assertEqual([json.loads(l)['pr'] for l in ledger.read_text().splitlines()],[8])
 
     def test_dry_run_through_real_teardown(self):
-        self.teardown = os.path.join(HERE, "..", "..", "..", "skills", "self-destruct", "scripts", "teardown.sh")
-        out = self.reap("--dry-run")
-        self.assertIn("DRY: superset workspaces archive ws-1 --local", out)
-        self.assertIn("DRY: git -C %s branch -D feat" % self.root, out)
-        self.assertTrue(os.path.isdir(self.wt))
-
-
-    # --workspace: the sswt board's one-click Reap.
-
-    def gates(self, out):
-        return json.loads(next(ln for ln in out.splitlines() if ln.startswith("{")))
+        self.prepare()
+        self.env['SELF_DESTRUCT_DRY_RUN']='1'
+        out=self.invoke([],command=['sh',str(TEARDOWN),WS,TERM,str(self.root),str(self.wt),'feat',self.head])
+        self.assertEqual(out['status'],'eligible'); self.assertTrue(self.wt.exists()); self.assertFalse(self.torn_down())
 
     def test_workspace_check_never_tears_down(self):
-        self.terminals[0]["title"] = "✅ not a reap sign-off"
-        g = self.gates(self.reap("--workspace", WS, "--check"))
-        self.assertTrue(g["ok"])
-        self.assertTrue(all(ok for _, ok, _ in g["gates"]))
-        self.assertIsNone(self.torn_down())
+        out=self.targeted('--check')
+        self.assertTrue(all(g[1] for g in out['gates'])); self.assertEqual(out['status'],'eligible'); self.assertFalse(self.torn_down())
 
     def test_workspace_reaps_without_a_signoff(self):
-        self.signoff(TERM, "✅ Done", age_min=1)
-        self.reap("--workspace", WS)
-        self.assertEqual(self.torn_down(), [WS, TERM, self.root, self.wt, "feat", self.head])
+        self.signoff(TERM,age_min=1)
+        self.assertEqual(self.targeted()['status'],'reaped')
 
     def test_workspace_open_pr_blocks(self):
-        self.prs = [{"number": 8, "state": "OPEN", "headRefOid": self.head}]
-        g = self.gates(self.reap("--workspace", WS, rc=1))
-        self.assertFalse(g["ok"])
-        self.assertIn("OPEN PR", g["gates"][2][2])
-        self.assertIsNone(self.torn_down())
+        self.prs[0]['state']='OPEN'
+        out=self.targeted(rc=1)
+        self.assertFalse(out['gates'][2][1]); self.assertIn('OPEN PR',out['reason'])
 
     def test_workspace_busy_tab_blocks(self):
-        self.terminals.append({"id": "term-2", "title": "◐ busy", "agent": {"id": "claude", "state": "working"}})
-        self.assertFalse(self.gates(self.reap("--workspace", WS, rc=1))["gates"][1][1])
-        self.assertIsNone(self.torn_down())
+        self.terminals.append(self.agent('t2',state='working'))
+        self.assertFalse(self.targeted(rc=1)['gates'][1][1])
 
     def test_workspace_refuses_root_checkout(self):
-        g = self.gates(self.reap("--workspace", ROOT_WS, rc=1))
-        self.assertFalse(g["gates"][0][1])
-        self.assertIsNone(self.torn_down())
+        self.assertFalse(self.reap('--workspace',ROOT_WS,rc=1)['gates'][0][1])
 
     def test_check_needs_workspace(self):
-        self.reap("--check", rc=2)
+        self.prepare()
+        proc=subprocess.run([sys.executable,str(REAP),'--check'],env=self.env,capture_output=True)
+        self.assertEqual(proc.returncode,2)
+
+    def test_codex_settled_worker_passes(self):
+        self.terminals=[self.agent(TERM,'codex')]; self.signoff(TERM,'SUPERSET_WORKER_DONE',provider='codex')
+        self.assertEqual(self.targeted('--automatic')['status'],'reaped')
+
+    def test_codex_recent_blocked_automatically(self):
+        self.terminals=[self.agent(TERM,'codex')]; self.signoff(TERM,age_min=1,provider='codex')
+        out=self.targeted('--automatic','--check',rc=1)
+        self.assertTrue(out['retryable']); self.assertIn('grace',out['reason'])
+
+    def test_codex_incomplete_blocked_even_without_grace(self):
+        self.terminals=[self.agent(TERM,'codex')]; self.signoff(TERM,provider='codex',complete=False)
+        self.assertIn('incomplete',self.targeted('--check',rc=1)['reason'])
+
+    def test_codex_new_user_input_blocks(self):
+        self.terminals=[self.agent(TERM,'codex')]; self.signoff(TERM,provider='codex',then_user=True)
+        self.targeted('--check',rc=1); self.assertFalse(self.torn_down())
+
+    def test_codex_exact_handoff_closes_only_tab(self):
+        self.terminals=[self.agent(TERM,'codex'),self.agent('successor',state='working')]
+        self.signoff(TERM,'⛏️ Handoff complete — this tab is reapable',provider='codex')
+        self.reap(); self.assertEqual(self.closed(),[TERM]); self.assertTrue(self.wt.exists())
+
+    def test_claude_incomplete_blocks(self):
+        self.signoff(TERM,complete=False)
+        self.assertIn('incomplete',self.targeted('--check',rc=1)['reason'])
+
+    def test_null_shell_title_uses_exact_list_id(self):
+        self.terminals.append(dict(id='shell',title=None,agent=None))
+        self.list_overrides[WS]=dict(sessions=[dict(terminalId=TERM,exited=False),dict(terminalId='shell',title='jake@mac:~/wt',exited=False)])
+        self.screens['shell']=dict(text='jake@mac:~/wt % ')
+        self.targeted('--check')
+
+    def test_conflicting_shell_title_blocks(self):
+        self.terminals.append(dict(id='shell',title='jake@mac:~/wt',agent=None))
+        self.list_overrides[WS]=dict(sessions=[dict(terminalId=TERM),dict(terminalId='shell',title='npm dev')])
+        self.screens['shell']=dict(text='jake@mac:~/wt % ')
+        self.targeted('--check',rc=1)
+
+    def test_missing_snapshot_never_implies_no_tabs(self):
+        self.omit_snapshot=True
+        self.assertIn('snapshot missing',self.targeted('--check',rc=1)['reason'])
+
+    def test_unknown_live_terminal_blocks(self):
+        self.list_overrides[WS]=dict(sessions=[dict(terminalId=TERM),dict(terminalId='unknown',exited=False)])
+        self.targeted('--check',rc=1)
+
+    def test_exited_auxiliary_terminal_does_not_block(self):
+        self.list_overrides[WS]=dict(sessions=[dict(terminalId=TERM),dict(terminalId='transport',exited=True)])
+        self.targeted('--check')
+
+    def test_pending_typed_input_blocks_automatic(self):
+        self.screens[TERM]['text']='All done\n❯ one more thing'
+        self.assertIn('pending input',self.targeted('--automatic','--check',rc=1)['reason'])
+
+    def test_own_busy_terminal_can_be_exempted_exactly(self):
+        self.terminals[0]['agent']['state']='working'
+        self.assertTrue(self.targeted('--caller-terminal',TERM,'--check')['ok'])
+        self.targeted('--caller-terminal','different-id','--check',rc=1)
+
+    def test_caller_exemption_does_not_exempt_sibling(self):
+        self.terminals.append(self.agent('sibling',state='working'))
+        self.targeted('--caller-terminal',TERM,'--check',rc=1)
+
+    def test_automatic_ignores_caller_exemption(self):
+        self.terminals[0]['agent']['state']='working'
+        self.targeted('--caller-terminal',TERM,'--automatic','--check',rc=1)
+
+    def test_wrong_head_is_permanent_blocker(self):
+        out=self.targeted('--expected-head','0'*40,'--check',rc=1)
+        self.assertFalse(out['retryable']); self.assertIn('HEAD changed',out['reason'])
+
+    def test_expected_pr_matches_both_identity_and_head(self):
+        self.targeted('--expected-pr','acme/app#7','--expected-head',self.head,'--check')
+        self.targeted('--expected-pr','acme/app#8','--expected-head',self.head,'--check',rc=1)
+        self.targeted('--expected-pr','other/app#7','--check',rc=1)
+
+    def test_unpushed_head_blocks_even_with_stale_pr_evidence(self):
+        self.commit(self.wt,'new work')
+        self.head=sh('git','-C',self.wt,'rev-parse','HEAD'); self.prs[0]['headRefOid']=self.head
+        self.assertIn('unpushed',self.targeted('--check',rc=1)['reason'])
+
+    def test_deleted_remote_branch_can_use_merged_pr_proof(self):
+        sh('git','-C',self.root,'push','-q','origin',':feat')
+        self.targeted('--check')
+
+    def test_local_ignored_handoff_blocks(self):
+        (self.wt/'.gitignore').write_text('IN_PROGRESS.md\n')
+        sh('git','-C',self.wt,'add','.gitignore'); self.commit(self.wt,'ignore')
+        (self.wt/'IN_PROGRESS.md').write_text('preserve this')
+        self.assertIn('would be lost',self.targeted('--check',rc=1)['reason'])
+
+    def test_pending_primary_owner_blocks(self):
+        (self.root/'IN_PROGRESS.md').write_text('- [ ] Follow-up on feat\n')
+        self.assertIn('pending owner',self.targeted('--check',rc=1)['reason'])
+
+    def test_unclassified_primary_lease_blocks(self):
+        (self.root/'IN_PROGRESS.md').write_text('- [ ] Pending\n  - Lease: remote | codex | elsewhere | expected 2026-12-07T19:30Z\n')
+        self.assertIn('lease',self.targeted('--check',rc=1)['reason'])
+
+    def test_pending_queue_owner_blocks(self):
+        queue=self.home/'.claude/automations/advance-roadmap'; queue.mkdir(parents=True)
+        with sqlite3.connect(queue/'workqueue.sqlite3') as db:
+            db.execute('create table work (state text, plan text)')
+            db.execute('insert into work values (?,?)',('eligible',json.dumps(dict(branch='feat'))))
+        self.assertIn('pending work owner',self.targeted('--check',rc=1)['reason'])
+
+    def test_recheck_blocks_dirty_change(self):
+        self.write('mutate',f"Path({str(self.wt/'new-file')!r}).write_text('new work')")
+        self.assertIn('uncommitted',self.targeted(rc=1)['reason']); self.assertTrue(self.wt.exists()); self.assertFalse(self.torn_down())
+
+    def test_recheck_blocks_identity_change(self):
+        self.write('mutate',"w=read('workspaces.json'); w[0]['branch']='different'; write('workspaces.json',w)")
+        self.assertIn('identity changed',self.targeted(rc=1)['reason']); self.assertTrue(self.wt.exists())
+
+    def test_nonforce_removal_protects_dirty_race(self):
+        self.write('removerace','1')
+        out=self.targeted(rc=1)
+        self.assertEqual(out['status'],'failed'); self.assertTrue((self.wt/'new-work.txt').exists()); self.assertFalse(self.torn_down())
+
+    def test_archive_failure_propagates_and_keeps_branch_and_ledger(self):
+        ledger=self.ledger(); self.write('archivefail','1')
+        out=self.targeted(rc=1)
+        self.assertEqual(out['status'],'failed'); self.assertIn('archive failed',out['reason'])
+        self.assertEqual(sh('git','-C',self.root,'rev-parse','feat'),self.head); self.assertIn('"pr": 7',ledger.read_text())
+        self.assertEqual(sh('git','-C',self.root,'rev-parse',out['recovery_ref']),self.head)
+
+    def test_partial_archive_fails_postcondition(self):
+        self.write('archivepartial','1')
+        self.assertIn('active workspace',self.targeted(rc=1)['reason'])
+
+    def test_live_terminal_after_archive_fails_postcondition(self):
+        self.write('terminalpartial','1')
+        self.assertIn('live terminals',self.targeted(rc=1)['reason'])
+
+    def test_branch_delete_compare_and_swap_protects_new_head(self):
+        self.write('branchrace','1')
+        self.assertEqual(self.targeted(rc=1)['status'],'failed')
+        self.assertEqual(sh('git','-C',self.root,'rev-parse','feat'),sh('git','-C',self.root,'rev-parse','main'))
+
+    def test_host_failure_retryable(self):
+        self.write('hostfail','1')
+        out=self.targeted('--check',rc=1)
+        self.assertTrue(out['retryable']); self.assertEqual(out['status'],'blocked')
+
+    def test_lock_contention_is_retryable_failure(self):
+        self.prepare()
+        with (self.home/'.claude/state/reap-sswts.lock').open('a') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            out=self.invoke(['--workspace',WS,'--check'],rc=1)
+        self.assertTrue(out['retryable']); self.assertIn('lock',out['reason'])
+
+    def test_legacy_shell_cannot_bypass_dirty_gate(self):
+        (self.wt/'scratch').touch(); self.prepare()
+        out=self.invoke([],rc=1,command=['sh',str(SHELL),WS,str(self.root),str(self.wt),'feat',TERM,self.head])
+        self.assertIn('uncommitted',out['reason']); self.assertTrue(self.wt.exists())
+
+    def test_legacy_shell_rejects_wrong_root(self):
+        self.prepare()
+        out=self.invoke([],rc=1,command=['sh',str(SHELL),WS,str(self.wt),str(self.wt),'feat',TERM,self.head])
+        self.assertIn('identity',out['reason']); self.assertTrue(self.wt.exists())
+
+    def test_unknown_agent_binding_or_corrupt_transcript_blocks(self):
+        for kind in ('unknown-provider', 'no-binding', 'corrupt'):
+            with self.subTest(kind=kind):
+                self.terminals=[self.agent(TERM)]
+                self.signoff(TERM)
+                if kind=='unknown-provider': self.terminals[0]['agent']['id']='other'
+                if kind=='no-binding': self.transcripts.clear()
+                if kind=='corrupt':
+                    with open(self.transcripts[TERM][0],'a') as stream: stream.write('{partial')
+                self.targeted('--check',rc=1)
+
+    def test_pending_decisions_and_blocked_worker_are_permanent(self):
+        for line in ('🛑 Needs input','⚠️ Pending verification','SUPERSET_WORKER_BLOCKED',
+                     '❖ Decisions — choose an option'):
+            with self.subTest(line=line):
+                self.signoff(TERM,line)
+                out=self.targeted('--automatic','--check',rc=1)
+                self.assertFalse(out['retryable'])
+                self.assertIn('follow-up',out['reason'])
+
+    def test_missing_or_unknown_shell_title_blocks(self):
+        self.terminals.append(dict(id='shell',title=None,agent=None))
+        self.targeted('--check',rc=1)
+
+    def test_targeted_handoff_cannot_delete_workspace(self):
+        self.signoff(TERM,'⛏️ Handoff complete — this tab is reapable')
+        self.assertIn('tab-only',self.targeted(rc=1)['reason'])
+        self.assertTrue(self.wt.exists())
+
+    def test_shell_adapter_resolves_installed_directory_symlink(self):
+        link=self.base/'installed-skill'; link.symlink_to(SHELL.parent.parent,target_is_directory=True)
+        self.prepare(); self.env['REAP_DRY_RUN']='1'
+        out=self.invoke([],command=['sh',str(link/'scripts/reap-workspace.sh'),WS,str(self.root),str(self.wt),'feat',TERM,self.head])
+        self.assertEqual(out['status'],'eligible')
+
+    def test_nonforce_removal_failure_is_not_success(self):
+        self.write('removefail','1')
+        self.assertEqual(self.targeted(rc=1)['status'],'failed'); self.assertFalse(self.torn_down())
+
+    def test_no_live_terminal_requires_grace_proof_for_automatic(self):
+        self.terminals=[]
+        self.targeted('--check')
+        self.assertIn('activity proof',self.targeted('--check','--automatic',rc=1)['reason'])
+
+    def test_tab_close_failure_propagates(self):
+        self.signoff(TERM,'⛏️ Handoff complete — this tab is reapable')
+        self.write('closefail','1')
+        self.assertEqual(self.reap(rc=1)['status'],'failed')
+        self.assertTrue(self.wt.exists())
+
+    def test_ignored_local_environment_files_require_explicit_procedure(self):
+        exclude=Path(sh('git','-C',self.root,'rev-parse','--git-path','info/exclude'))
+        if not exclude.is_absolute(): exclude=self.root/exclude
+        with exclude.open('a') as stream: stream.write('\n.env*\n*.env\n*.env.local\nenv.local\n')
+        for name in ('.env','.env.local','.env.production','.envrc','secrets.env','development.env.local','env.local'):
+            with self.subTest(name=name):
+                path=self.wt/name; path.write_text('fixture only')
+                out=self.targeted('--check',rc=1)
+                self.assertIn('local environment file',out['reason']); self.assertFalse(out['retryable'])
+                self.assertTrue(path.exists()); path.unlink()
+
+    def test_environment_check_uses_indexed_directories_without_scanning_dependencies(self):
+        source=self.wt/'app'; source.mkdir(); (source/'config.py').touch()
+        sh('git','-C',self.wt,'add','app/config.py'); self.commit(self.wt,'source directory')
+        local=source/'.env.local'; local.touch()
+        self.assertIn('app/.env.local',self.targeted('--check',rc=1)['reason'])
+        local.unlink()
+        dependencies=self.wt/'node_modules'; dependencies.mkdir(); (dependencies/'.env').touch()
+        # Root/indexed directory inspection does not descend into dependencies.
+        self.assertIn('uncommitted',self.targeted('--check',rc=1)['reason'])
+
+    def test_legacy_shell_success_is_verified(self):
+        self.prepare()
+        out=self.invoke([],command=['sh',str(SHELL),WS,str(self.root),str(self.wt),'feat',TERM,self.head])
+        self.assertEqual(out['status'],'reaped'); self.assertFalse(self.wt.exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
+if __name__=='__main__': unittest.main()
