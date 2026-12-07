@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 def install(root, home, dry_run=False):
-    codex_home = Path(os.environ.get('CODEX_HOME') or home/'.codex').expanduser()
+    codex_home = home/'.codex'
     pairs=[(root/'instructions/bootstrap/CLAUDE.md',home/'.claude/CLAUDE.md'),
            (root/'instructions/bootstrap/AGENTS.md',codex_home/'AGENTS.md'),
            (root/'bin/agent-profile',home/'.local/bin/agent-profile'),

@@ -109,7 +109,6 @@ Flags:
   -h, --help    Show this help and exit.
 
 Environment variables:
-  CODEX_HOME     Codex home (default: \$HOME/.codex); bootstrap, skills/, and agents/
   AI_TOOLS_HOME   Deploy clone location (default: \$HOME/.ai-tools)
   AI_TOOLS_REPO   Git remote to clone/update from
                   (default: https://github.com/jnelken/ai-tools.git)

@@ -34,8 +34,7 @@ class CodexSkillTests(unittest.TestCase):
             shutil.copytree(ROOT / directory, self.deploy / directory)
         self.codex = self.home / '.codex'
         self.env = dict(os.environ, HOME=str(self.home))
-        for key in ('AI_TOOLS_HOME', 'CODEX_HOME'):
-            self.env.pop(key, None)
+        self.env.pop('AI_TOOLS_HOME', None)
 
     def install(self):
         return subprocess.run(['python3', str(ROOT / 'bin/install-codex-skills')],
@@ -71,8 +70,7 @@ class CodexSkillTests(unittest.TestCase):
         custom = self.home / 'deploy clone'
         self.deploy.rename(custom)
         self.deploy = custom
-        self.codex = self.home / 'custom codex'
-        self.env.update(AI_TOOLS_HOME=str(custom) + '/', CODEX_HOME=str(self.codex))
+        self.env.update(AI_TOOLS_HOME=str(custom) + '/')
         self.assertEqual(self.install().returncode, 0)
         self.assert_installed()
         before = {p.name: p.lstat().st_ino for p in (self.codex / 'skills').iterdir()}
@@ -81,7 +79,6 @@ class CodexSkillTests(unittest.TestCase):
         self.assertEqual(again.stdout, '')
         self.assertEqual(before, {p.name: p.lstat().st_ino
                                   for p in (self.codex / 'skills').iterdir()})
-        self.assertFalse((self.home / '.codex').exists())
 
     def test_canonical_instructions_scripts_and_policy_stay_live(self):
         self.assertEqual(self.install().returncode, 0)
@@ -101,8 +98,7 @@ class CodexSkillTests(unittest.TestCase):
     def test_conflicts_preserve_files_directories_and_unrelated_symlinks(self):
         for kind in ('file', 'directory', 'symlink', 'dangling symlink'):
             with self.subTest(kind=kind):
-                self.codex = self.home / kind
-                self.env['CODEX_HOME'] = str(self.codex)
+                shutil.rmtree(self.codex, ignore_errors=True)
                 dest = self.codex / 'skills/self-destruct'
                 dest.parent.mkdir(parents=True)
                 other = self.home / (kind + ' target')

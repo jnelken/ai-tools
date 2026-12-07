@@ -19,7 +19,6 @@ class InstallerTests(unittest.TestCase):
         self.test_home = self.base / 'test home'
         self.test_home.mkdir()
         self.env = dict(os.environ, HOME=str(self.test_home), AI_TOOLS_HOME=str(self.deploy),
-                        CODEX_HOME=str(self.test_home / '.codex'),
                         AI_TOOLS_REPO=str(self.remote), AI_TOOLS_REF='main',
                         FIXTURE_MARKER=str(self.base / 'marker'),
                         GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
@@ -126,28 +125,27 @@ class InstallerTests(unittest.TestCase):
         result = self.install('--no-update')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.marker(), ['old|0|1|0'])
-        dev_codex = self.test_home / 'dev codex'
-        result = self.install('--dev', '--quiet', script=self.author/'install.sh',
-                              env=dict(self.env, CODEX_HOME=str(dev_codex)))
+        dev_codex = self.test_home / '.codex'
+        shutil.rmtree(dev_codex)  # drop the deploy-clone links the --no-update run made
+        result = self.install('--dev', '--quiet', script=self.author/'install.sh')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.marker()[-1], 'new|1|1|0')
         self.assertEqual((dev_codex / 'skills/self-destruct').resolve(),
                          self.author / 'skills/self-destruct/codex')
 
     def test_codex_conflict_preserves_file_finishes_profiles_and_relocks(self):
-        codex = self.test_home / 'custom codex'
+        codex = self.test_home / '.codex'
         dest = codex / 'skills/self-destruct'
         dest.parent.mkdir(parents=True)
         dest.write_text('keep local skill')
         (self.deploy / 'bin/install-agent-profiles').write_text(
             'from pathlib import Path\n(Path.home() / "profiles-ran").touch()\n')
-        result = self.install('--no-update', env=dict(self.env, CODEX_HOME=str(codex)))
+        result = self.install('--no-update')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(str(dest), result.stderr)
         self.assertEqual(dest.read_text(), 'keep local skill')
         self.assertTrue((self.test_home / 'profiles-ran').exists())
         self.assertEqual((self.deploy / 'tracked file.py').stat().st_mode & 0o222, 0)
-        self.assertFalse((self.test_home / '.codex').exists())
 
     def test_unchanged_revision_does_not_restart(self):
         result = self.install('--quiet')

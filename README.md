@@ -70,7 +70,7 @@ Each skill is a directory with a `SKILL.md` (required) plus optional `scripts/`,
 
 ### Codex setup
 
-Normal `install.sh` runs link the Codex bootstrap, skills, and native agent definitions into `${CODEX_HOME:-$HOME/.codex}`
+Normal `install.sh` runs link the Codex bootstrap, skills, and native agent definitions into `$HOME/.codex`
 from the deploy clone (`${AI_TOOLS_HOME:-$HOME/.ai-tools}`):
 
 | Codex skill | Maintained source |
@@ -103,7 +103,7 @@ or configuring Claude, run:
 python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/bin/install-codex-skills"
 ```
 
-The helper honors `AI_TOOLS_HOME` and `CODEX_HOME`, always defaults to the deploy clone
+The helper honors `AI_TOOLS_HOME`, always defaults to the deploy clone
 even when launched from a dev checkout, and needs only Python 3. Repeated installs
 leave correct links untouched. Existing files, directories, and different symlinks
 (including dangling links) are preserved: the helper reports all occupied destinations

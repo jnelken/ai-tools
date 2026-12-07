@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Link maintained ai-tools skills and agent definitions into CODEX_HOME without replacing user content."""
+"""Link maintained ai-tools skills and agent definitions into ~/.codex without replacing user content."""
 import argparse
 import os
 from pathlib import Path
@@ -75,7 +75,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     root = Path(os.environ.get('AI_TOOLS_HOME') or Path.home() / '.ai-tools')
-    codex_home = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+    codex_home = Path.home() / '.codex'
     try:
         install(root, codex_home)
     except OSError as error:
