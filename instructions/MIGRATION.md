@@ -4,7 +4,7 @@ Original source: dotfiles/claude/CLAUDE.md. Section text is preserved at migrati
 
 | Original section | Destination |
 |---|---|
-| PR Descriptions | development/shared.md |
+| PR Descriptions | reference/pr-descriptions.md (pointer in development/shared.md) |
 | Post-PR Workflow | development/work.md |
 | Superset Workspaces (sswt) | machine/superset.md (Mac machines) |
 | Datadog | development/work.md |

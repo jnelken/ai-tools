@@ -63,7 +63,7 @@ Before anything else, collect:
 6. Get the commit log using `git log <base-branch>..HEAD --oneline` (only as a hint; never describe intermediate or reverted work).
 7. **If a PR already exists with a non-empty body**: skip description generation entirely — only update the title (for Linear ticket normalization). Jump to step 8. Otherwise generate the PR title and body:
    - **Title**: clear, concise, imperative; no "PR:" prefix; Linear ticket appended in parentheses (handled by the backfill section below).
-   - **Body**: follow the **PR Descriptions** format in the user's global CLAUDE.md (`~/.claude/CLAUDE.md`) exactly — that doc is the single source of truth for section shape, skimmability rules, and what to omit. Don't duplicate that guidance here; read it fresh each time in case it's changed.
+   - **Body**: follow `~/.ai-tools/instructions/reference/pr-descriptions.md` exactly — that doc is the single source of truth for section shape, skimmability rules, and what to omit. Don't duplicate that guidance here; read it fresh each time in case it's changed.
    - No `🤖 Generated with` footer.
    - **Preview** (repos with deploy previews, today woodrow): its URL carries the PR number, so prefer the repo's `pnpm run pr:create -- … --preview "<label>: <path>"`, which adds the section after opening the PR. Management portal screens (`apps/management/` changes) go in `--management-preview "<label>: <path>"`; a PR that changes both apps passes both. Opening with `gh pr create` instead, add `## Preview` with `gh pr edit` once the number exists. A PR whose base is not the default branch (a trunk sub-PR or a stacked PR) gets no deploy preview: pass `--base <base-branch>` to `pr:create` and no preview flags.
    - **Stacked PR** (step 4 chose to stack): start the body with `Stacked on #N (same CON-N); merges into it after review.`, or with the `base_line` reason for a related or project stack, e.g. `Stacked on #N (related: parent CON-X); merges into it after review.`
@@ -72,7 +72,7 @@ Before anything else, collect:
 
    ```bash
    gh pr create --draft [--base <base-branch>] --title "Imperative title (CON-1234)" --body "$(cat <<'EOF'
-   ...body per global CLAUDE.md PR Descriptions format...
+   ...body per reference/pr-descriptions.md...
    EOF
    )"
    gh pr view --web
