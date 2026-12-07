@@ -30,7 +30,7 @@ class CodexSkillTests(unittest.TestCase):
         self.deploy = self.home / '.ai-tools'
         for name in TARGETS:
             shutil.copytree(ROOT / 'skills' / name, self.deploy / 'skills' / name)
-        for directory in ('agents', 'commands', 'skills/ui-hygiene'):
+        for directory in ('agents', 'commands', 'skills/ui-hygiene', 'automations/reap-sswts'):
             shutil.copytree(ROOT / directory, self.deploy / directory)
         self.codex = self.home / '.codex'
         self.env = dict(os.environ, HOME=str(self.home))

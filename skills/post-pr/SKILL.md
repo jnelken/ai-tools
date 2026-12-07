@@ -229,31 +229,27 @@ gh pr merge <PR_NUMBER> --repo <OWNER/REPO> --merge --delete-branch=false
 
 Only after step 3.6 merged the PR. A merged sub-PR's workspace has nothing left to do, so reaping it is part of the run, not a later cleanup. The trunk's own workspace is never reaped here; it lives until the trunk PR merges into main.
 
-Deleting the workspace closes the terminal of whatever session runs inside it — usually this one. That makes ordering load-bearing:
+1. Apply the [remote-head check](completion.md#after-a-verified-merge), then put the
+   step 7 report on the PR as a comment. The PR description and comment are the durable
+   record after the workspace closes.
+2. Verify no queued follow-up or live session needs this exact branch. Resolve the
+   workspace's host, UUID and local HEAD from the dispatch or worktree. Submit the shared
+   reap job before the final reply:
 
-1. Apply the [remote-head check](completion.md#after-a-verified-merge), then **put the record on the PR** before local teardown. Post the step 7 sub-PR report as a PR comment (`gh pr comment <PR_NUMBER> --body-file …`). The PR description plus that comment are the durable record; the terminal is not.
-2. **Check, and skip the reap if any check fails:**
-   ```bash
-   git -C <WORKTREE> status --porcelain                          # must be empty
-   git -C <WORKTREE> stash list --format=%gs                     # no stash on this branch
-   gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json headRefOid --jq .headRefOid
-   git -C <WORKTREE> log --oneline <MERGED_PR_HEAD_SHA>..HEAD    # must be empty (nothing unpushed)
-   git fetch origin <TRUNK> && git merge-base --is-ancestor "$(git -C <WORKTREE> rev-parse HEAD)" origin/<TRUNK>
-   gh pr list --repo <OWNER/REPO> --base <BRANCH> --state open   # must be empty (nothing stacked on it)
-   gh pr list --repo <OWNER/REPO> --head <BRANCH> --state open   # must be empty (no open PR)
-   superset workspaces list --local --json                       # resolve the workspace id by branch
+   ```sh
+   python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/automations/reap-sswts/jobs.py" submit \
+     --host "$HOST" --workspace "$WORKSPACE_ID" --expected-head "$HEAD_SHA" \
+     --repo "$REPO" --pr "$PR"
    ```
-   Also verify no queued follow-up or live session on any host needs the worktree, and resolve its exact local HEAD for the recovery log. A failed check is reported as `Reap: skipped — <which check>`, never worked around.
-3. **Reap as the very last command,** detached so it finishes even though it kills the calling terminal:
-   ```bash
-   nohup sh ~/.ai-tools/skills/self-destruct/scripts/reap-workspace.sh \
-     <WORKSPACE_ID> <ROOT_CHECKOUT> <WORKTREE> <BRANCH> '' <VERIFIED_LOCAL_SHA> >/dev/null 2>&1 &
-   ```
-   `<ROOT_CHECKOUT>` is the repo's main checkout (e.g. `$WOODROW_ROOT`), never the worktree being deleted. Nothing may run after this line: the session ends with it.
 
-When `/post-pr` runs from outside the sub-PR's worktree (a coordinator targeting it), the same checks and commands apply, and the coordinator simply keeps running afterwards.
+   Use `--current --close-current` in place of the three target arguments only when
+   this is the terminal authorized to close. Use `local` for this machine and the
+   host ID for another. Report the accepted job ID or exact blocker. In the closing
+   terminal, say **reap scheduled** and finish the turn.
 
-**Any verified merge.** The same local rule holds whenever a session's own PR has merged by any route (an internal-tools PR the merge-queue rollup or Jake merged, a trunk PR after it lands in main), and especially when the session doing the reaping is the one that worked in the worktree: remove that worktree and its local branch without raising a Decision. Run the clean-status and nothing-unpushed checks above, but accept "unpushed" commits that are only merges of main or are already in main (a squash merge leaves the branch a non-ancestor, so use `branch -D` after confirming the PR's merge commit holds the same files). If another session is active in a worktree or it holds unmerged changes, keep it and report the gate. An announceable PR (base is the default branch) merges later through auto-merge, after this run has ended: whichever session next sees it merged reaps it under work.md's "Reap finished local work without asking" rule, with no Decision, even when a finished worker tab is still open. Outside a Superset workspace, plain `git worktree remove` plus `git branch -D` from the root checkout replaces the `superset workspaces delete` call.
+**Any verified merge.** Use the [completion checks](completion.md#after-a-verified-merge)
+for a default-branch merge or a merge observed by another session. Apply the work
+profile's verified local cleanup rules for a plain Git worktree.
 
 ### 3.8. Point the Preview at the changed screen
 
@@ -315,6 +311,10 @@ jq -nc --arg url "$URL" --arg repo "$REPO" --argjson pr "$N" --arg text "$TEXT" 
 {"url": "...", "repo": "Concentro-Inc/woodrow", "pr": 0, "text": "<URL|[ui][hygiene] title>", "headSha": "...", "autoMerge": "squash", "queuedAt": "2026-01-01T15:00:00Z", "defer": true, "releaseAt": "2026-01-01T21:00:00Z"}
 {"url": "...", "repo": "Concentro-Inc/internal-tools", "pr": 0, "text": "<URL|[tools] title>", "headSha": "...", "autoMerge": null, "queuedAt": "2026-01-01T15:00:00Z", "internalToolsMergeQueue": true}
 ```
+
+Register the finished PR's exact worktree for [merge-driven cleanup](completion.md#when-a-merge-is-queued)
+before signing off. If the workspace is known, record the watch even when the Slack queue entry
+already exists.
 
 `text` is the finished Slack link text; `autoMerge` is `"squash"`, `"merge"` or `null` (`AUTOMERGE_JSON='"squash"'` or `null`). `headSha` must be the PR's current head: the flusher drops an entry whose PR has moved on (a later push runs `/post-pr` again and re-enqueues), whose PR is no longer open or no longer targets the default branch, or whose URL is already in `pr-review-posted.jsonl`.
 
@@ -413,7 +413,7 @@ Concentro-Inc/woodrow#1555
 - Merged into feature/vde-airtable-parity (merge commit abc1234); trunk PR #1500 now carries it
 - Queue / Product update: skipped (step 3.5 gate)
 - Remote branch: deleted, already absent, or kept with the gate that failed
-- Reap: sswt + local branch deleted (or: skipped — <which check>)
+- Reap: job <id> scheduled, verified reaped, or blocked with the exact gate
 ```
 
 **Evidence line (PRs with a visible change).** Build it from [[ui-hygiene]]'s evidence checklist: every visible change the PR was asked to make, each beside the screenshot, story or measured surface that shows it beside its siblings with populated data. A change with nothing showing it is `not checked`, named in the line and in the PR comment. Never report a count of screenshots in its place (woodrow #2067: 14 screenshots, none of the changed menu).

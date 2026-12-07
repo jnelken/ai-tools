@@ -15,6 +15,7 @@ Resolve every canonical `scripts/` reference, including paths written as
 beside that source. Do not copy instructions or scripts into this adapter or depend on
 a separate Claude skill installation.
 
-Use the installed `$close-out` and `$pick-up` companion skills when the workflow calls
-for them. If `AskUserQuestion` is unavailable, ask the same confirmation in the
-conversation and wait for the user's answer before any dependent action.
+Run the shared reap submission command before the final reply. Once the command returns
+an accepted job ID, report that the reap is scheduled and finish the turn. A failed
+preflight reports the actual blocker. Use the installed `$close-out` and `$pick-up`
+companions when the checks turn up unfinished work.

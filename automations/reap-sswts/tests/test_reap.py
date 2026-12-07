@@ -39,6 +39,9 @@ elif a[:2] == ['projects','list']:
     print((d/'projects.json').read_text())
 elif a[:2] == ['terminals','list']:
     if (d/'hostfail').exists(): sys.exit('host unavailable')
+    if (d/'postarchivecli').exists() and not any(w['id']==flag('--workspace') for w in read('workspaces.json')):
+        sys.exit(f"Error: Workspace not found on host {'a'*32}: {flag('--workspace')}\n"
+                 "Hint: Pass --host <id> if it lives on another machine")
     print(json.dumps(read('terminals.json').get(flag('--workspace'), {'sessions':[]})))
 elif a[:2] == ['terminals','read']:
     print(json.dumps(read('screens.json').get(flag('--terminal'), {})))
@@ -503,9 +506,28 @@ class ReapTest(unittest.TestCase):
         self.write('archivepartial','1')
         self.assertIn('active workspace',self.targeted(rc=1)['reason'])
 
+    def test_archived_workspace_terminal_lookup_returns_not_found(self):
+        self.write('postarchivecli', '1')
+        self.assertEqual(self.targeted()['status'], 'reaped')
+
     def test_live_terminal_after_archive_fails_postcondition(self):
         self.write('terminalpartial','1')
         self.assertIn('live terminals',self.targeted(rc=1)['reason'])
+
+    def test_confirmed_closed_workspace_requires_exact_published_tip(self):
+        self.prs[0]['state'] = 'CLOSED'
+        self.targeted('--expected-head', self.head, '--check', rc=1)
+        self.assertEqual(self.targeted('--expected-head', self.head, '--manual-pr-state', 'closed')['status'],
+                         'reaped')
+
+    def test_manual_empty_branch_requires_default_branch_ancestry(self):
+        self.prs = []
+        sh('git', '-C', self.root, 'push', '-q', 'origin', 'main')
+        sh('git', '-C', self.remote, 'symbolic-ref', 'HEAD', 'refs/heads/main')
+        options = ('--expected-head', self.head, '--manual-pr-state', 'empty')
+        self.assertIn('outside the remote default branch', self.targeted(*options, '--check', rc=1)['reason'])
+        sh('git', '-C', self.root, 'push', '-q', 'origin', 'feat:main')
+        self.assertEqual(self.targeted(*options)['status'], 'reaped')
 
     def test_branch_delete_compare_and_swap_protects_new_head(self):
         self.write('branchrace','1')

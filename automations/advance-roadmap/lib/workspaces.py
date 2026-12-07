@@ -16,8 +16,8 @@ that workspace's terminal — the agent hooks inherit SUPERSET_TERMINAL_ID and b
       Writes {"workspace_id", "terminal_id", "reused"} to FILE.
   workspaces.py cleanup [--dry-run] [--min-idle-minutes 30]
       reap idle, clean advance-roadmap workspaces only after Superset has recorded the
-      PR merge and GitHub confirms its exact HEAD was merged. Uses self-destruct's
-      shared teardown so the worktree, branch and finished tabs are all removed.
+      PR merge and GitHub confirms its exact HEAD was merged. Uses the shared
+      reaper to recheck the workspace and verify its removal.
 
 Environment: ADVANCE_ROADMAP_SUPERSET_BIN (CLI path), ADVANCE_ROADMAP_SUPERSET_HOST_DB
 (host.db path; derived from the logged-in org otherwise).
@@ -40,7 +40,7 @@ SUPERSET = os.environ.get(
 TAG = "advance-roadmap"
 # Agent hook events that mean the agent is still working (Superset's BUSY_EVENT_TYPES).
 BUSY_EVENTS = ("Start", "PermissionRequest")
-REAP = os.path.expanduser("~/.claude/skills/self-destruct/scripts/reap-workspace.sh")
+REAP = Path(__file__).resolve().parents[2] / "reap-sswts/reap.py"
 
 
 def cli(*args, timeout=60):
@@ -451,7 +451,7 @@ def cleanup_worktrees(a, root):
         idle_min = (now_ms - max(info["last_event_at"] or 0, info["merged_at"] or 0)) / 60000
         if idle_min < a.min_idle_minutes:
             continue
-        doomed.append((w["id"], str(project_root), path, w['branch'], head.stdout.strip()))
+        doomed.append((w["id"], path, w['branch'], head.stdout.strip()))
         print(f"cleanup: {w.get('name') or w['id']} ({w.get('branch')}) merged, idle {idle_min:.0f}m")
     if not doomed:
         print(f"cleanup: {len(tagged)} advance-roadmap workspace(s), none merged and idle")
@@ -459,7 +459,7 @@ def cleanup_worktrees(a, root):
     if a.dry_run:
         print(f"cleanup: dry run — would delete {len(doomed)}")
         return 0
-    for ws, project_root, path, branch, head in doomed:
+    for ws, path, branch, head in doomed:
         # Recheck mutable evidence immediately before the shared destructive step.
         current = merged_workspaces().get(ws)
         pending = unfinished_branches(root)
@@ -474,19 +474,21 @@ def cleanup_worktrees(a, root):
             print(f'cleanup: keeping {branch} — safety evidence changed')
             continue
         env = dict(os.environ, PATH=os.path.dirname(SUPERSET) + os.pathsep + os.environ.get('PATH', ''))
-        result = subprocess.run(['sh', REAP, ws, project_root, path, branch, '', head], timeout=180, env=env)
-        if result.returncode:
-            print(f'cleanup: self-destruct failed for {branch}; stopping', file=sys.stderr)
-            return 1
-        refs = subprocess.run(['git', '-C', project_root, 'show-ref', '--verify', '--quiet',
-                               f'refs/heads/{branch}'], capture_output=True)
-        remaining = cli('workspaces', 'list', '--local', '--tag', TAG)
-        valid_listing = isinstance(remaining, list) or (isinstance(remaining, dict) and
-            any(isinstance(remaining.get(key), list) for key in ('workspaces', 'items')))
-        if (os.path.exists(path) or refs.returncode != 1 or not valid_listing or
-                any(item.get('id') == ws for item in as_list(remaining))):
+        result = subprocess.run([sys.executable, str(REAP), '--workspace', ws, '--expected-head', head],
+                                capture_output=True, text=True, timeout=180, env=env)
+        try:
+            outcome = json.loads(result.stdout)
+        except ValueError:
+            outcome = {}
+        if not isinstance(outcome, dict):
+            outcome = {}
+        if outcome.get('status') == 'blocked':
+            print(f"cleanup: keeping {branch} — {outcome.get('reason') or 'reap check blocked'}")
+        elif result.returncode or outcome.get('status') != 'reaped':
             print(f'cleanup: could not verify complete removal of {branch}; stopping', file=sys.stderr)
             return 1
+        else:
+            print(f'cleanup: reaped {branch} at {head}')
     return 0
 
 

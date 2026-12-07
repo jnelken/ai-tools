@@ -37,6 +37,8 @@ def install(root, codex_home):
     required += [source for source, _ in agent_pairs]
     required += [root / name for name in (
         'skills/self-destruct/SKILL.md',
+        'automations/reap-sswts/jobs.py',
+        'automations/reap-sswts/reap.py',
         'skills/self-destruct/scripts/teardown.sh',
         'skills/self-destruct/scripts/reap-workspace.sh',
         'skills/self-destruct/scripts/close-tab.sh',

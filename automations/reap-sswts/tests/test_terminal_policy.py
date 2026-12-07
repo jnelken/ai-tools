@@ -62,5 +62,20 @@ class TerminalPolicyTest(unittest.TestCase):
     def test_structured_pending_input_blocks_empty_prompt(self):
         self.assertFalse(P.empty_prompt(dict(text='›',pendingInput='draft'),'codex'))
 
+    def test_current_codex_placeholder_and_status_bar(self):
+        text = (
+            '› Ask Codex to do anything\n'
+            '  GPT-6.1-Sol high · ~/.paradev/worktrees/app/feature · Final review\n'
+            '  ← for agents · ? for shortcuts                                      ⚠ 2 warnings\n'
+        )
+        self.assertTrue(P.empty_prompt(dict(text=text), 'codex'))
+        self.assertFalse(P.empty_prompt(dict(text=text.replace('Ask Codex to do anything',
+                                                               'continue from earlier')), 'codex'))
+
+    def test_shell_prompt_with_right_aligned_clock(self):
+        text = '~/.para/w/app/feat feat ❯                                      17s 09:33:47 AM\n'
+        self.assertTrue(P.empty_prompt(dict(text=text)))
+        self.assertFalse(P.empty_prompt(dict(text=text.replace('❯ ', '❯ pnpm test'))))
+
 
 if __name__=='__main__': unittest.main()

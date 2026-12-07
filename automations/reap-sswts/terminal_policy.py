@@ -8,6 +8,15 @@ import sqlite3
 
 TAIL_BYTES = 2 * 1024 * 1024
 SHELL_PROMPT = re.compile(r"^\S+@\S+:")
+STATUS_FOOTERS = {
+    'codex': re.compile(r'^(?:(?:[Gg][Pp][Tt]-\S+) (?:minimal|low|medium|high|xhigh|max|ultra)'
+                        r'(?:\s+·.*)?|(?:← for agents\s+·\s+)?\? for shortcuts(?:\s+.*)?'
+                        r'|[0-9]+% context left(?:\s+.*)?|[─━]+)$'),
+    'claude': re.compile(r'^(?:[─━]+|🤖\s+.*|⽊\s+.*|🧠 Context\s+.*|🚀 Usage 5H\s+.*'
+                         r'|⭐ Usage 7D\s+.*|⏵⏵?\s+(?:bypass permissions|accept edits) on '
+                         r'\(shift\+tab to cycle\))$'),
+}
+SHELL_RIGHT_PROMPT = re.compile(r'\s{2,}(?:(?:\d+[hms])+\s+)?\d{2}:\d{2}:\d{2}(?: [AP]M)?$')
 
 
 def epoch(value):
@@ -152,14 +161,21 @@ def empty_prompt(screen, provider=None):
     lines = screen['text'].splitlines()
     if provider:
         prompts = [i for i, line in enumerate(lines) if re.match(r'^\s*[›❯>]($|\s)', line)]
-        if not prompts or lines[prompts[-1]].strip() not in ('›', '❯', '>'):
+        if not prompts:
+            return False
+        prompt = lines[prompts[-1]].strip()
+        placeholders = ('› Ask Codex to do anything',) if provider == 'codex' else ()
+        if prompt not in ('›', '❯', '>', *placeholders):
             return False
         # Multiline drafts can start below an empty first prompt line. Ignore
         # only known UI footers; an unfamiliar continuation is pending input.
-        footer = re.compile(r'^(?:\? for shortcuts(?:\s+.*)?|[0-9]+% context left(?:\s+.*)?|[─━]+)$')
+        footer = STATUS_FOOTERS[provider]
         return all(not line.strip() or footer.fullmatch(line.strip()) for line in lines[prompts[-1] + 1:])
     lines = [line.rstrip() for line in lines if line.strip()]
-    return bool(lines) and bool(re.search(r'(?:^|\s|\S@\S)[^\n]*[$%#❯]\s*$', lines[-1]))
+    if not lines:
+        return False
+    last = SHELL_RIGHT_PROMPT.sub('', lines[-1])
+    return bool(re.search(r'(?:^|\s|\S@\S)[^\n]*[$%#❯]\s*$', last))
 
 
 def classify(term, bind, home, now, grace, read_screen, caller=None):

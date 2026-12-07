@@ -8,7 +8,6 @@
 
 ## After a verified merge
 
-- **Local.** Apply the work profile's cleanup checks and reuse [the existing reap path](SKILL.md#37-reap-the-sub-prs-sswt). When the merge is queued, let the existing merge-driven `reap-sswts` sweep check the local workspace after merge. It only covers eligible local workspaces on hosts where it runs. A session that observes a merge handles eligible leftovers, including paths outside that sweep, and reports the actual blocker if it cannot remove them.
 - **Remote.** A cleanup observer checks the primary checkout's `IN_PROGRESS.md`, the current PR and open-PR queue (including merge/stack markers and follow-up records), and live sessions for queued or active work depending on the exact branch. A missing or failed lookup leaves the ref in place. When these sources establish that no follow-up or live session depends on it, run:
 
   ```sh
@@ -16,3 +15,25 @@
   ```
 
   The helper verifies the merge, same-repo head and base, unchanged SHA, protections and complete open-PR lookups. It uses an exact-SHA lease for deletion. It can be run without the flags to check GitHub and Git gates without deleting. Report its result before a local reap closes the session. Preserve the remote head at merge time and run this check separately afterwards. This applies only to the exact merged PR under review, never to a bulk sweep of remote branches.
+
+- **Workspace.** After checking the remote ref, submit the exact merged workspace using
+  the [shared reap job](SKILL.md#37-reap-the-sub-prs-sswt). Resolve its owning host, workspace
+  UUID and verified local HEAD. Report the job ID or the exact blocker. For a plain Git
+  worktree, apply the work profile's local cleanup checks instead.
+
+## When a merge is queued
+
+If the finished PR has a verified worktree workspace, register its exact PR and workspace
+before ending the session. This applies both to GitHub auto-merge and to the internal-tools
+rollup queue.
+
+```sh
+python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/automations/reap-sswts/jobs.py" submit \
+  --host "$HOST" --workspace "$WORKSPACE_ID" --expected-head "$HEAD_SHA" \
+  --repo "$REPO" --pr "$PR" --watch
+```
+
+Use `--current` in place of `--host`, `--workspace` and `--expected-head` when running in the
+exact worktree's Paradev terminal. A watch checks GitHub and retries transient gates on
+the owning host. The daily sweep covers workspaces without a job. Preserve explicit QA
+and follow-up holds and report an ambiguous workspace as a gate.

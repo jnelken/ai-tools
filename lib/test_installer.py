@@ -36,7 +36,7 @@ class InstallerTests(unittest.TestCase):
                      'instruction-profile-maintenance', 'post-pr', 'resolve-conflict',
                      'tighten', 'validate', 'ui-hygiene', 'session-audit'):
             shutil.copytree(ROOT / 'skills' / name, self.author / 'skills' / name)
-        for directory in ('agents', 'commands'):
+        for directory in ('agents', 'commands', 'automations/reap-sswts'):
             shutil.copytree(ROOT / directory, self.author / directory)
         (self.author / 'bin/install-agent-profiles').write_text('pass\n')
         (self.author / 'tracked file.py').write_text('original\n')

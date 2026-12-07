@@ -2,6 +2,7 @@ import importlib.util
 import json
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -80,11 +81,9 @@ class CleanupTests(unittest.TestCase):
         tree.mkdir()
         workspace['worktreePath'] = str(tree)
         def run(cmd, **kwargs):
-            if cmd[0] == 'sh':
+            if cmd[0] == sys.executable:
                 calls.append(tuple(cmd))
-                return SimpleNamespace(returncode=0, stdout='')
-            if 'show-ref' in cmd:
-                return SimpleNamespace(returncode=1, stdout='')
+                return SimpleNamespace(returncode=0, stdout='{"status":"reaped"}')
             if 'status' in cmd:
                 return SimpleNamespace(returncode=0, stdout='')
             if '--show-current' in cmd:
@@ -98,7 +97,7 @@ class CleanupTests(unittest.TestCase):
                 patch.object(workspaces, 'held_worktree', return_value=False), \
                 patch.object(workspaces.os.path, 'exists', return_value=False), patch.object(workspaces.subprocess, 'run', side_effect=run):
             workspaces.cleanup_worktrees(SimpleNamespace(min_idle_minutes=0, dry_run=False), self.root)
-        self.assertIn(('sh', workspaces.REAP, 'ws', str(self.root), str(tree), 'feature', '', 'abc'), calls)
+        self.assertIn((sys.executable, str(workspaces.REAP), '--workspace', 'ws', '--expected-head', 'abc'), calls)
 
     def test_pr_must_be_merged_and_carry_current_tip_with_no_open_pr(self):
         merged = {'state': 'MERGED', 'headRefName': 'feature', 'headRefOid': 'abc', 'mergedAt': '2026-01-01'}

@@ -29,8 +29,8 @@ zero terminals). `workspaces.py cleanup` only reaps workspaces Superset has tagg
 panes by **diffmain** plus **PR / Linear finished** evidence when merge-tree
 conflicts.
 
-Related: [[clean-sswts]] (broader PR-state sweep; fine to overlap), [[self-destruct]]
-(`reap-workspace.sh`), [[linear-cli]], advance-roadmap `lib/workspaces.py cleanup`
+Related: [[clean-sswts]] (broader PR-state sweep), [[self-destruct]],
+[[linear-cli]], advance-roadmap `lib/workspaces.py cleanup`
 (merge-gated).
 
 ## Scope
@@ -149,12 +149,12 @@ Classify holders before deciding. `survey.py` does this per holder
 One call per workspace, sequential (each touches the owning clone):
 
 ```bash
-REAP=~/.claude/skills/self-destruct/scripts/reap-workspace.sh
-sh "$REAP" <id> <project-root> <worktreePath> <branch>
+python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/automations/reap-sswts/reap.py" \
+  --workspace <id> --expected-head <sha>
 ```
 
-Report each `reaped …` / `FAILED …` line. Recovery SHAs land in
-`~/.claude/state/self-destruct.log`.
+Report each verified reap or exact blocker. Recovery SHAs land in
+`~/.claude/state/reap-recovery.jsonl`.
 
 Before reaping, also confirm `git status --short` is exactly what you expect.
 `IN_PROGRESS.md` lives only in the root checkout (gitignored, never committed), so a worktree

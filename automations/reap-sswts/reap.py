@@ -213,7 +213,7 @@ def owners(c):
             raise Refusal('pending assignment owns or may own this branch; reconcile it first')
 
 
-def merged_pr(c, head, expected_pr=None):
+def branch_prs(c, head, expected_pr):
     url = git(c['root'], 'config', '--get', 'remote.origin.url')
     match = re.search(r'github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$', url)
     if not match:
@@ -238,14 +238,33 @@ def merged_pr(c, head, expected_pr=None):
         raise Refusal('an OPEN PR uses this branch as base')
     if any(p['state'] == 'OPEN' for p in history):
         raise Refusal('branch has an OPEN PR')
+    remote = git(c['root'], 'ls-remote', '--heads', 'origin', f'refs/heads/{c["branch"]}')
+    if remote and remote.split()[0] != head:
+        raise Refusal('branch has unpushed commits or remote HEAD changed; reconcile it first')
+    return slug, history
+
+
+def pr_evidence(c, head, expected_pr=None, manual_pr_state=None):
+    slug, history = branch_prs(c, head, expected_pr)
+    if manual_pr_state == 'empty':
+        if history:
+            raise Refusal('workspace has PR history and is not an empty branch')
+        remote = git(c['root'], 'ls-remote', 'origin', 'HEAD').split()
+        if len(remote) != 2 or remote[1] != 'HEAD' or not SHA.fullmatch(remote[0]):
+            raise Refusal('cannot verify the remote default branch')
+        if run('git', '-C', c['root'], 'merge-base', '--is-ancestor', head, remote[0], check=False).returncode:
+            raise Refusal('branch has commits outside the remote default branch')
+        return slug, None
+    if manual_pr_state == 'closed':
+        if (not history or any(p['state'] != 'CLOSED' for p in history)
+                or not any(p.get('headRefName') == c['branch'] and p.get('headRefOid') == head for p in history)):
+            raise Refusal('local HEAD is not the published tip of an abandoned PR')
+        return slug, None
     merged = [p for p in history if p['state'] == 'MERGED'
               and p.get('headRefName') == c['branch']
               and (not expected_pr or p['number'] == int(expected_pr.rsplit('#', 1)[1]))]
     if not merged:
         raise Refusal('no MERGED PR for the branch matching expected PR' if expected_pr else 'no MERGED PR for the branch')
-    remote = git(c['root'], 'ls-remote', '--heads', 'origin', f'refs/heads/{c["branch"]}')
-    if remote and remote.split()[0] != head:
-        raise Refusal('branch has unpushed commits or remote HEAD changed; reconcile it first')
     for p in merged:
         if p.get('headRefOid') == head:
             return slug, p['number']
@@ -279,7 +298,8 @@ def terminal_proof(c, automatic, grace_min, caller=None):
     return verdicts
 
 
-def evaluate(ws_id, head=None, expected_pr=None, caller=None, automatic=False, grace_min=60, expected=None):
+def evaluate(ws_id, head=None, expected_pr=None, caller=None, automatic=False, grace_min=60, expected=None,
+             manual_pr_state=None):
     c = context(ws_id)
     gates = [['worktree, not a root checkout', False, c['wt'] or '-'],
              ['no tab working, waiting or running a command', False, 'not checked'],
@@ -298,10 +318,11 @@ def evaluate(ws_id, head=None, expected_pr=None, caller=None, automatic=False, g
         if not SHA.fullmatch(head):
             raise Refusal('expected HEAD must be a full commit SHA')
         local_proof(c, head)
-        pr = merged_pr(c, head, expected_pr)
+        pr = pr_evidence(c, head, expected_pr, manual_pr_state)
         # Network and transcript reads can take time. Local identity/state is checked last too.
         local_proof(c, head)
-        gates[2][1:] = [True, f'{pr[0]}#{pr[1]} merged @ {head}']
+        evidence = f'confirmed {manual_pr_state} branch @ {head}' if manual_pr_state else f'{pr[0]}#{pr[1]} merged @ {head}'
+        gates[2][1:] = [True, evidence]
         return c, head, pr, result(True, 'eligible', False, 'all safety gates passed', ws_id, gates, branch=c['branch'])
     except Refusal as exc:
         next(g for g in gates if not g[1])[2] = str(exc)
@@ -353,6 +374,25 @@ def absent(c):
     return not os.path.lexists(c['wt']) and not any(r.get('worktree') == c['wt'] for r in registrations(c['root']))
 
 
+def verify_archived_terminals(ws_id):
+    proc = run('superset', 'terminals', 'list', '--workspace', ws_id, '--local', '--json', check=False)
+    if proc.returncode:
+        # The live CLI cannot enumerate terminals after the workspace is archived.
+        # Accept only the exact missing-workspace response, after the active list
+        # independently confirmed that the workspace is gone.
+        absent_workspace = rf'^Error: Workspace not found on host [0-9a-f]+: {re.escape(ws_id)}$'
+        if re.search(absent_workspace, proc.stderr, re.M):
+            return
+        raise Refusal('cannot verify terminal cleanup', failed=True)
+    data = json.loads(proc.stdout)
+    if isinstance(data, dict) and 'data' in data:
+        data = data['data']
+    if not isinstance(data, dict) or not isinstance(data.get('sessions'), list):
+        raise Refusal('cannot verify terminal cleanup', failed=True)
+    if any(not isinstance(t, dict) or t.get('exited') is not True for t in data['sessions']):
+        raise Refusal('archive left live terminals. Inspect partial cleanup.', failed=True)
+
+
 def remove_workspace(c, head, pr, args):
     """Single owner of workspace removal: sweep, --workspace, and the shell delegate here.
 
@@ -368,7 +408,7 @@ def remove_workspace(c, head, pr, args):
     try:
         # Refresh everything, pinning the identity and HEAD chosen by the first check.
         fresh, _, _, checked = evaluate(c['workspace'], head, args.expected_pr, args.caller_terminal,
-                                        args.automatic, args.grace_min, c)
+                                        args.automatic, args.grace_min, c, args.manual_pr_state)
         if not checked['ok']:
             return checked
         git(c['root'], 'update-ref', recovery, head)
@@ -402,23 +442,23 @@ def remove_workspace(c, head, pr, args):
         active = objects(sjson('workspaces', 'list', '--local'), 'workspaces list')
         if any(w['id'] == c['workspace'] for w in active):
             raise Refusal('archive did not remove the active workspace', failed=True)
-        sessions = sjson('terminals', 'list', '--workspace', c['workspace'], '--local')
-        if not isinstance(sessions, dict) or not isinstance(sessions.get('sessions'), list):
-            raise Refusal('cannot verify terminal cleanup', failed=True)
-        if any(t.get('exited') is not True for t in sessions['sessions']):
-            raise Refusal('archive left live terminals; inspect partial cleanup', failed=True)
+        verify_archived_terminals(c['workspace'])
         owners(c)
-        merged_pr(c, head, args.expected_pr)
+        pr_evidence(c, head, args.expected_pr, args.manual_pr_state)
         if not absent(c) or any(r.get('branch') == f'refs/heads/{c["branch"]}' for r in registrations(c['root'])):
             raise Refusal('worktree or checked-out branch reappeared before branch deletion', failed=True)
         # compare-and-delete refuses a branch changed by another process.
         git(c['root'], 'update-ref', '-d', f'refs/heads/{c["branch"]}', head)
         if run('git', '-C', c['root'], 'show-ref', '--verify', '--quiet', f'refs/heads/{c["branch"]}', check=False).returncode != 1:
             raise Refusal('branch deletion postcondition failed', failed=True)
-        journal(c, head, pr, 'complete', recovery)
-        drop_ledger_entry(*pr)
+        recovery_log = journal(c, head, pr, 'complete', recovery)
+        if pr[1] is not None:
+            try:
+                drop_ledger_entry(*pr)
+            except (Refusal, OSError, ValueError, AttributeError) as exc:
+                log(f'{c["branch"]}: reap complete. PR ledger update requires attention ({exc}).')
         return result(True, 'reaped', False, 'workspace, worktree, branch and terminals removed and verified',
-                      c['workspace'], recovery_ref=recovery)
+                      c['workspace'], branch=c['branch'], recovery_ref=recovery, recovery_log=recovery_log)
     except Refusal as exc:
         if started:
             journal(c, head, pr, 'failed: ' + str(exc), recovery)
@@ -498,6 +538,7 @@ def main():
     ap.add_argument('--expected-root')
     ap.add_argument('--expected-worktree')
     ap.add_argument('--expected-branch')
+    ap.add_argument('--manual-pr-state', choices=('empty', 'closed'))
     args = ap.parse_args()
     if args.check and not args.workspace:
         ap.error('--check needs --workspace')
@@ -507,6 +548,9 @@ def main():
             raise Refusal('expected identity and caller terminal options require --workspace')
         if args.grace_min < 0:
             raise Refusal('grace must be nonnegative')
+        if args.manual_pr_state and (not args.workspace or not args.expected_head or args.automatic
+                                     or args.expected_pr or args.caller_terminal):
+            raise Refusal('manual cleanup requires an exact workspace and HEAD, without a watcher or caller exemption')
         if args.expected_head and not SHA.fullmatch(args.expected_head):
             raise Refusal('expected HEAD must be a full commit SHA')
         if args.expected_pr and not re.fullmatch(r'[\w.-]+/[\w.-]+#[1-9][0-9]*', args.expected_pr):
@@ -519,7 +563,8 @@ def main():
                 raise Refusal('another reap holds the lock; retry later', True) from exc
             if args.workspace:
                 c, head, pr, out = evaluate(args.workspace, args.expected_head, args.expected_pr,
-                                            args.caller_terminal, args.automatic, args.grace_min)
+                                            args.caller_terminal, args.automatic, args.grace_min,
+                                            manual_pr_state=args.manual_pr_state)
                 for key, value in (('root', args.expected_root), ('wt', args.expected_worktree), ('branch', args.expected_branch)):
                     if value is not None and c[key] != value:
                         raise Refusal(f'expected {key} does not match workspace target identity')

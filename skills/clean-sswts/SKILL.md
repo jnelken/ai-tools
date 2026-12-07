@@ -19,7 +19,8 @@ Related: the `reap-sswts` automation already reaps sswts whose sessions signed o
 
 `superset workspaces archive <id> --local` (formerly `delete`) removes the worktree **directory** and its **git worktree registration** — but **leaves the local branch behind.** Verified empirically; the CLI's help now says so too. Without `--local` it targets cloud workspaces when the account has any.
 
-So the CLI alone does not tidy anything. It converts worktree sprawl into branch sprawl. **Every workspace removal must be paired with a `git branch -D`** in the owning repo, or you have simply moved the mess. Don't hand-roll that pairing: Phase 3 uses [[self-destruct]]'s `reap-workspace.sh`, which does the archive, branch delete, prune, tab close and recovery log in one call.
+Use the shared reaper for the workspace and local branch together. It pins the branch
+tip, keeps a recovery ref, and verifies the archive and branch removal.
 
 ## Safety model
 
@@ -116,16 +117,26 @@ Also note a project name is not a repo. A setup can register two projects (e.g. 
 | **Active** | PR `OPEN` (incl. draft) | **Keep** |
 | **No PR, has work** | no PR, clean, real commits | **Surface** (Phase 4) |
 
-Delete each one with the shared reap script, the same one [[self-destruct]] uses for its own workspace. One call per workspace, run in sequence (each touches the owning clone's git state):
+For a merged workspace, use the shared gate that self-destruct and the sweep use. Pass
+the exact HEAD from the survey. Report the returned status or blocker.
 
 ```bash
-REAP=~/.claude/skills/self-destruct/scripts/reap-workspace.sh
-sh "$REAP" <id> <project-path> <worktreePath> <branch>   # project-path = the OWNING clone
+python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/automations/reap-sswts/reap.py" \
+  --workspace <id> --expected-head <sha>
 ```
 
-Per call it archives the workspace with `--local`, force-removes the worktree folder if it survived, prunes worktree registrations, runs `git branch -D` in the owning clone, closes every tab left in the workspace, and appends the recovery command (`git -C <clone> branch <branch> <sha>`) to `~/.claude/state/self-destruct.log`. It refuses if `worktreePath` equals the clone path, but it trusts every other check, so only pass workspaces this phase classified as deletable.
+For an empty workspace or an abandoned workspace already confirmed for removal, use
+the same reaper with the explicit state gate. Use `empty` for a branch already in the
+remote default branch with no PR history. Use `closed` for the published tip of a
+closed PR after confirmation.
 
-Each call prints one line: `reaped <branch> @ <sha> (recover: …)` or `FAILED <branch>: …`. Report both kinds; a failed archive leaves the worktree and branch untouched.
+```bash
+python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/automations/reap-sswts/reap.py" \
+  --workspace <id> --expected-head <sha> --manual-pr-state <empty-or-closed>
+```
+
+Report the JSON verdict and any blocker. The recovery ref and last recorded teardown
+stage are in `~/.claude/state/reap-recovery.jsonl`.
 
 ## Phase 3.5 — Rename workspaces whose names have drifted
 

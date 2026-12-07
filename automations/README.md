@@ -724,36 +724,31 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.pr-review-batch
 
 ## `reap-sswts`
 
-Once a day at 10:00 (a missed run fires on wake), `reap.py` looks at this machine's Superset tabs (local host only) and acts
-on Claude tabs whose transcript ends on a ⛏️ sign-off at least an hour old
-(`REAP_SSWTS_GRACE_MIN`), with the agent idle and nothing typed since. Replying to the
-session, even after the glyph, cancels it. No model calls; it is plain checks plus the CLI.
+Explicit self-destruct and verified PR completion submit one exact workspace to
+`jobs.py`. The owning host runs the same eligibility checks as the board and sweep.
+The job records its outcome in `~/.claude/state/reap-jobs/`. Use `jobs.py status JOB_ID`
+on that host to read it. A forwarded job's status includes the job ID on the owning
+host. `reap.py --workspace ID --check` previews the gates. `run.sh --dry-run` previews
+the daily fallback.
 
-- **sswt (worktree workspace):** runs [`self-destruct`](../skills/self-destruct/SKILL.md)'s
-  `teardown.sh` (archive the workspace, prune, `git branch -D` in the root clone, recovery
-  command in `~/.claude/state/self-destruct.log`) only if every other tab in it is also a
-  reapable ⛏️ Claude tab or an idle shell prompt, the tree is clean, the branch has a
-  MERGED PR and no OPEN one, `HEAD` is a commit that PR carried, and no gitignored
-  `IN_PROGRESS.md` would go with it. It also drops the PR's `pr-review-posted.jsonl` entry.
-- **Merge-driven pass:** an sswt with no ⛏️ tab is still reaped when every Claude tab is idle
-  with no transcript activity for the grace period and the same merged/clean/carried gates
-  hold, so a PR announced to `#pr-review` that merges after its run ended gets cleaned up.
-  Root checkouts are never touched by this pass.
-- **Root checkout** (non-worktree type, the project's own path, or `main`/`master`): closes
-  the ⛏️ tab's terminal only, like `/self-destruct` in a root checkout. The workspace and clone are never touched.
+`com.jake.reap-jobs` checks tracked PR merges and retries transient failures every five
+minutes. `com.jake.reap-sswts` is the 10 a.m. fallback for untracked workspaces.
+Automatic cleanup waits for the configured idle grace and a clean worktree whose
+exact HEAD is carried by a confirmed merge. The handoff marker can close just the old
+tab. A root checkout or an unknown state never authorizes workspace removal.
 
-`reap.py --workspace <id> [--check]` is the sswt board's one-click Reap: the same gates for one
-workspace minus the sign-off and grace (a worktree, no tab busy, the merged/clean/carried checks),
-printed as a JSON checklist. `--check` stops there and never tears down.
-
-Every skip is logged with its reason to `~/.claude/automations/reap-sswts/logs/reap.log`.
-Preview with `~/.claude/automations/reap-sswts/run.sh --dry-run` (prints to the terminal).
-Tests: `python3 -m unittest discover -s automations/reap-sswts/tests`.
+Enable both on each owning Mac after installing ai-tools:
 
 ```sh
-ln -s ~/.ai-tools/automations/reap-sswts/com.jake.reap-sswts.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.reap-sswts.plist
+for agent in com.jake.reap-sswts com.jake.reap-jobs; do
+  ln -s "$HOME/.ai-tools/automations/reap-sswts/$agent.plist" "$HOME/Library/LaunchAgents/"
+  launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$agent.plist"
+done
 ```
+
+The scheduled logs are in `~/.claude/automations/reap-sswts/logs/`. Successful removal
+and its recovery ref are recorded in `~/.claude/state/reap-recovery.jsonl`.
+Tests: `python3 -m unittest discover -s automations/reap-sswts/tests`.
 
 ## `wrapup-repos`
 
