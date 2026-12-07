@@ -27,6 +27,16 @@ const checkFailedFilter = require('./check_failed_filter.cjs');
       assert.match(await supa.innerText(), /turn failed/);
       assert.equal(await supa.evaluate(e => e.closest('.lane').dataset.col), 'orchestrating');
     }
+    // The pane lists a session's sibling tabs, not its own, and has no empty Tabs section.
+    const sess = await page.evaluate(() => { const c = SB.cards().find(x => x.kind === 'session' && (x.ws_terminals || []).length > 1);
+      if (!c) return null; SB.selected = c.id; SB.pane.render(); const p = document.getElementById('pane');
+      return { heads: [...p.querySelectorAll('h3')].map(h => h.textContent), tabs: p.querySelectorAll('.tab').length,
+        want: c.ws_terminals.length - 1, ws: p.innerText.includes('workspace') };
+    });
+    if (sess) { assert(sess.heads.includes('Other tabs in this workspace')); assert.equal(sess.tabs, sess.want); assert(sess.ws); }
+    assert(await page.evaluate(() => { SB.selected = SB.cards().find(x => x.kind === 'worktree').id; SB.pane.render();
+      return ![...document.querySelectorAll('#pane h3')].some(h => h.textContent === 'Tabs'); }));
+    await page.evaluate(() => { SB.selected = null; SB.pane.render(); });
     const focus = page.locator('.card [data-act="focus"]').first();
     await focus.click();
     await page.waitForFunction(() => SB.pane.result?.text.includes('Dry run, nothing ran'));
