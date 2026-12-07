@@ -19,7 +19,7 @@ Keep the existing internal-tools merge queue and the default-branch, review, CI,
 
 ## Open threads
 
-No implementation questions remain. Push and install the completed change on available machines, then verify each deployed revision.
+None. Commit `3ede91d` was pushed and its installed revision verified on both Macs.
 
 ## Approach
 
