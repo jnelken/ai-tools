@@ -7,6 +7,7 @@ GET  /                     the page (static/board.html, with this launch's actio
 GET  /api/board            the latest board JSON (recomputed in the background every 15 s)
 GET  /api/action/preview   ?workspaceId=&action=  what an action would run; Reap's gate checklist
 POST /api/action           {workspaceId, action, token, letters?, hash?}
+POST /api/refresh          {token}  collect fresh host snapshots
 
 Bound to 127.0.0.1. Host and Origin are checked so another web page can't drive it or
 DNS-rebind to it. Reached through *.ts.net (Tailscale Serve) the page is read-only: actions
@@ -121,7 +122,8 @@ class Handler(BaseHTTPRequestHandler):
         return isinstance(token, str) and hmac.compare_digest(token, TOKEN)
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/action":
+        path = urlparse(self.path).path
+        if path not in ("/api/action", "/api/refresh"):
             return self._send(404, {"error": "not found"})
         if self._tailnet() or not self._write_allowed():
             return self._send(403, {"error": "actions are refused here (read-only over the tailnet)"})
@@ -136,6 +138,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "error": str(e)})
         if not self._token_ok(payload.get("token")):
             return self._send(403, {"ok": False, "error": "bad token; reload the page"})
+        if path == "/api/refresh":
+            data, err = board.refresh_now()
+            if err:
+                return self._send(503, {"error": err})
+            return self._send(200, dict(data, readOnly=False, dryRun=actions.dry_run(), now=time.time(), error=None))
         try:
             res = actions.run_action(str(payload.get("workspaceId") or ""), str(payload.get("action") or ""), payload)
             return self._send(200 if res.get("ok") else 502, res)

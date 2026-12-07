@@ -15,7 +15,7 @@ import worktrees as W
 import workitems as WI
 
 INTERVAL_S = 15
-_state = {"board": None, "at": 0.0, "error": None}
+_state = {"board": None, "at": 0.0, "error": None, "requested": 0, "completed": 0}
 _cond = threading.Condition()
 _kick = threading.Event()
 
@@ -242,23 +242,37 @@ def get(wait_s=90):
 
 
 def refresh_soon():
-    _kick.set()
+    with _cond:
+        _state["requested"] += 1
+        _kick.set()
+        _cond.notify_all()
+        return _state["requested"]
+
+
+def refresh_now(wait_s=90):
+    ticket = refresh_soon()
+    with _cond:
+        if not _cond.wait_for(lambda: _state["completed"] >= ticket, timeout=wait_s):
+            return None, "Refresh is still running; please try again."
+        return (_state["board"], None) if not _state["error"] else (None, _state["error"])
 
 
 def loop():
     while True:
+        with _cond:
+            _kick.clear()
+            ticket = _state["requested"]
         try:
             board = compute()
             with _cond:
-                _state.update(board=board, at=time.time(), error=None)
+                _state.update(board=board, at=time.time(), error=None, completed=ticket)
                 _cond.notify_all()
         except Exception as e:
             traceback.print_exc()
             with _cond:
-                _state["error"] = str(e)[:300]
+                _state.update(error=str(e)[:300], completed=ticket)
                 _cond.notify_all()
         _kick.wait(INTERVAL_S)
-        _kick.clear()
 
 
 def start():

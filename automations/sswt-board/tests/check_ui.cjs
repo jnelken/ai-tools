@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const checkFailedFilter = require('./check_failed_filter.cjs');
+const checkRefresh = require('./check_refresh.cjs');
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -119,6 +120,7 @@ const checkFailedFilter = require('./check_failed_filter.cjs');
       }
     }
     await checkFailedFilter(page);
+    await checkRefresh(page);
     assert.deepEqual(errors, []);
     console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows/Columns, failed-turn filters and wrapped cards');
   } finally { await browser.close(); }

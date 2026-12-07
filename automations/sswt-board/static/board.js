@@ -137,6 +137,9 @@
 
   function renderHeader() {
     const d = SB.data;
+    const refresh = document.getElementById("refresh");
+    refresh.disabled = !!d.readOnly || refresh.hasAttribute("aria-busy");
+    refresh.title = d.readOnly ? "Refresh is available from this Mac" : "Refresh board";
     document.getElementById("hosts").replaceChildren(
       ...(d.hosts || []).map((x) => h("span", { title: x.online ? (x.ok ? "online" : "stale data") : "offline" },
         h("span", { class: "dot " + (x.ok ? "ok" : x.online ? "stale" : "down") }), x.name)),
@@ -198,17 +201,46 @@
     if (el) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); if (!opts || !opts.noFocus) el.focus({ preventScroll: true }); }
   };
 
+  let fetchVersion = 0;
   SB.refresh = async function () {
+    if (document.getElementById("refresh")?.disabled) return;
+    const version = ++fetchVersion;
     try {
       const r = await fetch("api/board", { cache: "no-store" });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || r.status);
+      if (version !== fetchVersion) return;
       SB.data = d;
       SB.fetchedAt = Date.now();
       SB.filters.prune();
       SB.render();
     } catch (e) {
+      if (version !== fetchVersion) return;
       document.getElementById("banners").replaceChildren(h("div", { class: "banner" }, "Board unreachable: " + e.message));
+    }
+  };
+
+  SB.refreshNow = async function () {
+    const button = document.getElementById("refresh");
+    if (button.disabled) return;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    const version = ++fetchVersion;
+    try {
+      const r = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: SB.token }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      if (version !== fetchVersion) return;
+      SB.data = d;
+      SB.fetchedAt = Date.now();
+      SB.filters.prune();
+      SB.render();
+    } catch (e) {
+      document.getElementById("banners").replaceChildren(h("div", { class: "banner" }, "Refresh failed: " + e.message));
+    } finally {
+      button.removeAttribute("aria-busy");
+      button.disabled = !!SB.data?.readOnly;
     }
   };
 
@@ -235,6 +267,7 @@
     setLayout(store.get("sswt-board-layout") || (window.innerWidth < 900 ? "rows" : "columns"));
     setTheme(THEMES.includes(store.get("sswt-board-theme")) ? store.get("sswt-board-theme") : "auto");
     document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.layout)));
+    document.getElementById("refresh").addEventListener("click", SB.refreshNow);
     document.getElementById("theme").addEventListener("click", () => {
       const cur = store.get("sswt-board-theme") || "auto";
       setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
