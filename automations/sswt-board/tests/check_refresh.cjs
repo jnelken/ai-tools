@@ -16,18 +16,33 @@ module.exports = async function (page) {
   await page.route('**/api/board', route => route.fulfill({ json: refreshed ? updated : fixture }));
   await page.route('**/api/refresh', route => {
     if (fail) return route.fulfill({ status: 503, json: { error: 'Session expired' } });
-    refreshed = true;
-    return route.fulfill({ json: updated });
+    return new Promise(resolve => setTimeout(resolve, 800)).then(() => {
+      refreshed = true;
+      return route.fulfill({ json: updated });
+    });
   });
   await page.goto(new URL('/?q=', page.url()).toString());
   await page.waitForFunction(() => SB.data && SB.card('00000000-0000-4000-8000-000000000201'));
   assert.equal(await page.locator('.card').count(), 1);
   const button = page.getByRole('button', { name: 'Refresh board' });
   await button.click();
+  const busy = page.getByRole('button', { name: 'Refreshing board' });
+  assert.equal(await busy.getAttribute('aria-busy'), 'true');
+  assert.equal(await busy.isDisabled(), true);
+  assert.match(await busy.innerText(), /Refreshing…/);
   await page.waitForFunction(() => SB.data && SB.cards().length === 0);
   assert.equal(await page.locator('.card').count(), 0);
+  assert.equal(await button.getAttribute('aria-busy'), null);
   fail = true;
   await button.click();
   await page.getByText('Refresh failed: Session expired', { exact: true }).waitFor();
   assert.equal(await button.isEnabled(), true);
+  assert.equal(await button.getAttribute('aria-busy'), null);
+  refreshed = false;
+  await page.route('**/evidence.js', route => route.abort());
+  await page.reload();
+  await page.waitForFunction(() => SB.data && SB.card('00000000-0000-4000-8000-000000000201'));
+  await page.locator('.card').first().click();
+  await page.getByText('Attribution unavailable. Reload the page to try again.').waitFor();
+  assert.equal(await page.getByText(/Board unreachable:/).count(), 0);
 };

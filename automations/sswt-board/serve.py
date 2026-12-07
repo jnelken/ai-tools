@@ -158,11 +158,16 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
 
 
+class BoardServer(ThreadingHTTPServer):
+    # A page requests nine scripts at once; the default backlog of five can drop one.
+    request_queue_size = 64
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=int(os.environ.get("SSWT_BOARD_PORT", "8425")))
     a = ap.parse_args()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    srv = BoardServer(("127.0.0.1", a.port), Handler)
     board.start()
     print(f"sswt board on http://127.0.0.1:{a.port}/{' (dry run)' if actions.dry_run() else ''}", flush=True)
     srv.serve_forever()

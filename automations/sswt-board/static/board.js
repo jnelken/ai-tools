@@ -139,7 +139,7 @@
     const d = SB.data;
     const refresh = document.getElementById("refresh");
     refresh.disabled = !!d.readOnly || refresh.hasAttribute("aria-busy");
-    refresh.title = d.readOnly ? "Refresh is available from this Mac" : "Refresh board";
+    refresh.title = d.readOnly ? "Refresh is available from this Mac" : refresh.hasAttribute("aria-busy") ? "Refreshing board" : "Refresh board";
     document.getElementById("hosts").replaceChildren(
       ...(d.hosts || []).map((x) => h("span", { title: x.online ? (x.ok ? "online" : "stale data") : "offline" },
         h("span", { class: "dot " + (x.ok ? "ok" : x.online ? "stale" : "down") }), x.name)),
@@ -225,6 +225,9 @@
     if (button.disabled) return;
     button.disabled = true;
     button.setAttribute("aria-busy", "true");
+    button.setAttribute("aria-label", "Refreshing board");
+    button.title = "Refreshing board";
+    document.getElementById("refresh-label").textContent = "Refreshing…";
     const version = ++fetchVersion;
     try {
       const r = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -240,6 +243,9 @@
       document.getElementById("banners").replaceChildren(h("div", { class: "banner" }, "Refresh failed: " + e.message));
     } finally {
       button.removeAttribute("aria-busy");
+      button.setAttribute("aria-label", "Refresh board");
+      button.title = SB.data?.readOnly ? "Refresh is available from this Mac" : "Refresh board";
+      document.getElementById("refresh-label").textContent = "";
       button.disabled = !!SB.data?.readOnly;
     }
   };

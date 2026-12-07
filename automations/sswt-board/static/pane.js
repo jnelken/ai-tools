@@ -207,6 +207,7 @@
       confirmBox(c),
       h("section", null, h("h3", null, "Actions"), actionsRow(c)),
       h("section", null, h("h3", null, "Facts"), facts(c)),
-      SB.evidence.block(c)].filter(Boolean));
+      SB.evidence ? SB.evidence.block(c) : h("section", null, h("h3", null, "Attribution"),
+        h("div", { class: "note" }, "Attribution unavailable. Reload the page to try again."))].filter(Boolean));
   };
 })();

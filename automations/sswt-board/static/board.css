@@ -180,3 +180,9 @@ a { color: inherit; }
 .group-title { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 5px; }
 
 .targets .chip { white-space: normal; overflow-wrap: anywhere; }
+
+#refresh { display: inline-flex; align-items: center; gap: 5px; }
+#refresh[aria-busy="true"] { opacity: 1; color: var(--accent); cursor: progress; }
+#refresh[aria-busy="true"] .refresh-icon { display: inline-block; animation: refresh-spin 1s linear infinite; }
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #refresh[aria-busy="true"] .refresh-icon { animation: none; } }

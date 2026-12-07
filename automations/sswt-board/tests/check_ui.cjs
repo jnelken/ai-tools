@@ -95,7 +95,7 @@ const checkRefresh = require('./check_refresh.cjs');
         const data = structuredClone(SB.data);
         const c = structuredClone(SB.cards().find(c => c.kind === "session"));
         Object.assign(c, { id: '00000000-0000-4000-8000-000000000095', name: 'folio-platform#95',
-          role: 'worker', column: 'pr_open', worktree_id: '00000000-0000-4000-8000-000000000096',
+          role: 'worker', column: 'pr_open', agent_hidden: false, agent_worktree: false, worktree_id: '00000000-0000-4000-8000-000000000096',
           pr: { number: 95, state: 'OPEN', url: 'https://github.com/acme/folio-platform/pull/95' },
           link: { source: 'transcript', confidence: 'high', evidence: ['command (+3): acme/folio-platform updates'] } });
         if (data.worktrees) {
