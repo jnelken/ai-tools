@@ -15,8 +15,9 @@ The other end of [[close-out]]. Close-out writes what still needs a human into
 the repo's current state, and puts every open item in front of the user as a decision
 before anything runs.
 
-The only automatic write this skill makes is reconciling the handoff file (step 5), and
-only after the user has answered. It touches no other state before that. Copy a harness
+Its only automatic writes are reconciling the handoff file (step 5), and only after the user has
+answered, and reaping a lease whose owner is verifiably gone (step 2), which is mechanical. It touches
+no other state before that. Copy a harness
 plan into the repo only if the user accepts the offer in step 2.
 
 **Invoked with `sweep`?** Jump to [Sweep mode](#sweep-mode-pick-up-sweep). It skips the
@@ -90,6 +91,22 @@ Read the whole file, including its context section — not just the checkboxes. 
 that knowledge; a plan that skips them replans a solved problem, and in repos with
 hard-won DOM/API quirks it re-walks a dead end the file explicitly warns about.
 
+**Leases.** An open item may carry an indented sub-bullet
+`- Lease: <session> | <provider> | <host> | expected <UTC>`: a live session is working it. The
+expected time is a hint, never an expiry; only three things remove a lease: the owning session's
+[[close-out]] or [[self-destruct]], the reap below, or the user telling you to take the item over.
+Never remove one because it looks old.
+
+```bash
+python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py reap --workspace "$ROOT"     # drops leases whose owner is verifiably not running on this machine
+python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py status --workspace "$ROOT"   # what is left: <item> | <session> | <provider> | <host> | <expected> | live|unknown
+```
+
+`live` and `unknown` (another host, or a provider with no local session record) both mean held. A
+held item is not verified and not a decision: step 4 names it in Notes and nothing more. If the user
+says to take it over, give them the owner's session link first (`/find`), then delete only that
+lease line and resume.
+
 ## 3. Verify each open item against current state
 
 The handoff file is a snapshot from a previous session and items go stale — someone may
@@ -115,7 +132,8 @@ One reply, in the Zen layout and order, with no table and no plan:
 - **Notes**: context from the file and the pointers you followed that the user needs to
   judge the items (a gotcha, a warning the previous session left). Terse bullets. Add one
   bullet for deferred items, as a single line naming each with its date ("Deferred, not
-  shown: Anthropic key retire pass until 2026-11-23"). That line is the only place they appear.
+  shown: Anthropic key retire pass until 2026-11-23"). That line is the only place they appear. Add
+  one line per held item ("Held, not shown: X by <session> (<provider>, <host>), expected <time>").
 - **Verdict**: one or two sentences: how many items are open, how many you believe are
   done or stale.
 - **Next**: the work that needs no decision, one numbered line each:
@@ -138,8 +156,8 @@ One reply, in the Zen layout and order, with no table and no plan:
 
 `Drop it` on an `[IN_PROGRESS]` item deletes its entry in step 5, as the Zen rules say.
 
-Completion criterion: every unchecked handoff item (deferred ones appear only in the Notes
-line) and every collected repo or recent harness
+Completion criterion: every unchecked handoff item (deferred and held ones appear only in the Notes
+lines) and every collected repo or recent harness
 plan thread appears in the reply — as a decision, as a Next removal with evidence, or in
 Notes as "no longer applies" with evidence. An item that exists in either source and nowhere
 in the reply is the failure mode this skill exists to prevent.
@@ -188,6 +206,18 @@ is the one that goes in the file.
   The session history only exists to trace open items back to the sessions that wrote them;
   with nothing open it's noise. The `pick-up-nudge` SessionStart hook applies the same reset.
 
+**Claim what the user chose to resume.** Whether or not the file needed edits, lease each item the
+user picked before starting it, so a parallel session doesn't duplicate the work:
+
+```bash
+python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py claim --workspace "$ROOT" --session "$CLAUDE_CODE_SESSION_ID" --provider claude \
+  --match '<text unique to the item>'
+```
+
+Exit 3 means another live session took it meanwhile: stop and tell the user. Exit 2 means the text
+matched no item or several; refine it. Leave the lease in place when the session ends; its close-out
+or self-destruct releases it.
+
 What this skill owns is reconciling the file with reality; [[close-out]] still owns
 adding new open items and decisions at the end of a session.
 
@@ -213,6 +243,9 @@ isn't in the current ISO week. The job is to keep the file honest, not to resume
 
 - **No decisions, no approval, no compact, no work.** Skip steps 1, 4 and 6. Never start, edit,
   or run any item; the only write is the handoff file.
+- **Reap first** (`python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py reap --workspace "$ROOT"`), the one mechanical write besides the file edit.
+  Keep every remaining lease line byte for byte; a deleted item takes its lease sub-bullet with it.
+  Never claim a lease.
 - **Steps 2–3 as normal**, following pointers only as far as verification needs. Deferred
   items (step 2) are skipped: never verify, edit or delete one, whatever the evidence, until its
   date arrives.

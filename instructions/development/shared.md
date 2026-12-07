@@ -26,6 +26,13 @@ record the information you can in the handoff and report the missing field. Upda
 ticket or model changes; preserve other sessions' entries and existing handoff notes. This is for
 substantive coding work, not read-only questions or assistant runtime jobs.
 
+When the work is an open item already in that file, also lease the item so another session does
+not duplicate it: `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py claim --workspace <repo-root-or-worktree> --session <exact-session-id> --provider <provider> --match '<text unique to the item>'`.
+Exit 3 means a live session holds it: stop and tell Jake. A lease records only an expected finish
+time, which never releases it; the owner's close-out or self-destruct removes it
+(`lease.py release --workspace <repo> --session <id>`), and `/pick-up` reaps leases whose owner is
+no longer running.
+
 ## Standing Git and deployment authorization
 
 Jake authorizes committing, merging, pushing and deploying task changes in every accessible repository

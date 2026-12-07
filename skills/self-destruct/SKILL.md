@@ -224,7 +224,7 @@ the root checkout's `.claude/IN_PROGRESS.md`, else its root `IN_PROGRESS.md`; ab
 to lose. A copy inside the worktree being reaped is stale state, not a handoff, so it is not
 reviewed for loss. Verify each item the way [[pick-up]] step 3 does and classify it **still
 open**, **already done** or **stale**, with the evidence. Never edit the file; that stays
-[[close-out]]'s job.
+[[close-out]]'s job. The one exception is step 4's release of this session's own `- Lease:` lines.
 
 **c. Sibling terminals and this session's own loose ends.**
 ```bash
@@ -263,7 +263,9 @@ Bookkeeping, still before the point of no return:
 
 1. Remove this PR's entry from `~/.claude/state/pr-review-posted.jsonl` (match on `pr` and
    `repo`), per the global CLAUDE.md.
-2. Nothing else needs archiving: the script logs the recovery command to
+2. Release this session's `IN_PROGRESS.md` leases (a no-op when it holds none), so a closed tab
+   doesn't keep an item looking held: `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py release --workspace "$ROOT" --session "$CLAUDE_CODE_SESSION_ID"`.
+3. Nothing else needs archiving: the script logs the recovery command to
    `~/.claude/state/self-destruct.log`.
 
 Then, in this order:

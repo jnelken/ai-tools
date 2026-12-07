@@ -186,11 +186,12 @@ None of this blocks the close on its own anymore — it gets written to `.claude
 1. Read the existing `.claude/IN_PROGRESS.md` if one is present, and note its `_Last updated:_` date — that becomes the "previous entry" date in the resolved-since line.
 2. **Delete** anything it lists that got resolved this session — remove the line, don't check it off. Say so in the chat pointer ("resolved 2 items from the prior file: …").
 3. **Delete** anything it lists that is now tracked in Linear or as an open PR, unless it meets the urgent/high-priority exception above. Say so in the chat pointer ("dropped 3 items now tracked in CON-…").
-4. Keep anything still open **and untracked** that this session didn't touch — a previous session's unresolved item is not yours to drop just because you didn't get to it.
+4. Keep anything still open **and untracked** that this session didn't touch — a previous session's unresolved item is not yours to drop just because you didn't get to it. Keep its indented `- Lease:` sub-bullets exactly as they are: they belong to the sessions that hold them.
 5. Append this session's new items, after running them through the filter above.
 6. Get today's actual date from the system clock (e.g. `date +%F`) — never reuse the file's previous date and never guess or infer it from conversation context. Set the `_Last updated:_` line to that date on every write, even if nothing else changed.
 7. Get this session's id from the `$CLAUDE_CODE_SESSION_ID` env var (e.g. `echo $CLAUDE_CODE_SESSION_ID`) and append a line to `## Close-out sessions` — date + session id. Append, never overwrite: this list is the full history of every session that has reconciled this file, and it's how a future session finds the `claude --resume <id>` (or Superset agent) that did the work described above. The one exception is the reset below: once nothing is open, the history goes too.
 8. Create the `.claude/` directory first if it doesn't exist yet, then write the merged result to `.claude/IN_PROGRESS.md`.
+9. Release this session's leases after that write: `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py release --workspace <repo> --session "$CLAUDE_CODE_SESSION_ID"`. An item you leave open stays in the file without a lease, free for the next session. Closing out is one of the two ways a lease ends; a lease never expires on its own.
 
 If the filter leaves nothing open (no `- [ ]` item and no urgent tracked pointer), replace the whole file with exactly the empty template. That means no context line, no `_Last updated:_`, and no `## Close-out sessions` history:
 
