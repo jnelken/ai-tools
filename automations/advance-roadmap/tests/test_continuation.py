@@ -29,7 +29,10 @@ class ContinuationTest(unittest.TestCase):
         self.git('commit', '--allow-empty', '-qm', 'initial')
         self.request = {'stamp': 'one', 'orchestrator': {'action': 'dispatch_worker',
             'repo': 'example', 'item': 'item 1', 'branch': 'roadmap/test'}}
-        self.env = {'CODEX_HOME': str(self.path / 'auth'), 'OPENAI_API_KEY': 'account-one'}
+        (self.path / 'home').mkdir()
+        # worker.sh runs $HOME/dotfiles/bin/git-safe-to-autocommit, so the fake HOME borrows the real one.
+        (self.path / 'home/dotfiles').symlink_to(Path.home() / 'dotfiles')
+        self.env = {'HOME': str(self.path / 'home'), 'OPENAI_API_KEY': 'account-one'}
 
     def git(self, *args):
         subprocess.run(['git', '-C', str(self.path), *args], check=True, capture_output=True)
@@ -157,7 +160,7 @@ class ContinuationTest(unittest.TestCase):
 
     def test_missing_auth_or_wrong_branch_fails_closed(self):
         self.assertIsNone(continuation.binding(self.request, 'codex', self.path, 'id',
-                                               {'CODEX_HOME': str(self.path / 'missing')}))
+                                               {'HOME': str(self.path / 'missing')}))
         self.git('checkout', '-qb', 'different')
         self.assertIsNone(continuation.binding(self.request, 'codex', self.path, 'id', self.env))
 

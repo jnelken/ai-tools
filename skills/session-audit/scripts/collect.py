@@ -83,9 +83,8 @@ def transcript_paths(home):
     claude = {home / ".claude"}
     claude.update((home / ".claude-profiles").glob("*"))
     codex = {home / ".codex", home / ".codex-work", home / ".codex-personal"}
-    for key, roots in (("CLAUDE_CONFIG_DIR", claude), ("CODEX_HOME", codex)):
-        if os.environ.get(key):
-            roots.add(Path(os.environ[key]).expanduser())
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        claude.add(Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser())
     for roots, source, glob in ((claude, "claude", "projects/*/*.jsonl"),
                                  (codex, "codex", "sessions/*/*/*/*.jsonl")):
         paths = {p.resolve() for root in roots for p in root.glob(glob)}

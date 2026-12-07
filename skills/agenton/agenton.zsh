@@ -139,7 +139,7 @@ _agenton_other_agents() {
 # turn that never wrote its Stop could stick on active: busy ignores events
 # older than an hour and is capped at the live process count.
 _agenton_codex() {
-    local log="${CODEX_HOME:-$HOME/.codex}/turn-activity.jsonl" total busy=0 cutoff
+    local log="$HOME/.codex/turn-activity.jsonl" total busy=0 cutoff
     total=$(pgrep -x codex 2>/dev/null | wc -l | tr -d ' ')
     (( total > 0 )) || return 0
     if [[ -r "$log" ]]; then

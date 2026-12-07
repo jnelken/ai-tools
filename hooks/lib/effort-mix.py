@@ -125,7 +125,7 @@ def whole_percents(shares):
 
 
 def codex_roots():
-    return [os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "sessions")]
+    return [os.path.join(os.path.expanduser("~/.codex"), "sessions")]
 
 
 def codex_weight(delta):

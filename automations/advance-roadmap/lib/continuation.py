@@ -31,7 +31,7 @@ def auth_fingerprint(provider, env=None):
         auth = directory / '.credentials.json'
         variables = ('ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN')
     elif provider == 'codex':
-        directory = Path(env.get('CODEX_HOME') or Path.home() / '.codex').expanduser()
+        directory = Path(env.get('HOME') or Path.home()) / '.codex'
         auth = directory / 'auth.json'
         variables = ('OPENAI_API_KEY', 'CODEX_API_KEY')
     else:

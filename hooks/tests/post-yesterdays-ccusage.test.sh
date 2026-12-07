@@ -71,7 +71,6 @@ export MERGE="$(cd "$(dirname "$0")/.." && pwd -P)/lib/merge-usage.py"
 run() {
   export TEST_DIR="$TMP/case-$((++n))" NPX_MODE="$1" CURL_RC="${2:-0}" CLAUDE_JSON CODEX_JSON PEER_JSON SUPERSET_MODE
   shift; [ $# -gt 0 ] && shift
-  unset CODEX_HOME
   H="$TEST_DIR/home"; export NPM_CACHE="$TEST_DIR/npmcache"
   mkdir -p "$H" "$NPM_CACHE/_npx/stale" "$NPM_CACHE/_npx/other"
   echo '{"_npx":{"packages":["ccusage@latest"]}}' > "$NPM_CACHE/_npx/stale/package.json"
