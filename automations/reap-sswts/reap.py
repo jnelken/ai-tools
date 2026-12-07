@@ -361,6 +361,8 @@ def remove_workspace(c, head, pr, args):
     """
     if args.dry_run:
         return result(True, 'eligible', False, 'dry run; all safety gates passed', c['workspace'])
+    # A direct queue command may itself run inside the target worktree.
+    os.chdir('/')
     recovery = f'refs/reap-recovery/{hashlib.sha256(c["workspace"].encode()).hexdigest()[:16]}/{head}'
     started = False
     try:

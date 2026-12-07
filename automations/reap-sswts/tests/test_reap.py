@@ -21,6 +21,7 @@ FAKE_SUPERSET = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 d = Path(os.environ['FAKE_DIR'])
+os.getcwd()  # Real host CLIs also need a valid working directory at startup.
 a = [x for x in sys.argv[1:] if x != '--json']
 def read(name): return json.loads((d / name).read_text())
 def write(name, obj): (d / name).write_text(json.dumps(obj))
@@ -184,8 +185,8 @@ class ReapTest(unittest.TestCase):
         self.env = dict(HOME=str(self.home), FAKE_DIR=str(self.fake), PATH=f'{self.bin}:/usr/bin:/bin',
                         REAP_SSWTS_NOW=str(NOW), SELF_DESTRUCT_DELAY='0', **self.extra_env)
 
-    def invoke(self, args, rc=0, command=None):
-        res=subprocess.run(command or [sys.executable,'-I',str(REAP),*args],env=self.env,capture_output=True,text=True)
+    def invoke(self, args, rc=0, command=None, cwd=None):
+        res=subprocess.run(command or [sys.executable,'-I',str(REAP),*args],env=self.env,capture_output=True,text=True,cwd=cwd)
         out=json.loads(res.stdout)
         self.assertEqual(res.returncode,(0 if out['ok'] else 1) if rc is None else rc,res.stdout+res.stderr)
         self.assertEqual(len(res.stdout.splitlines()),1,'stdout must contain one JSON result')
@@ -603,6 +604,12 @@ class ReapTest(unittest.TestCase):
         dependencies=self.wt/'node_modules'; dependencies.mkdir(); (dependencies/'.env').touch()
         # Root/indexed directory inspection does not descend into dependencies.
         self.assertIn('uncommitted',self.targeted('--check',rc=1)['reason'])
+
+    def test_direct_cli_can_remove_its_current_working_directory(self):
+        self.prepare()
+        out=self.invoke(['--workspace',WS,'--expected-head',self.head],cwd=self.wt)
+        self.assertEqual(out['status'],'reaped')
+        self.assertFalse(self.wt.exists())
 
     def test_legacy_shell_success_is_verified(self):
         self.prepare()
