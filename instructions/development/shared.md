@@ -94,6 +94,10 @@ When a commit only goes through with `--no-verify` because of lint errors alread
 When reading a branch, a commit whose message contains `ridealong` (or `ride-along`) is deliberate: don't flag it as stray or unrelated, don't ask whether to drop it, and review it with the PR. Don't treat it as part of the feature either: leave it alone unless your task is about it.
 
 
+## Splitting Files
+
+Breaking one file into several, whether for a size limit or any other reason, is its own prequel PR: no behavior change, merged before the feature or fix that needs it. Never bundle a split into feature work, and never ship it as a ridealong. In a trunk flow it is the first sub-PR. If a split turns out to be needed mid-feature, stop, ship the split on its own branch first, then rebase the feature onto it. A split PR holds only the moves and the imports they require, keeps existing tests passing unchanged, and says "no behavior change" in its description. The rule applies in every repo; a repo's own instruction file may restate it (Jake, 2026-12-08; precedent: woodrow #2044).
+
 ## Plan Files
 
 When starting a planning or investigation session, writing any plan file, or leaving harness plan mode, read `~/.ai-tools/instructions/reference/plan-files.md` first. It holds the running-doc rules, the scratch-plan worktree symlink and the required **Suggested execution** header. Two rules apply even before you read it: open a running doc early (`docs/plans/<slug>.md`, or the harness plan file in plan mode), and as the first action after exiting plan mode, copy the harness plan file to `docs/plans/<slug>.md` in the target repo.
