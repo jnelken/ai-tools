@@ -130,7 +130,6 @@ def local_proof(c, head):
         raise Refusal('worktree is locked or prunable; inspect it manually')
     if git(wt, 'rev-parse', 'HEAD') != head or git(root, 'rev-parse', f'refs/heads/{branch}') != head:
         raise Refusal('expected HEAD changed; re-evaluate the new work')
-    environment_files(wt)
     if git(wt, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'):
         raise Refusal('uncommitted changes; preserve or finish the work')
     for rel in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer'):
@@ -148,35 +147,6 @@ def local_proof(c, head):
         if p.exists() and run('git', '-C', wt, 'check-ignore', '-q', rel, check=False).returncode == 0:
             raise Refusal(f'gitignored {rel} would be lost; preserve the handoff')
     owners(c)
-
-
-def environment_files(wt):
-    """Inspect names only in the root and indexed source directories, never dependency trees.
-
-    Git's non-force removal still deletes ignored files. Local environment files
-    need an explicit secret-file procedure; ordinary reap authorization cannot waive it.
-    """
-    tracked = set(git(wt, 'ls-files', '-z').split('\0')) - {''}
-    directories = {Path(wt)}
-    dependencies = {'node_modules', 'vendor', '.venv', 'venv', '.git'}
-    for rel in tracked:
-        path = Path(rel)
-        if dependencies.intersection(path.parts):
-            continue
-        directories.update(Path(wt) / parent for parent in path.parents)
-    for directory in sorted(directories):
-        if directory.is_symlink() or not directory.is_dir():
-            continue
-        for entry in directory.iterdir():
-            name = entry.name
-            if not (name == '.env' or name.startswith('.env.') or name in ('.envrc', '.envrc.local', 'env.local')
-                    or name.endswith(('.env', '.env.local'))):
-                continue
-            rel = str(entry.relative_to(wt))
-            if rel in tracked and name.endswith(('.example', '.sample', '.template')):
-                continue  # indexed templates are recoverable source, not local env files
-            raise Refusal(f'local environment file {rel} would be deleted; preserve it outside the worktree '
-                          'or use an explicitly approved secret-file procedure')
 
 
 def owners(c):

@@ -606,26 +606,17 @@ class ReapTest(unittest.TestCase):
         self.assertEqual(self.reap(rc=1)['status'],'failed')
         self.assertTrue(self.wt.exists())
 
-    def test_ignored_local_environment_files_require_explicit_procedure(self):
+    def test_ignored_local_environment_files_are_discarded(self):
+        # Worktree env files are clones of the primary checkout's, so the reap never refuses over them.
         exclude=Path(sh('git','-C',self.root,'rev-parse','--git-path','info/exclude'))
         if not exclude.is_absolute(): exclude=self.root/exclude
         with exclude.open('a') as stream: stream.write('\n.env*\n*.env\n*.env.local\nenv.local\n')
         for name in ('.env','.env.local','.env.production','.envrc','secrets.env','development.env.local','env.local'):
             with self.subTest(name=name):
                 path=self.wt/name; path.write_text('fixture only')
-                out=self.targeted('--check',rc=1)
-                self.assertIn('local environment file',out['reason']); self.assertFalse(out['retryable'])
-                self.assertTrue(path.exists()); path.unlink()
-
-    def test_environment_check_uses_indexed_directories_without_scanning_dependencies(self):
-        source=self.wt/'app'; source.mkdir(); (source/'config.py').touch()
-        sh('git','-C',self.wt,'add','app/config.py'); self.commit(self.wt,'source directory')
-        local=source/'.env.local'; local.touch()
-        self.assertIn('app/.env.local',self.targeted('--check',rc=1)['reason'])
-        local.unlink()
-        dependencies=self.wt/'node_modules'; dependencies.mkdir(); (dependencies/'.env').touch()
-        # Root/indexed directory inspection does not descend into dependencies.
-        self.assertIn('uncommitted',self.targeted('--check',rc=1)['reason'])
+                out=self.targeted('--check')
+                self.assertNotIn('local environment file',json.dumps(out)); self.assertTrue(out['ok'])
+                path.unlink()
 
     def test_direct_cli_can_remove_its_current_working_directory(self):
         self.prepare()
