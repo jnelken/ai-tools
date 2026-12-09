@@ -122,7 +122,7 @@ a { color: inherit; }
 .seg button:not([aria-pressed="true"]):hover, .icon-btn:hover, .pane .close:hover,
 .fchip:not([aria-pressed="true"]):hover, .fclear:hover { background: var(--chip); }
 .pill.toggle:not([aria-pressed="true"]):hover { border-color: currentColor; }
-.btn:focus-visible, .opt:focus-visible, .seg button:focus-visible, .icon-btn:focus-visible,
+.btn:focus-visible, .opt:focus-visible, .seg button:focus-visible, .icon-btn:focus-visible, #refresh:focus-visible,
 .pane .close:focus-visible, .fchip:focus-visible, .pill.toggle:focus-visible, .fclear:focus-visible, .search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .note { font-size: 11px; color: var(--muted); }
 .note.red { color: var(--red); } .note.purple { color: var(--purple); }
@@ -181,7 +181,10 @@ a { color: inherit; }
 
 .targets .chip { white-space: normal; overflow-wrap: anywhere; }
 
-#refresh { display: inline-flex; align-items: center; gap: 5px; }
+#refresh { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+#refresh:hover:not(:disabled) { color: var(--text); }
+#refresh:disabled { cursor: default; }
+#refresh[aria-busy="true"] #ago { display: none; }
 #refresh[aria-busy="true"] { opacity: 1; color: var(--accent); cursor: progress; }
 #refresh[aria-busy="true"] .refresh-icon { display: inline-block; animation: refresh-spin 1s linear infinite; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
