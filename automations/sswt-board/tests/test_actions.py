@@ -80,6 +80,34 @@ class Reply(unittest.TestCase):
             with self.assertRaises(actions.Refused):
                 self.plan("hi", state)
 
+    def test_a_blocked_tab_takes_a_reply_only_for_a_question_dialog(self):
+        with mock.patch.object(actions, "question_open", return_value=True):
+            cmds, note = self.plan("try again", "blocked")
+            self.assertEqual(note, "try again")
+            for state in ("working", None):  # only the blocked state is opened up
+                with self.assertRaises(actions.Refused):
+                    self.plan("hi", state)
+        with mock.patch.object(actions, "question_open", return_value=False), self.assertRaises(actions.Refused):
+            self.plan("try again", "blocked")  # a permission prompt stays refused
+
+    def test_question_open_reads_the_tabs_own_transcript(self):
+        term = {"id": "T1", "agent": "claude"}
+        card = dict(self.CARD)
+        for facts, want in (({"ask_user": "How?"}, True), ({"ask_user": None}, False), (None, False)):
+            with mock.patch.object(actions.C, "bindings", return_value={"T1": {"path": "/x"}}), \
+                    mock.patch.object(actions.C, "transcript_facts", return_value=facts):
+                self.assertEqual(actions.question_open(card, term), want)
+        self.assertFalse(actions.question_open(card, {"id": "T1", "agent": "codex"}))
+        self.assertFalse(actions.question_open(dict(card, local=False), term))
+
+    def test_go_never_opens_a_blocked_tab(self):
+        card = dict(self.CARD, tail={"kind": "next", "terminal": "T1", "hash": "h"})
+        term = {"id": "T1", "title": "t", "agent": "claude", "state": "blocked", "ws": "W1"}
+        with mock.patch.object(actions, "fresh_terminal", return_value=term), \
+                mock.patch.object(actions, "question_open", return_value=True), \
+                mock.patch.object(actions, "fresh_tail", return_value={"hash": "h"}), self.assertRaises(actions.Refused):
+            actions.plan(card, "reply", {"text": "go", "tail": "h"})
+
     def test_reply_must_be_on_the_cards_action_list(self):
         card = dict(self.CARD, actions=["focus"])
         with mock.patch.object(actions.board, "find_card", return_value=card), \
