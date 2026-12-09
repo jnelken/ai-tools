@@ -152,7 +152,9 @@ SLACK_BOT_TOKEN="$(koyeb secrets reveal CLAUDIO_SLACK_BOT_TOKEN)" \
   7–15 days, so a month-end run for a past month finds nothing: reuse the previous month's ids
   (`D0C1QHCKYMC` was the only DM in September and the only one used for October) and say in the
   terminal report that DMs opened since then are missing, so the figure is a floor.
-- **Duplicates need a hand check.** The script prints candidate threads. Open each one, and
+- **Duplicates need a hand check.** The script prints candidate threads. Open each one (with the
+  Slack connector, or, if it is not loaded, read the first messages of each candidate straight from
+  the `--cache` JSON: `threads[].messages[]` with `ts`, `fromClaudio`, `text`), and
   re-run with the confirmed roots in `--duplicates <ts,…>` (the cache makes re-runs free).
 - **Unit and rates** live in the script (`MINUTES` in `monthlyImpact.ts`): one unit per thread,
   not per message. Alert triage 15 min, bug/feedback triage 20, fix handoff 30 (added on top of
