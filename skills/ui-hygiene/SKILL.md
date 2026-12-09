@@ -6,7 +6,9 @@ description: >-
   measuring script (style-census) on Storybook or a preview and the `ui-hygiene` agent, which returns
   each inconsistency as a "purposeful or oversight?" question. Use for "ui hygiene", "check this UI
   for inconsistencies", "why didn't we catch that font", after a diff touches .tsx, and before telling
-  the user a preview is ready to QA.
+  the user a preview is ready to QA. Also runs as a standalone audit of a whole screen or flow with no
+  diff ("audit this screen", "UI review of the picker", "what's wrong with this page's UI"): it measures
+  text contrast, hover-only information and layout shift on data load as well as sibling consistency.
 ---
 
 # UI hygiene
@@ -39,6 +41,7 @@ Origin: woodrow #2067 (2026-12-02) added an "Owner" row to the chat filter menu 
 - **In `/peer-review`** (and so in `/post-pr`): once per PR, when the diff touches `.tsx`, `.css` or `*.stories.*` (peer-review step 2.6).
 - **Before saying "ready to QA".** When a conductor session merges UI sub-PRs into a trunk and the trunk preview rebuilds, run it on the changed surfaces of the preview before reporting to the user.
 - **By hand:** `/ui-hygiene [worktree] [url]`.
+- **Audit, no diff:** `/ui-hygiene audit <url | story-id | route> [steps]` for a whole screen or flow (see [Audit mode](#audit-mode)). Use it when asked for a UI review of something that did not just change, or to look for what a diff-scoped pass cannot reach.
 
 Skip it for a diff with no visual change (types, hooks, tests only).
 
@@ -68,7 +71,13 @@ Run from the repo (Playwright is resolved from the current directory), one brows
 - `--scope` limits the measurement to the control (for a Radix popover: `[data-radix-popper-content-wrapper]`).
 - Output: `<label>.md` (also printed), `<label>.json`, `<label>.png`. Exit 2 means it could not measure; a failed step leaves `<label>-failed.png`.
 
-The report has two parts: **sibling groups with differences** (items in one container that share a role or tag, compared on typography, colour, box, height and text markup, with the majority value and each outlier) and **distinct values on this surface** (how many font sizes, weights, line heights and colours, and which are used once).
+Every run also measures three things beyond sibling consistency, each its own section of the report:
+
+- **Text below WCAG AA contrast** (4.5:1, or 3:1 for large text), measured against the colour actually behind the text. Disabled and `aria-hidden` text is skipped; text over an image or gradient is listed as not measured.
+- **Information reachable only by mouse hover:** a `title` attribute on something a keyboard cannot focus.
+- **Layout shift between snapshots:** put `{"snapshot": "before"}` before the data loads and `{"snapshot": "after"}` once it has (a `wait` step between them). The report gives the scope's height change and every row whose height changed by 2px or more.
+
+The consistency report has two parts: **sibling groups with differences** (items in one container that share a role or tag, compared on typography, colour, box, height and text markup, with the majority value and each outlier) and **distinct values on this surface** (how many font sizes, weights, line heights and colours, and which are used once).
 
 For Storybook stories there is a wrapper that starts Storybook on a private port if needed, measures each story and stops it again:
 
@@ -80,7 +89,7 @@ For Storybook stories there is a wrapper that starts Storybook on a private port
 
 Each argument is a story id, optionally `=<scope css>` (default `#storybook-root`). On a remote host with no browser window (jake2) this is the way to measure: it is headless.
 
-Check the script still catches the original case: `--url file://…/scripts/fixtures/menu-outlier.html --scope "#menu"` must list "Owner" as a typography and markup outlier.
+Check the script still catches the known cases (the "Owner" row outlier, low contrast, hover-only text, layout shift): run `scripts/check-fixtures.sh` from a repo with Playwright installed; every line must print `ok`.
 
 ### 3. Run the agent
 
@@ -103,6 +112,18 @@ For the style count, fold a value used once into its neighbour unless a source s
 - "Not measured" surfaces are listed as not checked. They are never summarised as fine.
 - Never write "screenshots confirm" for something the screenshot cannot show. A screenshot is evidence only when the changed element appears beside its siblings with populated data.
 - State the counts: surfaces measured, findings fixed, findings answered as purposeful (with the source), surfaces not measured.
+
+## Audit mode
+
+`/ui-hygiene audit <surface>` reviews a screen or flow as it renders today, with no diff to scope it. It is for the question "what is wrong with this UI?", where the diff-scoped pass asks "what did this change break?".
+
+1. **Inventory the surface.** Name each region and state a user meets on it: the screen at rest, with data loaded, empty, restricted or denied, error, and each open menu or popover. The route's components (read the code) and the live page both feed the list. Anything that appears after a load or an interaction is its own state.
+2. **Reach every state** with a story or `--steps` (see step 1 above) and measure each. For any state that appears after a load, take `before` and `after` snapshots so a shift is measured rather than guessed.
+3. **Run the agent** with scope `audit:<surface>` (step 3). It reads the code for how siblings are built, measures every state, looks at every screenshot, and applies `/impeccable`'s audit lens (findings only).
+4. **Rank by user impact, not by size of difference.** P1: a state a user cannot read or use (unreadable text, information nobody can reach by keyboard). P2: a defect a user notices at a glance (shift under the cursor, mismatched siblings, a restricted state that looks like a missing one). P3: polish. Within a tier, more visible and more frequent surfaces rank first.
+5. **Answer each finding** as in step 4, but a purposeful answer still needs a source. Findings that predate the change being reviewed are reported separately and go into one ticket, not into the current PR.
+
+Audit mode never edits. It returns the findings block; the caller decides what to fix and what to ticket.
 
 ## Briefing an implementing agent
 

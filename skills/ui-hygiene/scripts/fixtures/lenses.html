@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- style-census lenses. Expected: "Read-only value" fails contrast (about 2.8:1), "Plain value" passes;
+     the span with a title is hover-only, the button with a title is not;
+     the rows grow 22px when #status appears (layout shift between snapshots "before" and "after"). -->
+<meta charset="utf-8" />
+<style>
+  body { font: 14px/20px sans-serif; background: #fff; color: #222; }
+  #list > div { padding: 1px 0; min-height: 22px; }
+  #list.loaded > div { min-height: 44px; }
+  #status { display: none; }
+  #status.loaded { display: block; }
+</style>
+<div id="surface">
+  <p style="color: #999">Read-only value</p>
+  <p>Plain value</p>
+  <span title="Restricted: you need read access">Restricted</span>
+  <button title="Reachable by keyboard">Info</button>
+  <div id="list" role="list">
+    <div role="listitem">Row one</div>
+    <div role="listitem">Row two</div>
+  </div>
+  <div id="status">Loaded</div>
+</div>
+<script>
+  setTimeout(() => {
+    document.getElementById("list").classList.add("loaded");
+    document.getElementById("status").classList.add("loaded");
+  }, 300);
+</script>

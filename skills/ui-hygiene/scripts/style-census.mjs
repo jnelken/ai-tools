@@ -19,10 +19,18 @@
 //    {"click": "role=button[name=\"Add filter\"]"},
 //    {"eval": "document.title"},
 //    {"wait": 300}]
+// {"snapshot": "name"} records the scope's layout (height and every row's
+// height) at that moment; two or more snapshots, e.g. "before" and "after"
+// the data loads, produce a "Layout shift" section.
 // "eval" runs a JavaScript expression in the page and prints its result to
 // stderr; use it to seed or inspect data, never to change what is measured.
 // A "$ENV:NAME" value is read from the environment, so secrets never appear
 // in a file or in the process arguments.
+//
+// Besides sibling differences and the style census, every run also reports
+// text below WCAG AA contrast, information reachable only by mouse hover
+// (a title attribute on something a keyboard cannot reach) and, with
+// snapshot steps, layout shift.
 //
 // Exit code: 0 measured (outliers or not), 2 could not measure.
 
@@ -75,9 +83,10 @@ function resolveValue(value) {
   return value;
 }
 
-async function runSteps(page, steps) {
+async function runSteps(page, steps, scope, snapshots) {
   for (const step of steps) {
-    if (step.goto) await page.goto(step.goto, { waitUntil: "domcontentloaded" });
+    if (step.snapshot) snapshots.push({ name: String(step.snapshot), ...(await page.evaluate(snapshotLayout, scope)) });
+    else if (step.goto) await page.goto(step.goto, { waitUntil: "domcontentloaded" });
     else if (step.click) await page.locator(step.click).first().click();
     else if (step.hover) await page.locator(step.hover).first().hover();
     else if (step.fill)
@@ -91,7 +100,40 @@ async function runSteps(page, steps) {
   }
 }
 
-// Runs in the page. Returns { groups, census }.
+// Runs in the page. The scope's size and the height of every row-like
+// element in it, in document order.
+function snapshotLayout(scopeSelector) {
+  const roots = scopeSelector ? Array.from(document.querySelectorAll(scopeSelector)) : [document.body];
+  const root = roots[0];
+  const rowSelector = '[role="option"],[role="menuitem"],[role="row"],[role="listitem"],[role="treeitem"],[role="tab"],li,tr,[cmdk-item]';
+  const rows = [];
+  for (const el of root.querySelectorAll(rowSelector)) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 1 || rect.height <= 1) continue;
+    rows.push({ text: (el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 40), height: Math.round(rect.height) });
+  }
+  const rect = root.getBoundingClientRect();
+  return { rootHeight: Math.round(rect.height), rootWidth: Math.round(rect.width), rows };
+}
+
+function diffSnapshots(snapshots) {
+  const shifts = [];
+  for (let i = 1; i < snapshots.length; i += 1) {
+    const before = snapshots[i - 1];
+    const after = snapshots[i];
+    const entry = { from: before.name, to: after.name, rootDelta: after.rootHeight - before.rootHeight, rowCount: [before.rows.length, after.rows.length], rows: [] };
+    if (before.rows.length === after.rows.length) {
+      before.rows.forEach((row, index) => {
+        const delta = after.rows[index].height - row.height;
+        if (Math.abs(delta) >= 2) entry.rows.push({ text: after.rows[index].text || row.text, before: row.height, after: after.rows[index].height, delta });
+      });
+    }
+    if (entry.rootDelta !== 0 || entry.rows.length || entry.rowCount[0] !== entry.rowCount[1]) shifts.push(entry);
+  }
+  return shifts;
+}
+
+// Runs in the page. Returns { groups, census, contrast, hoverOnly }.
 function measure(scopeSelector) {
   const TYPE_PROPS = ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform"];
   const BOX_PROPS = ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "minHeight"];
@@ -238,7 +280,103 @@ function measure(scopeSelector) {
       add("type (size/line/weight)", `${style.fontSize}/${style.lineHeight}/${style.fontWeight}`, sample);
     }
   }
-  return { groups, census };
+
+  // Contrast: text colour against the colour actually behind it.
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const toRgba = (value) => {
+    // The canvas resolves any CSS colour (rgb, oklch, color-mix...) to pixels.
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = "#000";
+    context.fillStyle = value;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+    return { r, g, b, a: a / 255 };
+  };
+  const over = (top, bottom) => {
+    const a = top.a + bottom.a * (1 - top.a);
+    if (a === 0) return { r: 0, g: 0, b: 0, a: 0 };
+    const mix = (t, b2) => (t * top.a + b2 * bottom.a * (1 - top.a)) / a;
+    return { r: mix(top.r, bottom.r), g: mix(top.g, bottom.g), b: mix(top.b, bottom.b), a };
+  };
+  const luminance = ({ r, g, b }) => {
+    const channel = (v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  };
+  // null when an ancestor paints an image or gradient: the ratio is unknown.
+  const backdrop = (el) => {
+    const layers = [];
+    for (let node = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== "none") return null;
+      const colour = toRgba(style.backgroundColor);
+      if (colour.a > 0) layers.push(colour);
+      if (colour.a === 1) break;
+    }
+    let result = { r: 255, g: 255, b: 255, a: 1 };
+    for (const layer of layers.reverse()) result = over(layer, result);
+    return result;
+  };
+  const opacityOf = (el) => {
+    let value = 1;
+    for (let node = el; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity);
+    return value;
+  };
+  const contrast = [];
+  const unknownBackdrops = [];
+  const contrastSeen = new Set();
+  for (const root of roots) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const holders = new Set();
+    let node = walker.nextNode();
+    while (node) {
+      const el = node.parentElement;
+      if (el && node.textContent.trim() && visible(el)) holders.add(el);
+      node = walker.nextNode();
+    }
+    for (const el of holders) {
+      if (stateOf(el).includes("disabled") || el.closest("[aria-hidden='true'],[disabled],[aria-disabled='true']")) continue;
+      const style = getComputedStyle(el);
+      const sample = el.textContent.trim().replace(/\s+/g, " ").slice(0, 40);
+      const bg = backdrop(el);
+      if (!bg) {
+        if (unknownBackdrops.length < 5) unknownBackdrops.push(sample);
+        continue;
+      }
+      const text = toRgba(style.color);
+      text.a *= opacityOf(el);
+      const fg = over(text, bg);
+      const [light, dark] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+      const ratio = (light + 0.05) / (dark + 0.05);
+      const size = parseFloat(style.fontSize);
+      const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+      const needed = large ? 3 : 4.5;
+      if (ratio >= needed) continue;
+      const key = `${style.color}|${style.backgroundColor}|${style.fontSize}`;
+      if (contrastSeen.has(key)) continue;
+      contrastSeen.add(key);
+      contrast.push({ text: sample, ratio: Math.round(ratio * 100) / 100, needed, fontSize: style.fontSize, color: style.color, background: `rgb(${Math.round(bg.r)}, ${Math.round(bg.g)}, ${Math.round(bg.b)})` });
+    }
+  }
+  contrast.sort((a, b) => a.ratio - b.ratio);
+
+  // Hover-only: a title attribute on something a keyboard cannot reach.
+  const reachable = (el) =>
+    el.matches('a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"])') ||
+    Boolean(el.closest('a[href],button,[tabindex]:not([tabindex="-1"])'));
+  const hoverOnly = [];
+  for (const root of roots) {
+    for (const el of root.querySelectorAll("[title]")) {
+      if (!visible(el) || reachable(el) || !el.getAttribute("title").trim()) continue;
+      hoverOnly.push({ element: describe(el), text: (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 30), title: el.getAttribute("title").slice(0, 80) });
+    }
+  }
+  return { groups, census, contrast: contrast.slice(0, 25), unknownBackdrops, hoverOnly: hoverOnly.slice(0, 25) };
 }
 
 function analyse(groups) {
@@ -277,7 +415,7 @@ function analyse(groups) {
   return findings;
 }
 
-function toMarkdown(label, url, findings, census, groupCount) {
+function toMarkdown(label, url, findings, census, groupCount, lenses) {
   const lines = [`# Style census: ${label}`, "", `URL: ${url}`, "", `Sibling groups measured: ${groupCount}`, ""];
   lines.push("## Sibling groups with differences", "");
   if (!findings.length) lines.push("None: every measured group is uniform.", "");
@@ -289,6 +427,33 @@ function toMarkdown(label, url, findings, census, groupCount) {
       lines.push(`| ${outlier.text.replace(/\|/g, "\\|")} | ${outlier.state.join(" ") || "none"} | \`${outlier.value.replace(/\|/g, "\\|")}\` |`);
     }
     lines.push("");
+  }
+  lines.push("## Text below WCAG AA contrast", "");
+  if (!lenses.contrast.length) lines.push("None measured below 4.5:1 (3:1 for large text).", "");
+  else {
+    lines.push("| text | ratio | needed | size | colour on background |", "|---|---|---|---|---|");
+    for (const row of lenses.contrast) lines.push(`| ${row.text.replace(/\|/g, "\\|")} | ${row.ratio}:1 | ${row.needed}:1 | ${row.fontSize} | \`${row.color}\` on \`${row.background}\` |`);
+    lines.push("");
+  }
+  if (lenses.unknownBackdrops.length) lines.push(`Contrast not measured (image or gradient behind): ${lenses.unknownBackdrops.join(" · ")}`, "");
+  lines.push("## Information reachable only by mouse hover", "");
+  if (!lenses.hoverOnly.length) lines.push("None: no title attribute on a non-focusable element.", "");
+  else {
+    lines.push("| element | text | hover text |", "|---|---|---|");
+    for (const row of lenses.hoverOnly) lines.push(`| ${row.element} | ${row.text.replace(/\|/g, "\\|")} | ${row.title.replace(/\|/g, "\\|")} |`);
+    lines.push("");
+  }
+  if (lenses.shifts) {
+    lines.push("## Layout shift between snapshots", "");
+    if (!lenses.shifts.length) lines.push("None: scope and row heights are unchanged between snapshots.", "");
+    for (const shift of lenses.shifts) {
+      lines.push(`### ${shift.from} → ${shift.to}: scope height ${shift.rootDelta >= 0 ? "+" : ""}${shift.rootDelta}px, rows ${shift.rowCount[0]} → ${shift.rowCount[1]}`, "");
+      if (shift.rows.length) {
+        lines.push("| row | before | after | change |", "|---|---|---|---|");
+        for (const row of shift.rows) lines.push(`| ${row.text.replace(/\|/g, "\\|")} | ${row.before}px | ${row.after}px | ${row.delta >= 0 ? "+" : ""}${row.delta}px |`);
+        lines.push("");
+      }
+    }
   }
   lines.push("## Distinct values on this surface", "");
   for (const [prop, values] of Object.entries(census)) {
@@ -323,9 +488,11 @@ async function main() {
     });
     const page = await context.newPage();
     await page.goto(String(args.url), { waitUntil: "domcontentloaded" });
+    const scopeArg = args.scope ? String(args.scope) : null;
+    const snapshots = [];
     if (args.steps) {
       try {
-        await runSteps(page, JSON.parse(readFileSync(String(args.steps), "utf8")));
+        await runSteps(page, JSON.parse(readFileSync(String(args.steps), "utf8")), scopeArg, snapshots);
       } catch (error) {
         // Leave a picture of where the steps stopped, then fail.
         await page.screenshot({ path: path.join(outDir, `${label}-failed.png`) }).catch(() => {});
@@ -342,12 +509,14 @@ async function main() {
       console.error(`style-census: scope ${scope} matched nothing; see ${label}.png`);
       process.exit(2);
     }
-    const { groups, census } = await page.evaluate(measure, scope);
+    const { groups, census, contrast, unknownBackdrops, hoverOnly } = await page.evaluate(measure, scope);
+    if (snapshots.length) snapshots.push({ name: "final", ...(await page.evaluate(snapshotLayout, scope)) });
+    const shifts = snapshots.length > 1 ? diffSnapshots(snapshots) : null;
     const findings = analyse(groups);
     if (scope) await page.locator(scope).first().screenshot({ path: path.join(outDir, `${label}.png`) });
     else await page.screenshot({ path: path.join(outDir, `${label}.png`) });
-    writeFileSync(path.join(outDir, `${label}.json`), JSON.stringify({ url: args.url, scope, groups, findings, census }, null, 2));
-    const markdown = toMarkdown(label, String(args.url), findings, census, groups.length);
+    writeFileSync(path.join(outDir, `${label}.json`), JSON.stringify({ url: args.url, scope, groups, findings, census, contrast, unknownBackdrops, hoverOnly, shifts }, null, 2));
+    const markdown = toMarkdown(label, String(args.url), findings, census, groups.length, { contrast, unknownBackdrops, hoverOnly, shifts });
     writeFileSync(path.join(outDir, `${label}.md`), markdown);
     console.log(markdown);
     console.log(`\nFiles: ${path.join(outDir, label)}.{md,json,png}`);
