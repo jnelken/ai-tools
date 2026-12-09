@@ -185,6 +185,8 @@ def build(cards, overrides, now):
         card["needs_jake"] = S.needs_jake(card)
         card["agent_hidden"] = W.hidden_by_default(card)
         card["actions"] = S.actions_for(card)
+        if card.get("kind") == "session" and card.get("agent_terminal"):
+            card["actions"].append("reply")  # a hand-written reply to this session's agent tab
         card["chips"] = S.chips(card)
         for target in card.get("targets") or []:
             target["column"] = S.classify(target)

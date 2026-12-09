@@ -56,5 +56,46 @@ class Focus(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class Reply(unittest.TestCase):
+    CARD = dict(CARD, agent_terminal="T1", terminals=[{"id": "T1", "agent": "claude", "state": "idle"}], actions=["focus", "reply"])
+
+    def plan(self, text, state="idle"):
+        term = {"id": "T1", "title": "t", "agent": "claude", "state": state, "ws": "W1"}
+        with mock.patch.object(actions, "fresh_terminal", return_value=term):
+            return actions.plan(self.CARD, "reply", {"text": text})
+
+    def test_types_the_text_then_presses_enter_in_the_cards_own_tab(self):
+        cmds, note = self.plan("  ship it, then close the PR  ")
+        self.assertEqual(note, "ship it, then close the PR")
+        self.assertEqual((cmds[0][-3:], cmds[1][-2:]), (["--text", note, "--no-submit"], ["--keys", "enter"]))
+        self.assertIn("T1", cmds[0])
+
+    def test_refuses_unsafe_or_empty_text(self):
+        for bad in (None, 5, "", "   ", "a\nb", "a\rb", "x\x1b[31m", "-v", "x" * 2001):
+            with self.assertRaises(actions.Refused, msg=repr(bad)):
+                self.plan(bad)
+
+    def test_only_an_idle_tab_takes_a_reply(self):
+        for state in ("working", "blocked", None):
+            with self.assertRaises(actions.Refused):
+                self.plan("hi", state)
+
+    def test_reply_must_be_on_the_cards_action_list(self):
+        card = dict(self.CARD, actions=["focus"])
+        with mock.patch.object(actions.board, "find_card", return_value=card), \
+                self.assertRaises(actions.Refused):
+            actions.check("00000000-0000-4000-8000-000000000001", "reply")
+
+    def test_dry_run_returns_the_commands_without_running_them(self):
+        term = {"id": "T1", "title": "t", "agent": "claude", "state": "idle", "ws": "W1"}
+        with mock.patch.object(actions.board, "find_card", return_value=self.CARD), \
+                mock.patch.object(actions, "fresh_terminal", return_value=term), \
+                mock.patch.object(actions.C, "run") as run, mock.patch.object(actions, "log"), \
+                mock.patch.dict(actions.os.environ, {"SSWT_BOARD_DRY_RUN": "1"}):
+            res = actions.run_action("00000000-0000-4000-8000-000000000001", "reply", {"text": "hello"})
+        self.assertTrue(res["ok"] and res["dryRun"])
+        run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

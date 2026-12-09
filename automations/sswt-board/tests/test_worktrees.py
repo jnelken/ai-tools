@@ -162,6 +162,19 @@ class AgentWorktrees(unittest.TestCase):
         self.assertFalse(card["agent_hidden"])
 
 
+class ReplyAction(unittest.TestCase):
+    def actions(self, **over):
+        card = dict(json.loads((HERE / "fixtures" / "cards.json").read_text())[0]["card"], complete=True)
+        out, _ = board.build([dict(card, **over)], {}, now=1)
+        return next(c for col in out["columns"] for c in col["cards"])["actions"]
+
+    def test_any_session_with_an_agent_tab_can_be_replied_to(self):
+        self.assertIn("reply", self.actions(kind="session", agent_terminal="t"))
+        self.assertNotIn("reply", self.actions(kind="session", agent_terminal=None))
+        self.assertNotIn("reply", self.actions(kind="worktree", agent_terminal="t"))
+        self.assertNotIn("reply", self.actions(kind="sswt", agent_terminal="t"))
+
+
 class Classify(Fixture):
     def built(self, **git):
         c = dict(self.plain[0], complete=True, git=dict({"dirty": False, "net_new": "has", "post_pr_marks": False}, **git))

@@ -63,7 +63,7 @@
   // Focus whenever the card has a workspace to open (worktree cards open their root's).
   function cardButtons(c, placement = "") {
     const acts = (c.actions || []).filter(a => a !== "reap" || !SB.groups?.on());
-    const stage = acts.find((a) => a !== "send" && a !== "focus");
+    const stage = acts.find((a) => a !== "send" && a !== "reply" && a !== "focus");
     const button = (act) => {
       if (act === "open_pr") {
         return h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", onclick: (e) => e.stopPropagation() }, "Open PR");

@@ -4,7 +4,7 @@
   "use strict";
   const SB = window.SB;
   const h = SB.h;
-  const P = (SB.pane = { confirm: null, result: null, busy: false });
+  const P = (SB.pane = { confirm: null, result: null, busy: false, drafts: {} });
 
   function questions(c) { return (c && c.decisions && c.decisions.questions) || []; }
 
@@ -68,6 +68,7 @@
       const res = await post(Object.assign({ workspaceId: id, action }, extra || {}));
       P.result = { id, ok: !!res.ok, text: describe(res) };
       if (res.ok && action === "send" && !res.dryRun) delete SB.picks[id];
+      if (res.ok && action === "reply" && !res.dryRun) delete P.drafts[id];
       P.confirm = null;
     } catch (e) {
       P.result = { id, ok: false, text: e.message };
@@ -82,6 +83,12 @@
     const letters = c ? P.reply(c) : [];
     if (!c || !letters.length || SB.data.readOnly) return;
     P.run(c.id, "send", { letters, hash: c.decisions.hash });
+  };
+
+  P.sendReply = function (c) {
+    const text = (P.drafts[c.id] || "").trim();
+    if (!text || SB.data.readOnly || P.busy) return;
+    P.run(c.id, "reply", { text });
   };
 
   P.startAction = async function (id, action) {
@@ -124,6 +131,26 @@
         h("button", { type: "button", class: "btn", onclick: () => { P.confirm = null; P.render(); } }, "Cancel"),
         h("button", { type: "button", class: "btn danger", disabled: !(pv && pv.ok) || P.busy, onclick: () => P.run(c.id, cf.action) },
           cf.action === "reap" ? "Reap workspace" : "Release now")));
+  }
+
+  // A hand-written reply typed into this session's agent tab (one line; only an idle agent takes it).
+  function replyBox(c) {
+    if (!(c.actions || []).includes("reply")) return null;
+    const ro = SB.data.readOnly;
+    const idle = !c.state || c.state === "idle";
+    const input = h("input", { type: "text", id: "reply-text", class: "reply-input", maxlength: "2000", autocomplete: "off", spellcheck: "true",
+      placeholder: "Reply to " + (c.agent || "the agent") + "…", value: P.drafts[c.id] || "", disabled: ro,
+      "aria-label": "Reply to this session" });
+    input.addEventListener("input", () => { P.drafts[c.id] = input.value; });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); P.sendReply(c); }
+      else if (e.key === "Escape") input.blur();
+    });
+    return h("section", null, h("h3", null, "Reply"),
+      h("div", { class: "replybox" }, input,
+        h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle, onclick: () => P.sendReply(c) }, "Send")),
+      h("div", { class: "note" }, ro ? "Read-only here" : idle ? "Typed into the agent's tab and submitted · one line"
+        : `The agent is ${c.state}; only an idle tab takes typed input`));
   }
 
   function decisionsBlock(c) {
@@ -182,7 +209,7 @@
 
   function actionsRow(c) {
     const ro = SB.data.readOnly;
-    const btns = (c.actions || []).filter((a) => a !== "send" && (a !== "reap" || !SB.groups.on() || c.kind === "worktree")).map((a) => a === "open_pr"
+    const btns = (c.actions || []).filter((a) => a !== "send" && a !== "reply" && (a !== "reap" || !SB.groups.on() || c.kind === "worktree")).map((a) => a === "open_pr"
       ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener" }, "Open PR")
       : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""),
         disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, SB.ACTION_LABEL[a] || a));
@@ -196,6 +223,8 @@
     pane.hidden = false;
     const needs = c.needs_jake || [];
     const res = P.result && P.result.id === c.id ? P.result : null;
+    const typing = document.activeElement && document.activeElement.id === "reply-text"
+      ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     pane.replaceChildren(...[
       h("div", { class: "ph" }, h("div", { class: "pn" }, c.name),
         h("button", { type: "button", class: "close", "aria-label": "Close", onclick: P.close }, "×")),
@@ -205,9 +234,12 @@
       decisionsBlock(c),
       res ? h("div", { class: "result" + (res.ok ? "" : " err") }, res.text) : null,
       confirmBox(c),
+      replyBox(c),
       h("section", null, h("h3", null, "Actions"), actionsRow(c)),
       h("section", null, h("h3", null, "Facts"), facts(c)),
       SB.evidence ? SB.evidence.block(c) : h("section", null, h("h3", null, "Attribution"),
         h("div", { class: "note" }, "Attribution unavailable. Reload the page to try again."))].filter(Boolean));
+    const field = typing && document.getElementById("reply-text");
+    if (field) { field.focus(); field.setSelectionRange(typing[0], typing[1]); }  // a board refresh must not drop the cursor
   };
 })();

@@ -23,7 +23,8 @@ RELEASE_PY = os.environ.get("SSWT_BOARD_RELEASE", os.path.join(HOME, ".claude/sk
 PYTHON = os.environ.get("SSWT_BOARD_PYTHON", sys.executable or "python3")
 LOG = os.environ.get("SSWT_BOARD_ACTION_LOG", os.path.join(HOME, ".claude/automations/sswt-board/actions.log"))
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-ALLOWED = {"focus", "post_pr", "send", "reap", "release", "clear_hold"}
+ALLOWED = {"focus", "post_pr", "send", "reply", "reap", "release", "clear_hold"}
+MAX_REPLY = 2000
 SEND_TIMEOUT_S = 30
 FOCUS_SETTLE_S = 0.7
 
@@ -121,6 +122,20 @@ def focus_commands(card):
     return [deeplink]
 
 
+def clean_reply(text):
+    """A hand-written reply: one line of printable text. A leading '-' could be read as a CLI flag."""
+    if not isinstance(text, str) or not text.strip():
+        raise Refused("nothing to send")
+    text = text.strip()
+    if len(text) > MAX_REPLY:
+        raise Refused(f"replies are limited to {MAX_REPLY} characters")
+    if re.search(r"[\x00-\x1f\x7f]", text):
+        raise Refused("one line only: no line breaks or control characters")
+    if text.startswith("-"):
+        raise Refused("a reply can't start with '-'")
+    return text
+
+
 def plan(card, action, payload):
     """(argv lists, note). Raises Refused when the action may not run."""
     if action == "focus":
@@ -133,6 +148,10 @@ def plan(card, action, payload):
         if not isinstance(letters, list) or len(letters) > 26:
             raise Refused("bad letters")
         cmds, text = typed_into(card, card["decisions_terminal"], [str(x) for x in letters], payload.get("hash") or "")
+        return cmds, text
+    if action == "reply":
+        text = clean_reply(payload.get("text"))
+        cmds, _ = typed_into(card, card["agent_terminal"], text)
         return cmds, text
     if action == "reap":
         return [[PYTHON, REAP_PY, "--workspace", workspace_of(card)]], "reap"
@@ -229,7 +248,7 @@ def preview(workspace_id, action):
         out["tabs"] = len(card.get("ws_terminals", card.get("terminals")) or [])
     else:
         try:
-            out["commands"], out["note"] = plan(card, action, {}) if action not in ("send",) else ([], "send")
+            out["commands"], out["note"] = plan(card, action, {}) if action not in ("send", "reply") else ([], action)
             out["ok"] = True
         except Refused as e:
             out.update(ok=False, error=str(e))
