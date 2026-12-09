@@ -135,8 +135,9 @@ _agenton_other_agents() {
 # Total is the live `codex` processes (pgrep -x skips the codex-code-mode-host
 # helper), so it includes sessions outside Superset. Busy is the number of
 # sessions whose latest event in ~/.codex/turn-activity.jsonl (UserPromptSubmit
-# -> active, Stop -> idle) is "active". The log has no pid, so an interrupted
-# turn that never wrote its Stop could stick on active: busy ignores events
+# -> active, Stop or SessionEnd -> idle, Interrupt -> interrupted) is "active".
+# `codex exec review` never fires Stop, only SessionEnd. The log has no pid, so
+# a session whose end event was lost could stick on active: busy ignores events
 # older than an hour and is capped at the live process count.
 _agenton_codex() {
     local log="$HOME/.codex/turn-activity.jsonl" total busy=0 cutoff

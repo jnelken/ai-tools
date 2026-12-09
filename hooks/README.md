@@ -15,7 +15,7 @@ Codex: the same two events in `~/dotfiles/codex/hooks.json` with `--harness code
 
 ## codex-turn-activity.py
 
-A **Codex `UserPromptSubmit`, `Stop`, and `Interrupt` hook** that writes one JSON object per lifecycle event to `~/.codex/turn-activity.jsonl` and keeps the latest status for each session in `~/.codex/turn-state/<session_id>.json`. Status is `active` after prompt submission, `idle` after a stop, and `interrupted` after an interruption. Records include timestamps, event, status, session ID, turn ID, and working directory; prompt and response text are never logged.
+A **Codex `UserPromptSubmit`, `Stop`, `Interrupt`, and `SessionEnd` hook** that writes one JSON object per lifecycle event to `~/.codex/turn-activity.jsonl` and keeps the latest status for each session in `~/.codex/turn-state/<session_id>.json`. Status is `active` after prompt submission, `idle` after a stop or session end, and `interrupted` after an interruption. `SessionEnd` is load-bearing: `codex exec review` (and the `codex review` alias) fires `UserPromptSubmit` and `SessionEnd` but never `Stop` (Codex 0.167.0), so review runs would otherwise stay `active` forever. `SessionEnd` carries no `turn_id`. Records include timestamps, event, status, session ID, turn ID, and working directory; prompt and response text are never logged.
 
 Add these groups to `~/.codex/hooks.json`, preserving existing entries:
 
@@ -24,7 +24,8 @@ Add these groups to `~/.codex/hooks.json`, preserving existing entries:
   "hooks": {
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "python3 \"$HOME/.claude/hooks/codex-turn-activity.py\"" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "python3 \"$HOME/.claude/hooks/codex-turn-activity.py\"" }] }],
-    "Interrupt": [{ "hooks": [{ "type": "command", "command": "python3 \"$HOME/.claude/hooks/codex-turn-activity.py\"" }] }]
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "python3 \"$HOME/.claude/hooks/codex-turn-activity.py\"" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "python3 \"$HOME/.claude/hooks/codex-turn-activity.py\"" }] }]
   }
 }
 ```

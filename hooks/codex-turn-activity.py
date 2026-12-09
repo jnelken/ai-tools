@@ -21,6 +21,10 @@ EVENT_STATUS = {
     "UserPromptSubmit": "active",
     "Stop": "idle",
     "Interrupt": "interrupted",
+    # `codex exec review` / `codex review` fires UserPromptSubmit and SessionEnd
+    # but never Stop (verified on Codex 0.167.0), so without this the session
+    # stays "active" forever.
+    "SessionEnd": "idle",
 }
 
 

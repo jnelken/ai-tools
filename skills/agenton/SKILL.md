@@ -37,7 +37,7 @@ To answer a question, read the relevant slice of the log (`agentlog 200`, or gre
 | Network | `ipconfig getoption en0 router`, matched against `AGENTON_NETWORKS` globs | macOS redacts the SSID from every CLI tool (networksetup, ipconfig, wdutil, system_profiler — even as root) without Location Services, so the gateway IP stands in for the network. A gateway shared by many networks (e.g. `192.168.1.1`) can't tell them apart. |
 | Claude | `~/.claude/sessions/<pid>.json` registry, pids checked live | Counts sessions in any terminal, not just Superset. |
 | Codex total | `pgrep -x codex` | `-x` excludes the `codex-code-mode-host` helper; a loose `ps \| grep codex` also matches Playwright MCP and the ChatGPT-for-Chrome host. |
-| Codex busy | latest event per session in `~/.codex/turn-activity.jsonl` (`UserPromptSubmit` = active, `Stop` = idle) | No pid in the log, so an interrupted turn that never wrote `Stop` could look busy: events older than an hour are ignored and busy is capped at the live process count. |
+| Codex busy | latest event per session in `~/.codex/turn-activity.jsonl` (`UserPromptSubmit` = active, `Stop`/`SessionEnd` = idle, `Interrupt` = interrupted) | `codex exec review` never fires `Stop`, only `SessionEnd`, so the hook must be wired to `SessionEnd` too (see `hooks/README.md`). No pid in the log, so a session whose end event was lost could look busy: events older than an hour are ignored and busy is capped at the live process count. |
 | Other agents | `superset snapshot --json` (`agent.id`, `agent.state`) | Only agents in Superset terminals; prints nothing if the Superset host service is down. |
 
 ## Changing it
