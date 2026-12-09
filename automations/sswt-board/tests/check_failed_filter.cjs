@@ -47,6 +47,12 @@ module.exports = async function (page) {
   await remote.click();
   assert.equal(await page.locator('.card').count(), 0, 'failed turns compose with host filtering');
   await remote.click();
+  assert.equal(await remote.getAttribute('data-state'), 'not', 'second click excludes the host');
+  assert.equal(new URL(page.url()).searchParams.get('xhost'), 'jake2');
+  assert(await page.locator('.card').count() > 0, 'excluding jake2 keeps the other hosts');
+  await remote.click();
+  assert.equal(await remote.getAttribute('data-state'), 'off', 'third click clears it');
+  assert.equal(new URL(page.url()).searchParams.has('xhost'), false);
 
   async function wrapped() {
     const dimensions = await page.locator('.card[data-id$="101"]').first().evaluate(card => {
@@ -89,6 +95,8 @@ module.exports = async function (page) {
   assert.equal(await failed.innerText(), '0 failed turns');
   assert.equal(await failed.getAttribute('aria-pressed'), 'true');
   await failed.click();
+  assert(await page.locator('.card').count() > 0, 'excluding failed turns shows everything once none fail');
+  await page.getByRole('button', { name: /^not 0 failed turns$/ }).click();
   assert(await page.locator('.card').count() > 0, 'can leave the filter after all failures clear');
   assert.equal(await failed.count(), 0);
 };

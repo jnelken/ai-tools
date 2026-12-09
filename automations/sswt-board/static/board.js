@@ -124,10 +124,10 @@
   // A header count that is also a filter (the same set as its filter): shown while it has
   // cards or is pressed, so a pressed toggle can always be unpressed.
   function toggle(key, count, label, tone, title) {
-    const on = SB.filters[key];
-    if (!count && !on) return null;
-    return h("button", { type: "button", class: "pill toggle " + tone, "aria-pressed": String(on), title,
-      onclick: () => SB.filters.set({ [key]: !on }) }, (count || 0) + label);
+    const st = SB.filters.state("flag", key);
+    if (!count && st === "off") return null;
+    return h("button", { type: "button", class: "pill toggle " + tone, "aria-pressed": String(st !== "off"), "data-state": st,
+      title: SB.filters.hint(title, st), onclick: () => SB.filters.cycle("flag", key) }, (st === "not" ? "not " : "") + (count || 0) + label);
   }
 
   function counts(cards) {
@@ -147,9 +147,9 @@
       refresh);
     const n = counts(SB.base);
     document.getElementById("counts").replaceChildren(...[
-      toggle("focus", n.needs_jake, " need you", "red", "Show only the cards that need you"),
-      toggle("failed", n.failed, n.failed === 1 ? " failed turn" : " failed turns", "red", "Show only sessions whose last turn failed"),
-      toggle("reap", n.reapable, " reapable", "green", "Show only the cards offering Reap"),
+      toggle("focus", n.needs_jake, " need you", "red", "the cards that need you"),
+      toggle("failed", n.failed, n.failed === 1 ? " failed turn" : " failed turns", "red", "sessions whose last turn failed"),
+      toggle("reap", n.reapable, " reapable", "green", "the cards offering Reap"),
       n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
       SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, new Set(SB.view.flatMap((c) => c.cards.map(c => c.id))).size + " of " + (n.total || 0))
         : h("span", { class: "pill" }, (n.total || 0) + " cards"),

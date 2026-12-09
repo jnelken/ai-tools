@@ -1,20 +1,39 @@
 // sswt board: search and filter chips. Search is a case-insensitive substring match over a
 // card's name, branch, ticket, PR number and title, repo, host, column and pending question;
 // host and repo chips are multi-select. The header counts are toggles too: "N need you"
-// keeps only cards that need Jake, "N reapable" only cards offering Reap, "N failed turns" only a failed last turn. All combine with
-// AND. State lives in the URL (?q=&host=&repo=&focus=1&reap=1&failed=1, which wins on load) and in
-// localStorage.
+// keeps only cards that need Jake, "N reapable" only cards offering Reap, "N failed turns" only a failed last turn.
+// Every pill has three states, cycled by clicking: off, on (keep only these), not (hide these).
+// All combine with AND. State lives in the URL (?q=&host=&repo=&focus=1&reap=1&failed=1 plus
+// xhost= xrepo= xtype= nfocus=1 nreap=1 nfailed=1 for "not"; the URL wins on load) and in localStorage.
 (function () {
   "use strict";
   const SB = window.SB;
   const h = SB.h;
   const KEY = "sswt-board-filters";
-  const KEYS = ["q", "host", "repo", "type", "focus", "reap", "failed"];
-  const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), types: new Set(), focus: false, reap: false, failed: false });
+  const FLAGS = ["focus", "reap", "failed"];
+  const SETS = { host: ["hosts", "xhosts"], repo: ["repos", "xrepos"], type: ["types", "xtypes"] };
+  const KEYS = ["q", "host", "repo", "type", "xhost", "xrepo", "xtype", ...FLAGS, ...FLAGS.map((f) => "n" + f)];
+  const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), types: new Set(), xhosts: new Set(), xrepos: new Set(), xtypes: new Set(),
+    focus: false, reap: false, failed: false, nfocus: false, nreap: false, nfailed: false });
 
   F.active = function () {
-    return !!(F.q.trim() || F.hosts.size || F.repos.size || F.types.size || F.focus || F.reap || F.failed);
+    return !!(F.q.trim() || Object.values(SETS).some((k) => F[k[0]].size || F[k[1]].size) || FLAGS.some((f) => F[f] || F["n" + f]));
   };
+
+  // A pill's state: "on" keeps only matching cards, "not" hides them. Clicking cycles off > on > not > off.
+  F.state = function (kind, key) {
+    if (kind === "flag") return F[key] ? "on" : F["n" + key] ? "not" : "off";
+    return F[SETS[kind][0]].has(key) ? "on" : F[SETS[kind][1]].has(key) ? "not" : "off";
+  };
+  F.cycle = function (kind, key) {
+    const next = { off: "on", on: "not", not: "off" }[F.state(kind, key)];
+    if (kind === "flag") return F.set({ [key]: next === "on", ["n" + key]: next === "not" });
+    const [inc, exc] = SETS[kind].map((k) => new Set(F[k]));
+    inc.delete(key); exc.delete(key);
+    if (next === "on") inc.add(key); else if (next === "not") exc.add(key);
+    F.set({ [SETS[kind][0]]: inc, [SETS[kind][1]]: exc });
+  };
+  F.hint = (what, st) => st === "on" ? `Showing only ${what}. Click again to hide them` : st === "not" ? `Hiding ${what}. Click to clear` : `Show only ${what}. Click twice to hide them`;
 
   function haystack(c, label) {
     const pr = c.pr || {};
@@ -31,16 +50,22 @@
     return [...new Set(types)];
   };
 
+  function reapable(c) {
+    const ids = c.kind === "worktree" ? [c.worktree_id || c.id] : (c.targets || []).map(t => t.id);
+    return SB.groups.on() ? ids.some(id => SB.groups.item(id)?.actions.includes("reap")) : (c.actions || []).includes("reap");
+  }
+
   F.matches = function (c, label) {
     if (F.hosts.size && !F.hosts.has(c.host)) return false;
+    if (F.xhosts.has(c.host)) return false;
     if (F.repos.size && !F.repos.has(c.project)) return false;
-    if (F.types.size && !F.typesOf(c).some(t => F.types.has(t))) return false;
-    if (F.focus && !(c.needs_jake || []).length) return false;
-    if (F.failed && !c.turn_failed) return false;
-    if (F.reap) {
-      const ids = c.kind === "worktree" ? [c.worktree_id || c.id] : (c.targets || []).map(t => t.id);
-      if (SB.groups.on() ? !ids.some(id => SB.groups.item(id)?.actions.includes("reap")) : !(c.actions || []).includes("reap")) return false;
-    }
+    if (F.xrepos.has(c.project)) return false;
+    const types = F.types.size || F.xtypes.size ? F.typesOf(c) : [];
+    if (F.types.size && !types.some(t => F.types.has(t))) return false;
+    if (types.some(t => F.xtypes.has(t))) return false;
+    if (F.focus !== F.nfocus && !!(c.needs_jake || []).length !== F.focus) return false;
+    if (F.failed !== F.nfailed && !!c.turn_failed !== F.failed) return false;
+    if (F.reap !== F.nreap && reapable(c) !== F.reap) return false;
     const q = F.q.trim().toLowerCase();
     return !q || haystack(c, label).includes(q);
   };
@@ -51,36 +76,41 @@
   };
 
   function save() {
-    const state = { q: F.q, host: [...F.hosts], repo: [...F.repos], type: [...F.types], focus: F.focus, reap: F.reap, failed: F.failed };
+    const state = { q: F.q };
+    for (const [kind, [inc, exc]] of Object.entries(SETS)) { state[kind] = [...F[inc]]; state["x" + kind] = [...F[exc]]; }
+    for (const f of FLAGS) { state[f] = F[f]; state["n" + f] = F["n" + f]; }
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
     const p = new URLSearchParams(location.search);
     for (const k of KEYS) p.delete(k);
     if (F.q.trim()) p.set("q", F.q.trim());
-    if (F.hosts.size) p.set("host", [...F.hosts].join(","));
-    if (F.repos.size) p.set("repo", [...F.repos].join(","));
-    if (F.types.size) p.set("type", [...F.types].join(","));
-    if (F.focus) p.set("focus", "1");
-    if (F.reap) p.set("reap", "1");
-    if (F.failed) p.set("failed", "1");
+    for (const kind of Object.keys(SETS)) for (const k of [kind, "x" + kind]) if (state[k].length) p.set(k, state[k].join(","));
+    for (const f of FLAGS) for (const k of [f, "n" + f]) if (state[k]) p.set(k, "1");
     const qs = p.toString();
     history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
   }
 
   function apply(state) {
     F.q = String(state.q || "");
-    F.hosts = new Set(state.host || []);
-    F.repos = new Set(state.repo || []);
-    F.types = new Set((state.type || []).filter(t => TYPES[t]));
-    F.focus = !!state.focus;
-    F.reap = !!state.reap;
-    F.failed = !!state.failed;
+    for (const [kind, [inc, exc]] of Object.entries(SETS)) {
+      const keep = (list) => new Set((list || []).filter((v) => kind !== "type" || TYPES[v]));
+      F[inc] = keep(state[kind]);
+      F[exc] = keep(state["x" + kind]);
+      for (const v of F[inc]) F[exc].delete(v);
+    }
+    for (const f of FLAGS) {
+      F[f] = !!state[f];
+      F["n" + f] = !!state["n" + f] && !F[f];
+    }
   }
 
   F.load = function () {
     const p = new URLSearchParams(location.search);
     const list = (k) => (p.get(k) || "").split(",").map((s) => s.trim()).filter(Boolean);
     if (KEYS.some((k) => p.has(k))) {
-      apply({ q: p.get("q"), host: list("host"), repo: list("repo"), type: list("type"), focus: p.get("focus") === "1", reap: p.get("reap") === "1", failed: p.get("failed") === "1" });
+      const state = { q: p.get("q") };
+      for (const kind of Object.keys(SETS)) { state[kind] = list(kind); state["x" + kind] = list("x" + kind); }
+      for (const f of FLAGS) { state[f] = p.get(f) === "1"; state["n" + f] = p.get("n" + f) === "1"; }
+      apply(state);
     } else {
       try { apply(JSON.parse(localStorage.getItem(KEY) || "{}") || {}); } catch (e) { apply({}); }
     }
@@ -101,22 +131,20 @@
     if (!d) return;
     const hosts = new Set((d.hosts || []).map((x) => x.name));
     const repos = new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean));
-    const keepH = [...F.hosts].filter((n) => hosts.has(n));
-    const keepR = [...F.repos].filter((n) => repos.has(n));
-    if (keepH.length === F.hosts.size && keepR.length === F.repos.size) return;
-    F.hosts = new Set(keepH);
-    F.repos = new Set(keepR);
-    save();
+    let changed = false;
+    for (const [kind, valid] of [["host", hosts], ["repo", repos]]) {
+      for (const k of SETS[kind]) {
+        const keep = [...F[k]].filter((n) => valid.has(n));
+        if (keep.length !== F[k].size) { F[k] = new Set(keep); changed = true; }
+      }
+    }
+    if (changed) save();
   };
 
-  function toggle(set, value) {
-    const next = new Set(set);
-    if (next.has(value)) next.delete(value); else next.add(value);
-    return next;
-  }
-
-  function chip(label, on, onclick, title) {
-    return h("button", { type: "button", class: "fchip", "aria-pressed": String(on), title, onclick }, label);
+  function chip(kind, key, label) {
+    const st = F.state(kind, key);
+    return h("button", { type: "button", class: "fchip", "aria-pressed": String(st !== "off"), "data-state": st,
+      title: F.hint(label, st), onclick: () => F.cycle(kind, key) }, (st === "not" ? "not " : "") + label);
   }
 
   F.renderChips = function () {
@@ -125,11 +153,11 @@
     const hosts = (d.hosts || []).map((x) => x.name);
     const repos = [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort();
     const kids = [
-      ...hosts.map((n) => chip(n, F.hosts.has(n), () => F.set({ hosts: toggle(F.hosts, n) }))),
+      ...hosts.map((n) => chip("host", n, n)),
       h("span", { class: "fsep" }),
-      ...repos.map((n) => chip(n, F.repos.has(n), () => F.set({ repos: toggle(F.repos, n) }))),
+      ...repos.map((n) => chip("repo", n, n)),
       h("span", { class: "fsep" }), h("span", { class: "note" }, "Type"),
-      ...Object.entries(TYPES).map(([key, label]) => chip(label, F.types.has(key), () => F.set({ types: toggle(F.types, key) }))),
+      ...Object.entries(TYPES).map(([key, label]) => chip("type", key, label)),
     ];
     if (F.active()) kids.push(h("button", { type: "button", class: "fclear", onclick: F.clear }, "Clear"));
     document.getElementById("fchips").replaceChildren(...kids);
@@ -137,7 +165,8 @@
 
   F.clear = function () {
     document.getElementById("search").value = "";
-    F.set({ q: "", hosts: new Set(), repos: new Set(), types: new Set(), focus: false, reap: false, failed: false });
+    F.set({ q: "", hosts: new Set(), repos: new Set(), types: new Set(), xhosts: new Set(), xrepos: new Set(), xtypes: new Set(),
+      focus: false, reap: false, failed: false, nfocus: false, nreap: false, nfailed: false });
   };
 
   F.clearSearch = function () {

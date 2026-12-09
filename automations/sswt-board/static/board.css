@@ -54,6 +54,7 @@ a { color: inherit; }
 .pill.green { background: var(--green-soft); color: var(--green); font-weight: 600; }
 .pill.toggle { font: inherit; line-height: inherit; }
 .pill.toggle[aria-pressed="true"], .fchip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.pill.toggle[data-state="not"], .fchip[data-state="not"] { border-color: var(--red); background: var(--red-soft); color: var(--red); }
 .controls { display: flex; gap: 6px; align-items: center; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; font-size: 11px; }
 .seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 10px; }
@@ -149,10 +150,10 @@ a { color: inherit; }
 .opt[aria-pressed="true"] .key { background: var(--accent); color: var(--on-accent); }
 .opt .ot { flex: 1 1 auto; font-size: 11.5px; line-height: 1.4; }
 .opt .rec { flex: 0 0 auto; font-size: 10px; color: var(--green); }
-.sendbar { display: flex; align-items: center; gap: 6px; }
 .replybox { display: flex; gap: 6px; margin-bottom: 4px; }
 .reply-input { flex: 1 1 auto; min-width: 0; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 4px 8px; }
 .reply-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sendbar { display: flex; align-items: center; gap: 6px; }
 .sendbar .hint { flex: 1 1 auto; font-size: 10.5px; color: var(--muted); }
 .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 .confirm { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line); }
