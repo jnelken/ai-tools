@@ -68,10 +68,16 @@
       if (act === "open_pr") {
         return h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", onclick: (e) => e.stopPropagation() }, "Open PR");
       }
-      return h("button", {
-        type: "button", class: act === "reap" ? "btn reap" : "btn", "data-act": act, disabled: SB.data.readOnly,
-        onclick: (e) => { e.stopPropagation(); SB.select(c.id, { placement }); SB.pane.startAction(c.id, act); },
+      const btn = h("button", {
+        type: "button", class: act === "reap" ? "btn reap" : "btn", "data-act": act, "data-card": c.id, disabled: SB.data.readOnly,
+        onclick: (e) => {
+          e.stopPropagation();
+          if (act === "focus") return SB.focusBtn.click(c.id);  // focuses Paradev; the pane stays as it is
+          SB.select(c.id, { placement }); SB.pane.startAction(c.id, act);
+        },
       }, ACTION_LABEL[act] || act);
+      if (act === "focus") SB.focusBtn.apply(btn, c.id);
+      return btn;
     };
     return h("span", { class: "card-acts" }, stage ? button(stage) : null, acts.includes("focus") ? button("focus") : null);
   }

@@ -124,6 +124,8 @@ a { color: inherit; }
 .btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .btn.danger { border-color: var(--purple); background: var(--purple); color: var(--on-purple); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.done { border-color: var(--green); background: var(--green-soft); color: var(--green); }
+.btn.failed { border-color: var(--red); background: var(--red-soft); color: var(--red); }
 .btn:not(:disabled):not(.primary):not(.danger):hover, .opt:not(:disabled):not([aria-pressed="true"]):hover,
 .seg button:not([aria-pressed="true"]):hover, .icon-btn:hover, .pane .close:hover,
 .fchip:not([aria-pressed="true"]):hover, .fclear:hover { background: var(--chip); }

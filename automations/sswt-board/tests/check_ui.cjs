@@ -43,11 +43,14 @@ const checkRefresh = require('./check_refresh.cjs');
     assert(await page.evaluate(() => { SB.selected = SB.cards().find(x => x.kind === 'worktree').id; SB.pane.render();
       return !document.querySelector('#pane .where .l2') && ![...document.querySelectorAll('#pane h3')].some(h => /tabs/i.test(h.textContent)); }));
     await page.evaluate(() => { SB.selected = null; SB.pane.render(); });
+    // A card's Focus runs without opening the pane and says so on the button for 3s.
     const focus = page.locator('.card [data-act="focus"]').first();
     await focus.click();
-    await page.waitForFunction(() => SB.pane.result?.text.includes('Dry run, nothing ran'));
-    assert.match(await page.locator('.result').innerText(), /superset:\/\/v2-workspace|panes focus/);
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.card [data-act="focus"].done'));
+    assert.equal(await page.locator('#pane').isHidden(), true);
+    assert.match(await focus.innerText(), /Dry run/);
+    await page.waitForFunction(() => !document.querySelector('.card [data-act="focus"].done'), null, { timeout: 5000 });
+    assert.equal(await focus.innerText(), 'Focus');
     await page.getByRole('button', { name: 'Priority', exact: true }).click();
     assert(await page.evaluate(() => {
       const cs = SB.view.flatMap(c => c.cards);
