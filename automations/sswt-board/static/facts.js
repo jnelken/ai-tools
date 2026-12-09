@@ -1,0 +1,41 @@
+// sswt board: the pane's Facts block: host > workspace > tabs as one unlabeled indented list (the
+// card's own tab marked), then the stage, branch, PR, CI, review, worktree and activity rows.
+(function () {
+  "use strict";
+  const SB = window.SB;
+  const h = SB.h;
+
+  // Host, workspace and the workspace's tabs as one unlabeled indented list. The card's own
+  // tab (session cards) is marked; vacant worktree cards have no workspace, so only the host.
+  function where(c) {
+    const ws = c.kind === "session" || c.kind === "sswt" ? c.workspace_id : null;
+    const own = new Set(c.kind === "session" ? (c.terminals || []).map((t) => t.id) : []);
+    const tabs = ws ? c.ws_terminals || c.terminals || [] : [];
+    const line = (l, ...kids) => h("div", { class: "tab l" + l }, ...kids);
+    return h("div", { class: "where" },
+      line(0, h("span", { class: "tt" }, [c.host, c.project].filter(Boolean).join(" · "))),
+      ws ? line(1, h("span", { class: "tt" }, [c.workspace ? c.workspace.name : c.name, c.workspace && c.workspace.type].filter(Boolean).join(" · "))) : null,
+      tabs.map((t) => h("div", { class: "tab l2" + (own.has(t.id) ? " self" : "") },
+        h("span", { class: "tt" }, (t.title || t.id) + (own.has(t.id) ? " (this session)" : "")),
+        h("span", { class: "note" }, t.agent ? `${t.agent} ${t.state || ""}` : "shell"))));
+  }
+
+  function facts(c) {
+    const pr = c.pr;
+    const g = c.git;
+    const rows = [
+      ["stage", c.manual ? `${c.column_label} (✋ manual; derived ${c.derived})` : c.column_label],
+      c.branch ? ["branch", c.branch] : null,
+      pr ? ["PR", `#${pr.number} ${pr.state.toLowerCase()}${pr.isDraft ? " draft" : ""} → ${pr.baseRefName}`] : ["PR", c.closed_pr ? `closed #${c.closed_pr}` : "none"],
+      pr && pr.checks ? ["CI", pr.checks] : null,
+      pr && pr.reviewDecision ? ["review", pr.reviewDecision.toLowerCase().replace(/_/g, " ")] : null,
+      g ? ["worktree", [g.dirty ? "dirty" : "clean", g.net_new ? "vs main: " + g.net_new : null, g.post_pr_marks ? "post-pr marks" : null].filter(Boolean).join(" · ")] : null,
+      c.manual && c.manual.reason ? ["hold", c.manual.reason] : null,
+      ["activity", SB.ago(c.last_activity) + (SB.ago(c.last_activity) === "now" ? "" : " ago")],
+    ].filter(Boolean);
+    return h("div", null, where(c),
+      h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("span", { class: "k" }, k), h("span", { class: "v" }, v)])));
+  }
+
+  SB.facts = { block: facts };
+})();

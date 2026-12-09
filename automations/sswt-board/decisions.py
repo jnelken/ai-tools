@@ -84,6 +84,21 @@ def parse(text):
     return {"questions": out, "hash": block_hash(out)}
 
 
+def _body(lines, start):
+    """The cleaned, de-indented text under the title line at `start`, up to the next title,
+    Decisions banner or end-of-reply line."""
+    body = []
+    for raw in lines[start + 1:]:
+        line = _clean(raw)
+        s = line.strip()
+        if s and (_is_end(s) or TITLE_LINE.match(line) or BANNER in line):
+            break
+        body.append(line)
+    inds = [len(ln) - len(ln.lstrip()) for ln in body if ln.strip()]
+    cut = min(inds) if inds else 0
+    return "\n".join(ln[cut:] for ln in body).strip()[:MAX_TAIL]
+
+
 def tail_section(text):
     """The last Notes / Verdict / Next section of a reply that ends without a Decisions block:
     {'kind': 'notes'|'verdict'|'next', 'title', 'text', 'hash'}, or None. A Decisions banner after
@@ -95,20 +110,34 @@ def tail_section(text):
     start = max((i for i, ln in enumerate(lines) if TITLE_LINE.match(ln)), default=-1)
     if start < 0 or start < banner or any(USER_PROMPT.match(ln) for ln in lines[start + 1:]):
         return None
-    body = []
-    for raw in lines[start + 1:]:
-        line = _clean(raw)
-        if line.strip() and _is_end(line.strip()):
-            break
-        body.append(line)
-    inds = [len(ln) - len(ln.lstrip()) for ln in body if ln.strip()]
-    cut = min(inds) if inds else 0
-    body_text = "\n".join(ln[cut:] for ln in body).strip()[:MAX_TAIL]
+    body_text = _body(lines, start)
     if not body_text:
         return None
     title = TITLE_LINE.match(lines[start]).group(1)
     digest = hashlib.sha1(f"{title}\n{body_text}".encode()).hexdigest()[:12]
     return {"kind": title.lower(), "title": title, "text": body_text, "hash": digest}
+
+
+def reply_sections(text, screen=False):
+    """Every Notes / Verdict / Next section of the session's latest reply, in that order:
+    [{'kind', 'title', 'text'}] (the Decisions block comes from parse). A screen read still shows
+    older replies above the newest, so only the text after its last user prompt counts."""
+    if not text:
+        return []
+    lines = text.splitlines()
+    if screen:
+        lines = lines[1 + max((i for i, ln in enumerate(lines) if USER_PROMPT.match(ln)), default=-1):]
+    last = {}
+    for i, ln in enumerate(lines):
+        m = TITLE_LINE.match(ln)
+        if m:
+            last[m.group(1)] = i
+    out = []
+    for title in ("Notes", "Verdict", "Next"):
+        body = _body(lines, last[title]) if title in last else ""
+        if body:
+            out.append({"kind": title.lower(), "title": title, "text": body})
+    return out
 
 
 def letters(parsed):

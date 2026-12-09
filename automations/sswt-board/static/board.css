@@ -149,6 +149,16 @@ a { color: inherit; }
 .kv { display: grid; grid-template-columns: 92px 1fr; gap: 3px 10px; font-size: 11.5px; }
 .kv .k { color: var(--muted); }
 .kv .v { overflow-wrap: anywhere; }
+.secs { display: flex; flex-direction: column; gap: 8px; }
+.sec > summary { display: flex; align-items: baseline; gap: 8px; min-width: 0; cursor: pointer; list-style: none; }
+.sec > summary::-webkit-details-marker { display: none; }
+.sec > summary::before { content: "▸"; flex: 0 0 auto; font-size: 9px; color: var(--muted); }
+.sec[open] > summary::before { content: "▾"; }
+.sec > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
+.sec .st { flex: 0 0 auto; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.sec .snip { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+.sec[open] > summary { margin-bottom: 6px; }
+.sec[open] > summary .snip { display: none; }
 .question { display: flex; flex-direction: column; gap: 5px; padding: 10px; border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line); }
 .question .qtext { font-size: 12px; font-weight: 600; line-height: 1.4; }
 .opt { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: transparent; }

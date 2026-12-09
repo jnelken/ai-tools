@@ -43,6 +43,25 @@ const checkRefresh = require('./check_refresh.cjs');
     assert(await page.evaluate(() => { SB.selected = SB.cards().find(x => x.kind === 'worktree').id; SB.pane.render();
       return !document.querySelector('#pane .where .l2') && ![...document.querySelectorAll('#pane h3')].some(h => /tabs/i.test(h.textContent)); }));
     await page.evaluate(() => { SB.selected = null; SB.pane.render(); });
+    // The reply's sections show as Notes, Verdict, Next, Decisions with a one-line snippet each; only the last is open.
+    const secs = await page.evaluate(() => {
+      const c = SB.cards().find(x => x.kind === 'session');
+      const keep = { sections: c.sections, decisions: c.decisions, tail: c.tail };
+      c.sections = [{ kind: 'next', title: 'Next', text: '1. Close the tab\n2. Push' }, { kind: 'notes', title: 'Notes', text: '- A very long first surprise line' }, { kind: 'verdict', title: 'Verdict', text: 'It worked.' }];
+      c.decisions = { hash: 'secs', questions: [{ text: 'Ship it?', opts: [{ letter: 'A', text: 'Yes', recommended: true }, { letter: 'B', text: 'Drop it' }] }] }; c.tail = null;
+      SB.sections.state = {}; SB.selected = c.id; SB.pane.render();
+      const ds = [...document.querySelectorAll('#pane .sec')];
+      const out = { order: ds.map(d => d.querySelector('.st').textContent), open: ds.map(d => d.open), snip: ds.map(d => d.querySelector('.snip').textContent),
+        opts: document.querySelectorAll('#pane .sec.decisions .opt').length };
+      ds[0].open = true;  // a click on a fold opens it and keeps the last open
+      return new Promise(r => setTimeout(() => { SB.pane.render(); out.sticky = document.querySelector('#pane .sec.notes').open;
+        Object.assign(c, keep); SB.sections.state = {}; SB.selected = null; SB.pane.render(); r(out); }, 50));
+    });
+    assert.equal(secs.order.join(), 'Notes,Verdict,Next,Decisions');
+    assert.equal(secs.open.join(), 'false,false,false,true');
+    assert.equal(secs.snip.join('|'), 'A very long first surprise line|It worked.|Close the tab|Ship it?');
+    assert.equal(secs.opts, 2);
+    assert.equal(secs.sticky, true);
     // A sent decision goes stale at once and closes the pane; command details fold away at the bottom.
     const stale = await page.evaluate(async () => {
       const c = SB.cards().find(x => x.decisions && x.decisions.questions.length && x.actions.includes('send'));
