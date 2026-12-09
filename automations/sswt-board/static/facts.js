@@ -1,5 +1,5 @@
 // sswt board: the pane's Facts block: host > workspace > tabs as one unlabeled indented list (the
-// card's own tab marked), then the stage, branch, PR, CI, review, worktree and activity rows.
+// card's own tab marked), with the stage, branch, PR, CI, review, worktree and activity rows first.
 (function () {
   "use strict";
   const SB = window.SB;
@@ -33,8 +33,8 @@
       c.manual && c.manual.reason ? ["hold", c.manual.reason] : null,
       ["activity", SB.ago(c.last_activity) + (SB.ago(c.last_activity) === "now" ? "" : " ago")],
     ].filter(Boolean);
-    return h("div", null, where(c),
-      h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("span", { class: "k" }, k), h("span", { class: "v" }, v)])));
+    return h("div", null,
+      h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("span", { class: "k" }, k), h("span", { class: "v" }, v)])), where(c));
   }
 
   SB.facts = { block: facts };

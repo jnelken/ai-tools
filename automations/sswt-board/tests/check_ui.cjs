@@ -42,6 +42,14 @@ const checkRefresh = require('./check_refresh.cjs');
     }
     assert(await page.evaluate(() => { SB.selected = SB.cards().find(x => x.kind === 'worktree').id; SB.pane.render();
       return !document.querySelector('#pane .where .l2') && ![...document.querySelectorAll('#pane h3')].some(h => /tabs/i.test(h.textContent)); }));
+    // Actions sit right under the title with no "Actions" header, right-aligned; the workspace tree follows the facts rows.
+    const layout = await page.evaluate(() => { const c = SB.cards().find(x => (x.actions || []).includes('focus')); if (!c) return null;
+      SB.selected = c.id; SB.pane.render(); const p = document.getElementById('pane'); const kids = [...p.children];
+      const acts = p.querySelector('.acts'), btn = acts.querySelector('.btn');
+      return { second: kids[1] === acts, noHeader: ![...p.querySelectorAll('h3')].some(h => h.textContent === 'Actions'),
+        right: getComputedStyle(acts).justifyContent, named: !!btn.getAttribute('aria-label'),
+        treeAfterRows: !!p.querySelector('.kv + .where') }; });
+    if (layout) { assert(layout.second && layout.noHeader && layout.named && layout.treeAfterRows); assert.equal(layout.right, 'flex-end'); }
     await page.evaluate(() => { SB.selected = null; SB.pane.render(); });
     // The reply's sections show as Notes, Verdict, Next, Decisions with a one-line snippet each; only the last is open.
     const secs = await page.evaluate(() => {

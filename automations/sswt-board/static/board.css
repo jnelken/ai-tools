@@ -172,7 +172,10 @@ a { color: inherit; }
 .reply-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sendbar { display: flex; align-items: center; gap: 6px; }
 .sendbar .hint { flex: 1 1 auto; font-size: 10.5px; color: var(--muted); }
-.acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; container-type: inline-size; }
+.acts .btn { display: inline-flex; align-items: center; gap: 5px; }
+.acts .ico { font-size: 12px; line-height: 1; }
+@container (max-width: 270px) { .acts .lbl { display: none; } .acts .btn { padding: 3px 8px; } .acts .ico { font-size: 13px; } }
 .confirm { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line); }
 .gate { display: flex; gap: 6px; font-family: var(--mono); font-size: 11px; align-items: baseline; }
 .gate .ok { color: var(--green); } .gate .bad { color: var(--red); }
@@ -185,7 +188,7 @@ a { color: inherit; }
 .answered .opt:disabled { cursor: default; }
 .tab { display: flex; gap: 6px; font-size: 11px; }
 .tail { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 8px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line); }
-.where { display: grid; gap: 3px; margin-bottom: 8px; }
+.where { display: grid; gap: 3px; margin-top: 8px; }
 .tab.l1 { padding-left: 12px; } .tab.l2 { padding-left: 24px; }
 .tab.self .tt { font-weight: 600; }
 .tab .tt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
