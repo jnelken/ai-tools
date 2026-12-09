@@ -101,7 +101,7 @@ def enrich(card, host, binds):
             for t in agents)
     if not host.local or not card.get("path"):
         card["git"] = None
-    found = []
+    found, tails = [], []
     for t in agents:
         b = binds.get(t["id"]) or {}
         facts = C.transcript_facts(b.get("path")) if host.local and t["agent"] == "claude" and b.get("path") else None
@@ -111,13 +111,19 @@ def enrich(card, host, binds):
                 card["ask_user"] = facts["ask_user"]
         if t["state"] not in ("idle", "blocked"):
             continue
-        parsed = facts["decisions"] if facts else C.screen_decisions(host, t.get("ws") or card["workspace_id"], t)
-        if parsed:
-            found.append((facts["at"] if facts else 0, t["id"], parsed))
+        got = facts or C.screen_facts(host, t.get("ws") or card["workspace_id"], t)
+        at = facts["at"] if facts else 0
+        if got["decisions"]:
+            found.append((at, t["id"], got["decisions"]))
+        elif got["tail"]:
+            tails.append((at, t["id"], got["tail"]))
     if found:
         found.sort(key=lambda x: x[0], reverse=True)
         card["decisions"], card["decisions_terminal"] = found[0][2], found[0][1]
         card["decision_tabs"] = len(found)
+    elif tails:  # no Decisions anywhere: show the newest reply's last section instead
+        tails.sort(key=lambda x: x[0], reverse=True)
+        card["tail"] = dict(tails[0][2], terminal=tails[0][1])
     pick = ([t for t in agents if t["id"] == card.get("decisions_terminal")]
             or [t for t in agents if t["agent"] == "claude" and t["state"] == "idle"]
             or [t for t in agents if t["agent"] == "claude"] or agents)

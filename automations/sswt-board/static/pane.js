@@ -153,6 +153,23 @@
         : `The agent is ${c.state}; only an idle tab takes typed input`));
   }
 
+  // No Decisions block: show the reply's last section. Next gets a "go" button; Verdict and
+  // Notes are read-only text with the open-ended Reply box below.
+  function tailBlock(c) {
+    const t = c.tail;
+    if (!t || questions(c).length) return null;
+    const ro = SB.data.readOnly;
+    const idle = !c.state || c.state === "idle";
+    const go = t.kind === "next" && (c.actions || []).includes("reply");
+    return h("section", null, h("h3", null, t.title),
+      h("div", { class: "tail" }, t.text),
+      go ? h("div", { class: "sendbar" },
+        h("span", { class: "hint" }, ro ? "Read-only here" : idle ? "go does all of Next" : `The agent is ${c.state}; only an idle tab takes go`),
+        h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle,
+          onclick: () => P.run(c.id, "reply", { text: "go", tail: t.hash }) }, "go"))
+        : h("div", { class: "note" }, t.kind === "next" ? null : "Nothing to pick here. Reply below with anything."));
+  }
+
   function decisionsBlock(c) {
     const qs = questions(c);
     if (!qs.length) return null;
@@ -232,6 +249,7 @@
       c.ask_user ? h("section", null, h("h3", null, "Question dialog"), h("div", { class: "question" }, h("div", { class: "qtext" }, c.ask_user)),
         h("div", { class: "note" }, "Answer it in the tab: Focus brings it forward.")) : null,
       decisionsBlock(c),
+      tailBlock(c),
       res ? h("div", { class: "result" + (res.ok ? "" : " err") }, res.text) : null,
       confirmBox(c),
       replyBox(c),

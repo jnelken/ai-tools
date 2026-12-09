@@ -82,13 +82,22 @@ def fresh_decisions(card, term):
     return C.screen_decisions(host_of(card), term.get("ws") or workspace_of(card), term, refresh=True)
 
 
+def fresh_tail(card, term):
+    if card["local"] and term["agent"] == "claude":
+        b = C.bindings().get(term["id"]) or {}
+        facts = C.transcript_facts(b.get("path")) if b.get("path") else None
+        if facts:
+            return facts["tail"]
+    return C.screen_facts(host_of(card), term.get("ws") or workspace_of(card), term, refresh=True)["tail"]
+
+
 def send_cmds(card, term_id, text, ws=None):
     """Type text, then press Enter: two calls, each under a 30 s kill timer."""
     base = [C.PARADEV, "terminals", "send", *host_of(card).flags, "--workspace", ws or workspace_of(card), "--terminal", term_id]
     return [[*base, "--text", text, "--no-submit"], [*base, "--keys", "enter"]]
 
 
-def typed_into(card, term_id, text, need_hash=None):
+def typed_into(card, term_id, text, need_hash=None, need_tail=None):
     term = fresh_terminal(card, term_id)
     if term["state"] != "idle":
         # A blocked tab has a dialog open: typed text plus Enter would answer it, not the session.
@@ -101,6 +110,11 @@ def typed_into(card, term_id, text, need_hash=None):
         text = D.reply_text(text, parsed)
         if not text:
             raise Refused("those letters aren't options in this block")
+    if need_tail:  # "go" answers the Next list the page rendered; refuse if the session moved on
+        tail = fresh_tail(card, term)
+        if not tail or tail["hash"] != need_tail:
+            board.refresh_soon()
+            raise Refused("that reply moved on, refreshed")
     return send_cmds(card, term_id, text, term.get("ws")), text
 
 
@@ -151,7 +165,10 @@ def plan(card, action, payload):
         return cmds, text
     if action == "reply":
         text = clean_reply(payload.get("text"))
-        cmds, _ = typed_into(card, card["agent_terminal"], text)
+        tail = payload.get("tail")
+        if tail and (not isinstance(tail, str) or text != "go" or (card.get("tail") or {}).get("kind") != "next"):
+            raise Refused("go needs the Next list the page rendered")
+        cmds, _ = typed_into(card, card["tail"]["terminal"] if tail else card["agent_terminal"], text, need_tail=tail)
         return cmds, text
     if action == "reap":
         return [[PYTHON, REAP_PY, "--workspace", workspace_of(card)]], "reap"

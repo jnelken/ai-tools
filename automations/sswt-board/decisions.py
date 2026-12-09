@@ -19,6 +19,8 @@ STATUS_FIRST = set("🛑⚠⏳💡✅⛏💬")
 OPTION = re.compile(r"^(\s*)([A-Z])\s+(\S.*)$")
 USER_PROMPT = re.compile(r"^\s*[>❯]\s+\S")
 RECOMMENDED = re.compile(r"\s*\(recommended\)\s*")
+TITLE_LINE = re.compile(r"^\s*(?:\*\*)?(Notes|Verdict|Next)(?:\*\*)?\s*$")
+MAX_TAIL = 1500
 
 
 def _clean(line):
@@ -80,6 +82,33 @@ def parse(text):
     if not out:
         return None
     return {"questions": out, "hash": block_hash(out)}
+
+
+def tail_section(text):
+    """The last Notes / Verdict / Next section of a reply that ends without a Decisions block:
+    {'kind': 'notes'|'verdict'|'next', 'title', 'text', 'hash'}, or None. A Decisions banner after
+    the section means the block owns the reply; a user prompt after it means the session moved on."""
+    if not text:
+        return None
+    lines = text.splitlines()
+    banner = max((i for i, ln in enumerate(lines) if BANNER in ln), default=-1)
+    start = max((i for i, ln in enumerate(lines) if TITLE_LINE.match(ln)), default=-1)
+    if start < 0 or start < banner or any(USER_PROMPT.match(ln) for ln in lines[start + 1:]):
+        return None
+    body = []
+    for raw in lines[start + 1:]:
+        line = _clean(raw)
+        if line.strip() and _is_end(line.strip()):
+            break
+        body.append(line)
+    inds = [len(ln) - len(ln.lstrip()) for ln in body if ln.strip()]
+    cut = min(inds) if inds else 0
+    body_text = "\n".join(ln[cut:] for ln in body).strip()[:MAX_TAIL]
+    if not body_text:
+        return None
+    title = TITLE_LINE.match(lines[start]).group(1)
+    digest = hashlib.sha1(f"{title}\n{body_text}".encode()).hexdigest()[:12]
+    return {"kind": title.lower(), "title": title, "text": body_text, "hash": digest}
 
 
 def letters(parsed):

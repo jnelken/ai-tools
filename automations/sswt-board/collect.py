@@ -246,10 +246,11 @@ def transcript_facts(path):
     for e in entries:
         if e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta"):
             last = e
-    facts = {"decisions": None, "ask_user": None, "plan": plan, "at": st.st_mtime}
+    facts = {"decisions": None, "tail": None, "ask_user": None, "plan": plan, "at": st.st_mtime}
     if last and last.get("type") == "assistant":
         blocks = [b for b in last.get("message", {}).get("content") or [] if isinstance(b, dict)]
-        facts["decisions"] = decisions.parse("\n".join(b.get("text", "") for b in blocks if b.get("type") == "text"))
+        said = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+        facts["decisions"], facts["tail"] = decisions.parse(said), decisions.tail_section(said)
         ask = next((b for b in blocks if b.get("type") == "tool_use" and b.get("name") == "AskUserQuestion"), None)
         if ask:
             qs = (ask.get("input") or {}).get("questions") or [{}]
@@ -258,19 +259,24 @@ def transcript_facts(path):
     return facts
 
 
-def screen_decisions(host, ws_id, term, refresh=False):
-    """Decisions from the rendered screen (remote hosts, non-Claude tabs), cached per tab title."""
+def screen_facts(host, ws_id, term, refresh=False):
+    """{decisions, tail} from the rendered screen (remote hosts, non-Claude tabs), cached per tab title."""
     key = (term.get("title"), term.get("state"))
     hit = _screen_cache.get(term["id"])
     if hit and hit[0] == key and not refresh:
         return hit[1]
     rc, out, _ = run([PARADEV, "terminals", "read", *host.flags, "--workspace", ws_id, "--terminal", term["id"],
                       "--max-lines", "150", "--json"], timeout=30)
-    parsed = None
+    facts = {"decisions": None, "tail": None}
     if rc == 0:
         try:
-            parsed = decisions.parse(json.loads(out).get("text") or "")
+            screen = json.loads(out).get("text") or ""
+            facts = {"decisions": decisions.parse(screen), "tail": decisions.tail_section(screen)}
         except ValueError:
-            parsed = None
-    _screen_cache[term["id"]] = (key, parsed)
-    return parsed
+            pass
+    _screen_cache[term["id"]] = (key, facts)
+    return facts
+
+
+def screen_decisions(host, ws_id, term, refresh=False):
+    return screen_facts(host, ws_id, term, refresh)["decisions"]
