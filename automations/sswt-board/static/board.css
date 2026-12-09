@@ -169,6 +169,10 @@ a { color: inherit; }
 .gate .gd { color: var(--muted); overflow-wrap: anywhere; }
 .result { font-family: var(--mono); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line); }
 .result.err { border-color: var(--red); color: var(--red); }
+.debug summary { cursor: pointer; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.debug .result { margin: 6px 0 0; }
+.answered .question { opacity: .6; }
+.answered .opt:disabled { cursor: default; }
 .tab { display: flex; gap: 6px; font-size: 11px; }
 .tail { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 8px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line); }
 .where { display: grid; gap: 3px; margin-bottom: 8px; }

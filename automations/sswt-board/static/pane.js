@@ -4,7 +4,15 @@
   "use strict";
   const SB = window.SB;
   const h = SB.h;
-  const P = (SB.pane = { confirm: null, result: null, busy: false, drafts: {} });
+  const P = (SB.pane = { confirm: null, result: null, busy: false, drafts: {}, answered: {}, debugOpen: false });
+
+  // A decision (or Next's go) that was sent stays answered for as long as the card still shows the
+  // same block; a new reply from the session changes the hash and it clears itself.
+  function answeredOf(c) {
+    const a = P.answered[c.id];
+    const hash = c.decisions ? c.decisions.hash : c.tail && c.tail.hash;
+    return a && hash && a.hash === hash ? a : null;
+  }
 
   function questions(c) { return (c && c.decisions && c.decisions.questions) || []; }
 
@@ -15,6 +23,7 @@
   }
 
   P.toggle = function (c, qi, letter) {
+    if (answeredOf(c)) return;
     const q = questions(c)[qi];
     const sel = picks(c).sel;
     const cur = sel[qi] || [];
@@ -30,6 +39,7 @@
   };
 
   P.go = function (c) {
+    if (answeredOf(c)) return;
     const sel = picks(c).sel;
     questions(c).forEach((q, qi) => {
       const rec = q.opts.filter((o) => o.recommended).map((o) => o.letter);
@@ -62,18 +72,23 @@
   P.run = async function (id, action, extra) {
     if (P.busy) return;
     P.busy = true;
-    P.result = { id, ok: true, text: "Running " + (SB.ACTION_LABEL[action] || action) + "…" };
+    let sent = null;
+    P.result = { id, ok: true, running: true, text: "Running " + (SB.ACTION_LABEL[action] || action) + "…" };
     P.render();
     try {
       const res = await post(Object.assign({ workspaceId: id, action }, extra || {}));
       P.result = { id, ok: !!res.ok, text: describe(res) };
-      if (res.ok && action === "send" && !res.dryRun) delete SB.picks[id];
-      if (res.ok && action === "reply" && !res.dryRun) delete P.drafts[id];
+      if (res.ok && action === "send" && !res.dryRun) { delete SB.picks[id]; sent = { hash: extra.hash, letters: extra.letters }; }
+      if (res.ok && action === "reply" && !res.dryRun) { delete P.drafts[id]; if (extra.tail) sent = { hash: extra.tail, go: true }; }
       P.confirm = null;
     } catch (e) {
       P.result = { id, ok: false, text: e.message };
     }
     P.busy = false;
+    if (sent) {  // answered: mark it stale at once and close the pane, which has nothing left to ask
+      P.answered[id] = sent;
+      if (SB.selected === id) { P.close(); setTimeout(SB.refresh, 1500); return; }
+    }
     P.render();
     setTimeout(SB.refresh, 1500);
   };
@@ -81,7 +96,7 @@
   P.send = function () {
     const c = SB.card(SB.selected);
     const letters = c ? P.reply(c) : [];
-    if (!c || !letters.length || SB.data.readOnly) return;
+    if (!c || !letters.length || SB.data.readOnly || answeredOf(c)) return;
     P.run(c.id, "send", { letters, hash: c.decisions.hash });
   };
 
@@ -161,13 +176,29 @@
     const ro = SB.data.readOnly;
     const idle = !c.state || c.state === "idle";
     const go = t.kind === "next" && (c.actions || []).includes("reply");
-    return h("section", null, h("h3", null, t.title),
+    const done = answeredOf(c);
+    return h("section", { class: done ? "answered" : null }, h("h3", null, t.title),
       h("div", { class: "tail" }, t.text),
       go ? h("div", { class: "sendbar" },
-        h("span", { class: "hint" }, ro ? "Read-only here" : idle ? "go does all of Next" : `The agent is ${c.state}; only an idle tab takes go`),
-        h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle,
+        h("span", { class: "hint" }, done ? "Sent go · stale until the session replies" : ro ? "Read-only here" : idle ? "go does all of Next" : `The agent is ${c.state}; only an idle tab takes go`),
+        done ? answeredReset(c) : h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle,
           onclick: () => P.run(c.id, "reply", { text: "go", tail: t.hash }) }, "go"))
         : h("div", { class: "note" }, t.kind === "next" ? null : "Nothing to pick here. Reply below with anything."));
+  }
+
+  // Escape hatch if the answer never landed: the block stays stale only while its hash is unchanged.
+  function answeredReset(c) {
+    return h("button", { type: "button", class: "btn", onclick: () => { delete P.answered[c.id]; P.render(); } }, "Answer again");
+  }
+
+  // The command that ran, folded away at the bottom. A failure also shows its first line at the top.
+  function debugBlock(res) {
+    if (!res || res.running) return null;
+    const first = res.text.split("\n")[0];
+    const d = h("details", { class: "debug" }, h("summary", null, "Command details · " + first), h("pre", { class: "result" + (res.ok ? "" : " err") }, res.text));
+    d.open = P.debugOpen || !res.ok;
+    d.addEventListener("toggle", () => { if (res.ok) P.debugOpen = d.open; });
+    return d;
   }
 
   function decisionsBlock(c) {
@@ -176,16 +207,20 @@
     const sel = picks(c).sel;
     const reply = P.reply(c);
     const ro = SB.data.readOnly;
-    return h("section", null,
+    const done = answeredOf(c);
+    const chosen = (qi, letter) => done ? (done.letters || []).includes(letter) : (sel[qi] || []).includes(letter);
+    return h("section", { class: done ? "answered" : null },
       h("h3", null, "Decisions", (c.decision_tabs || 0) > 1 ? ` (from 1 of ${c.decision_tabs} tabs)` : ""),
       qs.map((q, qi) => h("div", { class: "question" },
         h("div", { class: "qtext" }, q.text),
         q.opts.map((o) => h("button", {
-          type: "button", class: "opt", "aria-pressed": String((sel[qi] || []).includes(o.letter)),
-          disabled: ro, onclick: () => P.toggle(c, qi, o.letter),
+          type: "button", class: "opt", "aria-pressed": String(chosen(qi, o.letter)),
+          disabled: ro || !!done, onclick: () => P.toggle(c, qi, o.letter),
         }, h("span", { class: "key" }, o.letter), h("span", { class: "ot" }, o.text),
           o.recommended ? h("span", { class: "rec" }, "recommended") : null)))),
-      h("div", { class: "sendbar" },
+      done ? h("div", { class: "sendbar" },
+        h("span", { class: "hint" }, `Sent ${(done.letters || []).join(" ")} · stale until the session replies`), answeredReset(c))
+      : h("div", { class: "sendbar" },
         h("span", { class: "hint" }, ro ? "Read-only here" : "Type a letter to pick · Enter sends · Esc closes"),
         h("button", { type: "button", class: "btn", disabled: ro, onclick: () => P.go(c) }, "go"),
         h("button", { type: "button", class: "btn primary", disabled: ro || !reply.length || P.busy, onclick: P.send },
@@ -250,13 +285,14 @@
         h("div", { class: "note" }, "Answer it in the tab: Focus brings it forward.")) : null,
       decisionsBlock(c),
       tailBlock(c),
-      res ? h("div", { class: "result" + (res.ok ? "" : " err") }, res.text) : null,
+      res && (res.running || !res.ok) ? h("div", { class: "note" + (res.ok ? "" : " red") }, res.ok ? res.text : res.text.split("\n")[0]) : null,
       confirmBox(c),
       replyBox(c),
       h("section", null, h("h3", null, "Actions"), actionsRow(c)),
       h("section", null, h("h3", null, "Facts"), facts(c)),
       SB.evidence ? SB.evidence.block(c) : h("section", null, h("h3", null, "Attribution"),
-        h("div", { class: "note" }, "Attribution unavailable. Reload the page to try again."))].filter(Boolean));
+        h("div", { class: "note" }, "Attribution unavailable. Reload the page to try again.")),
+      debugBlock(res)].filter(Boolean));
     const field = typing && document.getElementById("reply-text");
     if (field) { field.focus(); field.setSelectionRange(typing[0], typing[1]); }  // a board refresh must not drop the cursor
   };

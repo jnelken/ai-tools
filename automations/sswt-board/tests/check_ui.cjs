@@ -43,6 +43,24 @@ const checkRefresh = require('./check_refresh.cjs');
     assert(await page.evaluate(() => { SB.selected = SB.cards().find(x => x.kind === 'worktree').id; SB.pane.render();
       return !document.querySelector('#pane .where .l2') && ![...document.querySelectorAll('#pane h3')].some(h => /tabs/i.test(h.textContent)); }));
     await page.evaluate(() => { SB.selected = null; SB.pane.render(); });
+    // A sent decision goes stale at once and closes the pane; command details fold away at the bottom.
+    const stale = await page.evaluate(async () => {
+      const c = SB.cards().find(x => x.decisions && x.decisions.questions.length && x.actions.includes('send'));
+      if (!c) return null;
+      const real = window.fetch;
+      window.fetch = (u, o) => String(u).includes('api/action') && !String(u).includes('preview')
+        ? Promise.resolve(new Response(JSON.stringify({ ok: true, commands: [['paradev', 'terminals', 'send']], note: 'send' }))) : real(u, o);
+      SB.selected = c.id; SB.render(); SB.pane.pickLetter(c.decisions.questions[0].opts[0].letter); SB.pane.send();
+      await new Promise(r => setTimeout(r, 300));
+      window.fetch = real;
+      const closed = document.getElementById('pane').hidden;
+      SB.selected = c.id; SB.render();
+      const p = document.getElementById('pane');
+      return { closed, opts: [...p.querySelectorAll('.opt')].every(o => o.disabled), hint: p.querySelector('.sendbar .hint').textContent,
+        folded: p.lastElementChild.tagName === 'DETAILS' && !p.lastElementChild.open };
+    });
+    if (stale) { assert(stale.closed && stale.opts && stale.folded); assert.match(stale.hint, /stale/); }
+    await page.evaluate(() => { SB.pane.answered = {}; SB.selected = null; SB.pane.render(); });
     // A card's Focus runs without opening the pane and says so on the button for 3s.
     const focus = page.locator('.card [data-act="focus"]').first();
     await focus.click();
