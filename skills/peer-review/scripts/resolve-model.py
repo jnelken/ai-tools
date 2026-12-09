@@ -3,8 +3,10 @@
 
 import argparse
 import json
+import os
 import queue
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -26,6 +28,26 @@ def latest_sol(models):
     return max(candidates)[1]
 
 
+def stop(server):
+    """Kill the app server and every process started with it.
+
+    `codex` on PATH can be a wrapper script that runs the real binary as a
+    child (Superset installs one in its terminals). Killing only the wrapper
+    orphans the server, which keeps stdout open, and closing a pipe that the
+    reader thread is blocked on waits for an EOF that never comes. Closing
+    stdin first also lets a server that outlives the signal exit on its own.
+    """
+    try:
+        server.stdin.close()
+    except OSError:
+        pass
+    try:
+        os.killpg(server.pid, signal.SIGKILL)
+    except (AttributeError, OSError):
+        # No process groups on this platform, or the group is already gone.
+        server.kill()
+
+
 def list_models(timeout=15):
     with subprocess.Popen(
         ["codex", "app-server", "--listen", "stdio://"],
@@ -33,6 +55,8 @@ def list_models(timeout=15):
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         encoding="utf-8",
+        # Own process group, so stop() can signal a wrapper and its children.
+        start_new_session=True,
     ) as server:
         messages = queue.Queue()
 
@@ -88,8 +112,8 @@ def list_models(timeout=15):
                 params["cursor"] = page["nextCursor"]
                 request_id += 1
         finally:
-            server.kill()
-            reader.join(timeout=1)
+            stop(server)
+            reader.join(timeout=5)
 
 
 def main():
