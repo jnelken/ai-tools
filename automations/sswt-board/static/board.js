@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const SB = (window.SB = {
-    data: null, fetchedAt: 0, selected: null, picks: {}, layout: null,
+    data: null, fetchedAt: 0, selected: null, picks: {}, submitted: {}, layout: null,
     token: (document.querySelector('meta[name="sswt-token"]') || {}).content || "",
   });
   const store = {
@@ -86,7 +86,7 @@
     const [status, scls] = statusOf(c);
     const needs = (c.needs_jake || []).length > 0;
     const qs = (c.decisions && c.decisions.questions) || [];
-    const cls = ["card", needs ? "needs" : c.manual ? "manual" : "", SB.selected === c.id ? "selected" : "", c.stale ? "stale" : ""].join(" ");
+    const cls = ["card", needs ? "needs" : c.manual ? "manual" : "", SB.selected === c.id ? "selected" : "", c.stale ? "stale" : "", SB.submitted[c.id] ? "submitted" : ""].join(" ");
     const note = needs && !qs.length ? h("div", { class: "note red" }, c.ask_user ? "Question: " + c.ask_user : c.needs_jake.join(" · "))
       : c.manual ? h("div", { class: "note purple" }, "✋ held in " + (c.column_label || c.column) + (c.manual.reason ? ": " + c.manual.reason : ""))
       : null;
@@ -208,15 +208,23 @@
     if (el) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); if (!opts || !opts.noFocus) el.focus({ preventScroll: true }); }
   };
 
+  // A card whose prompt was just submitted is likely stale until the next snapshot, so it stays
+  // greyed out until a fetch that started after the submission lands.
+  function settle(startedAt) {
+    for (const id of Object.keys(SB.submitted)) if (SB.submitted[id] <= startedAt) delete SB.submitted[id];
+  }
+
   let fetchVersion = 0;
   SB.refresh = async function () {
     if (document.getElementById("refresh")?.disabled) return;
     const version = ++fetchVersion;
+    const startedAt = Date.now();
     try {
       const r = await fetch("api/board", { cache: "no-store" });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || r.status);
       if (version !== fetchVersion) return;
+      settle(startedAt);
       SB.data = d;
       SB.fetchedAt = Date.now();
       SB.filters.prune();
@@ -236,12 +244,14 @@
     button.title = "Refreshing board";
     document.getElementById("refresh-label").textContent = "Refreshing…";
     const version = ++fetchVersion;
+    const startedAt = Date.now();
     try {
       const r = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: SB.token }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || r.status);
       if (version !== fetchVersion) return;
+      settle(startedAt);
       SB.data = d;
       SB.fetchedAt = Date.now();
       SB.filters.prune();

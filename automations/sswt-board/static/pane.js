@@ -72,12 +72,13 @@
   P.run = async function (id, action, extra) {
     if (P.busy) return;
     P.busy = true;
-    let sent = null;
+    let sent = null, submitted = false;
     P.result = { id, ok: true, running: true, text: "Running " + (SB.ACTION_LABEL[action] || action) + "…" };
     P.render();
     try {
       const res = await post(Object.assign({ workspaceId: id, action }, extra || {}));
       P.result = { id, ok: !!res.ok, text: describe(res) };
+      submitted = !!res.ok && !res.dryRun && (action === "send" || action === "reply");
       if (res.ok && action === "send" && !res.dryRun) { delete SB.picks[id]; sent = { hash: extra.hash, letters: extra.letters }; }
       if (res.ok && action === "reply" && !res.dryRun) { delete P.drafts[id]; if (extra.tail) sent = { hash: extra.tail, go: true }; }
       P.confirm = null;
@@ -85,6 +86,7 @@
       P.result = { id, ok: false, text: e.message };
     }
     P.busy = false;
+    if (submitted) { SB.submitted[id] = Date.now(); SB.render(); }
     if (sent) {  // answered: mark it stale at once and close the pane, which has nothing left to ask
       P.answered[id] = sent;
       if (SB.selected === id) { P.close(); setTimeout(SB.refresh, 1500); return; }
