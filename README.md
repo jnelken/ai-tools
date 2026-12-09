@@ -37,6 +37,7 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 | [`jnelken-linear`](skills/jnelken-linear) | File or relabel a personal-workspace (DEV-*) Linear issue — refuses to create one without the `repo/<directory>` label advance-roadmap routes on |
 | [`linear-cli`](skills/linear-cli) | Read/write Linear from the shell with the `linear` CLI — the fallback when MCP is logged out or expired, plus the default filters that make `issue list` hide issues that exist |
 | [`lunchmoney-hygiene`](skills/lunchmoney-hygiene) | Audit Lunch Money integrity and grouping opportunities; verify cache coverage, compare runs, and surface actionable changes without live financial edits |
+| [`weekly-email-update`](skills/weekly-email-update) | Jake's first-person weekly update for Slack and the Monday all-hands: his commits and PRs across four repos plus his Slack messages and work-profile browser time (ActivityWatch, or Chrome history as a fallback), so untracked work shows up and each theme is weighted by time spent |
 | [`monthly-retro`](skills/monthly-retro) | Generate a stakeholder-readable monthly retrospective from commit history |
 | [`monthly-retro-commits`](skills/monthly-retro-commits) | Export commit-level effort data (TSV, lines-changed sorted) for the retro skill |
 | [`move-diff`](skills/move-diff) | Relocate uncommitted changes to a different branch/worktree |
