@@ -101,7 +101,7 @@ def enrich(card, host, binds):
             for t in agents)
     if not host.local or not card.get("path"):
         card["git"] = None
-    found, tails = [], []
+    found, tails, said = [], [], {}
     for t in agents:
         b = binds.get(t["id"]) or {}
         facts = C.transcript_facts(b.get("path")) if host.local and t["agent"] == "claude" and b.get("path") else None
@@ -113,6 +113,7 @@ def enrich(card, host, binds):
             continue
         got = facts or C.screen_facts(host, t.get("ws") or card["workspace_id"], t)
         at = facts["at"] if facts else 0
+        said[t["id"]] = (at, got.get("sections") or [])
         if got["decisions"]:
             found.append((at, t["id"], got["decisions"]))
         elif got["tail"]:
@@ -124,6 +125,10 @@ def enrich(card, host, binds):
     elif tails:  # no Decisions anywhere: show the newest reply's last section instead
         tails.sort(key=lambda x: x[0], reverse=True)
         card["tail"] = dict(tails[0][2], terminal=tails[0][1])
+    # the reply's Notes / Verdict / Next, from the tab that owns the Decisions or tail, else the newest
+    own = card.get("decisions_terminal") or (card.get("tail") or {}).get("terminal")
+    newest = sorted((v for v in said.values() if v[1]), key=lambda v: v[0], reverse=True)
+    card["sections"] = (said[own][1] if own in said else newest[0][1] if newest else [])
     pick = ([t for t in agents if t["id"] == card.get("decisions_terminal")]
             or [t for t in agents if t["agent"] == "claude" and t["state"] == "idle"]
             or [t for t in agents if t["agent"] == "claude"] or agents)

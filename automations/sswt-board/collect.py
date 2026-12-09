@@ -246,11 +246,11 @@ def transcript_facts(path):
     for e in entries:
         if e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta"):
             last = e
-    facts = {"decisions": None, "tail": None, "ask_user": None, "plan": plan, "at": st.st_mtime}
+    facts = {"decisions": None, "tail": None, "sections": [], "ask_user": None, "plan": plan, "at": st.st_mtime}
     if last and last.get("type") == "assistant":
         blocks = [b for b in last.get("message", {}).get("content") or [] if isinstance(b, dict)]
         said = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-        facts["decisions"], facts["tail"] = decisions.parse(said), decisions.tail_section(said)
+        facts["decisions"], facts["tail"], facts["sections"] = decisions.parse(said), decisions.tail_section(said), decisions.reply_sections(said)
         ask = next((b for b in blocks if b.get("type") == "tool_use" and b.get("name") == "AskUserQuestion"), None)
         if ask:
             qs = (ask.get("input") or {}).get("questions") or [{}]
@@ -267,11 +267,12 @@ def screen_facts(host, ws_id, term, refresh=False):
         return hit[1]
     rc, out, _ = run([PARADEV, "terminals", "read", *host.flags, "--workspace", ws_id, "--terminal", term["id"],
                       "--max-lines", "150", "--json"], timeout=30)
-    facts = {"decisions": None, "tail": None}
+    facts = {"decisions": None, "tail": None, "sections": []}
     if rc == 0:
         try:
             screen = json.loads(out).get("text") or ""
-            facts = {"decisions": decisions.parse(screen), "tail": decisions.tail_section(screen)}
+            facts = {"decisions": decisions.parse(screen), "tail": decisions.tail_section(screen),
+                     "sections": decisions.reply_sections(screen, screen=True)}
         except ValueError:
             pass
     _screen_cache[term["id"]] = (key, facts)

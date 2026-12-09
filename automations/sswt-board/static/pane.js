@@ -1,5 +1,5 @@
-// sswt board: the detail pane for the selected card — full Decisions with letter picks,
-// go / Send, the card's facts, and its actions (Reap and Release confirm first).
+// sswt board: the detail pane for the selected card — the reply's sections (Decisions with letter
+// picks, go / Send), the Reply box, the card's facts and its actions (Reap and Release confirm first).
 (function () {
   "use strict";
   const SB = window.SB;
@@ -35,7 +35,7 @@
   P.pickLetter = function (letter) {
     const c = SB.card(SB.selected);
     const qi = questions(c).findIndex((q) => q.opts.some((o) => o.letter === letter));
-    if (qi >= 0) P.toggle(c, qi, letter);
+    if (qi >= 0) { SB.sections.show(c, "decisions"); P.toggle(c, qi, letter); }
   };
 
   P.go = function (c) {
@@ -168,16 +168,15 @@
         : `The agent is ${c.state}; only an idle tab takes typed input`));
   }
 
-  // No Decisions block: show the reply's last section. Next gets a "go" button; Verdict and
+  // The last section when there is no Decisions block: Next gets a "go" button; Verdict and
   // Notes are read-only text with the open-ended Reply box below.
-  function tailBlock(c) {
+  function tailBody(c) {
     const t = c.tail;
-    if (!t || questions(c).length) return null;
     const ro = SB.data.readOnly;
     const idle = !c.state || c.state === "idle";
     const go = t.kind === "next" && (c.actions || []).includes("reply");
     const done = answeredOf(c);
-    return h("section", { class: done ? "answered" : null }, h("h3", null, t.title),
+    return h("div", { class: done ? "answered" : null },
       h("div", { class: "tail" }, t.text),
       go ? h("div", { class: "sendbar" },
         h("span", { class: "hint" }, done ? "Sent go · stale until the session replies" : ro ? "Read-only here" : idle ? "go does all of Next" : `The agent is ${c.state}; only an idle tab takes go`),
@@ -201,16 +200,14 @@
     return d;
   }
 
-  function decisionsBlock(c) {
+  function decisionsBody(c) {
     const qs = questions(c);
-    if (!qs.length) return null;
     const sel = picks(c).sel;
     const reply = P.reply(c);
     const ro = SB.data.readOnly;
     const done = answeredOf(c);
     const chosen = (qi, letter) => done ? (done.letters || []).includes(letter) : (sel[qi] || []).includes(letter);
-    return h("section", { class: done ? "answered" : null },
-      h("h3", null, "Decisions", (c.decision_tabs || 0) > 1 ? ` (from 1 of ${c.decision_tabs} tabs)` : ""),
+    return h("div", { class: done ? "answered" : null },
       qs.map((q, qi) => h("div", { class: "question" },
         h("div", { class: "qtext" }, q.text),
         q.opts.map((o) => h("button", {
@@ -225,38 +222,6 @@
         h("button", { type: "button", class: "btn", disabled: ro, onclick: () => P.go(c) }, "go"),
         h("button", { type: "button", class: "btn primary", disabled: ro || !reply.length || P.busy, onclick: P.send },
           "Send ", h("span", { class: "mono" }, reply.join(" ") || "…"))));
-  }
-
-  // Host, workspace and the workspace's tabs as one unlabeled indented list. The card's own
-  // tab (session cards) is marked; vacant worktree cards have no workspace, so only the host.
-  function where(c) {
-    const ws = c.kind === "session" || c.kind === "sswt" ? c.workspace_id : null;
-    const own = new Set(c.kind === "session" ? (c.terminals || []).map((t) => t.id) : []);
-    const tabs = ws ? c.ws_terminals || c.terminals || [] : [];
-    const line = (l, ...kids) => h("div", { class: "tab l" + l }, ...kids);
-    return h("div", { class: "where" },
-      line(0, h("span", { class: "tt" }, [c.host, c.project].filter(Boolean).join(" · "))),
-      ws ? line(1, h("span", { class: "tt" }, [c.workspace ? c.workspace.name : c.name, c.workspace && c.workspace.type].filter(Boolean).join(" · "))) : null,
-      tabs.map((t) => h("div", { class: "tab l2" + (own.has(t.id) ? " self" : "") },
-        h("span", { class: "tt" }, (t.title || t.id) + (own.has(t.id) ? " (this session)" : "")),
-        h("span", { class: "note" }, t.agent ? `${t.agent} ${t.state || ""}` : "shell"))));
-  }
-
-  function facts(c) {
-    const pr = c.pr;
-    const g = c.git;
-    const rows = [
-      ["stage", c.manual ? `${c.column_label} (✋ manual; derived ${c.derived})` : c.column_label],
-      c.branch ? ["branch", c.branch] : null,
-      pr ? ["PR", `#${pr.number} ${pr.state.toLowerCase()}${pr.isDraft ? " draft" : ""} → ${pr.baseRefName}`] : ["PR", c.closed_pr ? `closed #${c.closed_pr}` : "none"],
-      pr && pr.checks ? ["CI", pr.checks] : null,
-      pr && pr.reviewDecision ? ["review", pr.reviewDecision.toLowerCase().replace(/_/g, " ")] : null,
-      g ? ["worktree", [g.dirty ? "dirty" : "clean", g.net_new ? "vs main: " + g.net_new : null, g.post_pr_marks ? "post-pr marks" : null].filter(Boolean).join(" · ")] : null,
-      c.manual && c.manual.reason ? ["hold", c.manual.reason] : null,
-      ["activity", SB.ago(c.last_activity) + (SB.ago(c.last_activity) === "now" ? "" : " ago")],
-    ].filter(Boolean);
-    return h("div", null, where(c),
-      h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("span", { class: "k" }, k), h("span", { class: "v" }, v)])));
   }
 
   function actionsRow(c) {
@@ -283,13 +248,12 @@
       needs.length ? h("div", { class: "note red" }, "Needs you: " + needs.join(" · ")) : null,
       c.ask_user ? h("section", null, h("h3", null, "Question dialog"), h("div", { class: "question" }, h("div", { class: "qtext" }, c.ask_user)),
         h("div", { class: "note" }, "Answer it in the tab: Focus brings it forward.")) : null,
-      decisionsBlock(c),
-      tailBlock(c),
+      SB.sections.block(c, { decisions: decisionsBody, tail: tailBody }),
       res && (res.running || !res.ok) ? h("div", { class: "note" + (res.ok ? "" : " red") }, res.ok ? res.text : res.text.split("\n")[0]) : null,
       confirmBox(c),
       replyBox(c),
       h("section", null, h("h3", null, "Actions"), actionsRow(c)),
-      h("section", null, h("h3", null, "Facts"), facts(c)),
+      h("section", null, h("h3", null, "Facts"), SB.facts.block(c)),
       SB.evidence ? SB.evidence.block(c) : h("section", null, h("h3", null, "Attribution"),
         h("div", { class: "note" }, "Attribution unavailable. Reload the page to try again.")),
       debugBlock(res)].filter(Boolean));
