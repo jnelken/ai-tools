@@ -3,8 +3,7 @@ name: create-pr
 description: >-
   Generate a simple PR title and body from the net diff vs base, backfill a required CON ticket, and
   open the PR as a draft (`draft=false` opens it ready) or update an existing one. In Concentro repos
-  a new PR stacks onto Jake's open unapproved PR for the same or a related ticket before opening into
-  main. Use for "create a PR", "open a PR for this", "push this and make a PR". Preserves a non-empty
+  a new PR stacks onto Jake's open unapproved PR for the same ticket before opening into main. Use for "create a PR", "open a PR for this", "push this and make a PR". Preserves a non-empty
   PR body; to force-rewrite one see [[refresh-pr]].
 ---
 
@@ -28,7 +27,7 @@ Push the current branch, generate (or preserve) a minimal PR description, backfi
 
 `draft=<true|false>` (default `true`) sets the state the PR is created in. Honor `draft=false` only when explicitly passed; otherwise always draft. Options combine (`base=… draft=false`).
 
-`base=<branch>` sets the PR's base for both the net diff and `gh pr create --base`. Without it, the base is the default branch unless step 2's auto-detection finds a trunk the branch was cut from, or, in a Concentro repo, step 4 stacks the PR onto the open PR of the same ticket, a related ticket or the same Linear project.
+`base=<branch>` sets the PR's base for both the net diff and `gh pr create --base`. Without it, the base is the default branch unless step 2's auto-detection finds a trunk the branch was cut from, or, in a Concentro repo, step 4 stacks the PR onto the open PR of the same ticket.
 
 **Trunks.** When cutting a new `feature/<slug>` trunk for closely-knit work (see the Post-PR Workflow section of the global CLAUDE.md), open the trunk's own PR into the default branch right away as a draft — run this skill from the trunk branch with no `base=`. That PR is what eventually gets announced, and it is the only way the sub-work gets a Netlify deploy preview, since previews only build for PRs based on main.
 
@@ -84,7 +83,7 @@ Before anything else, collect:
 
 ## Same-work stacking (Concentro)
 
-Follow-ups on one ticket, a related ticket or one Linear project stack into an open PR instead of reaching `#pr-review` as PRs of their own. A reviewer sees one PR that grows. This applies only to `Concentro-Inc/woodrow`, `Concentro-Inc/api` and `Concentro-Inc/folio-platform`. Personal `jnelken/*` repos and `internal-tools` don't go through `#pr-review`, so they skip it. Stacking happens without asking: it is Jake's standing choice.
+Follow-ups on one ticket stack into that ticket's open PR instead of reaching `#pr-review` as PRs of their own. A reviewer sees one PR that grows. **Only the same ticket counts.** A related-ticket or same-project PR is a different piece of work, and `/post-pr` merges a stacked PR into its parent without announcing it, so stacking onto one buries the work (CON-4661: a showcase PR was merged into an unrelated draft guard PR). Related and project stacking exist but are off: pass `--tiers ticket,related,project` to `decide` only when the brief or Jake names that parent, or just pass `base=<branch>`. This applies only to `Concentro-Inc/woodrow`, `Concentro-Inc/api` and `Concentro-Inc/folio-platform`. Personal `jnelken/*` repos and `internal-tools` don't go through `#pr-review`, so they skip it. Stacking happens without asking: it is Jake's standing choice.
 
 1. **Decide.** From the branch's worktree:
 
@@ -94,7 +93,7 @@ Follow-ups on one ticket, a related ticket or one Linear project stack into an o
      --default "$DEFAULT" --ticket CON-N --branch "$(git branch --show-current)"
    ```
 
-   It lists Jake's open PRs into the default branch (`gh pr list --author @me`), skips the current branch's own PR, and never stacks onto a teammate's PR. It looks for a parent in three tiers, and the first tier with any match settles the decision, even when that match is approved:
+   It lists Jake's open PRs into the default branch (`gh pr list --author @me`), skips the current branch's own PR, and never stacks onto a teammate's PR. With the default `--tiers ticket` only the first tier below runs. The other two run only when `--tiers` adds them, and the first tier with any match settles the decision, even when that match is approved:
    - **Same ticket.** Titles carrying the exact `(CON-N)`, so `CON-44` never matches `CON-441`. Needs no Linear call.
    - **Related ticket.** Another PR's `(CON-M)` shares the new ticket's parent issue, is its parent or sub-issue, or blocks or is blocked by it. Plain "Related to" links (and duplicate/similar) never count.
    - **Same Linear project.** A ticket with no project never project-stacks. Neither does a project whose Linear status is **Maintenance** (Jake's evergreen projects), nor one listed in the optional manual override `projectDenylist` in `~/.claude/state/create-pr-stack.json` (names, case-insensitive, or ids; a missing file means none).

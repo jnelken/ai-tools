@@ -3,9 +3,9 @@
 
 decide  Pick the base for a new PR into a Concentro repo's default branch:
         stack onto the open, not-yet-approved PR that carries the same (CON-N),
-        or failing that one whose ticket is related (same parent issue, parent and
-        sub-issue, or blocks/blocked by), then one in the same Linear project, or
-        stay on the default branch. Read-only apart from `git fetch`.
+        or, only when --tiers adds them, one whose ticket is related (same parent
+        issue, parent and sub-issue, or blocks/blocked by) or one in the same Linear
+        project, or stay on the default branch. Read-only apart from `git fetch`.
 note    Add or update the "Stacked follow-ups" line for a sub-PR in the parent
         PR's body, edited in place through a file.
 """
@@ -225,6 +225,13 @@ def decide(args):
     if found:
         return stack_onto(found, "ticket", f"same {ticket}")
 
+    tiers = {t.strip() for t in args.tiers.split(",") if t.strip()}
+    if not tiers & {"related", "project"}:
+        # Default: only the same ticket counts as a parent. A related or same-project PR
+        # is a different piece of work (CON-4661: a showcase PR was merged into an
+        # unrelated guard PR), so it reaches main on its own unless the brief names it.
+        return result("none", reason=f"no open PR carries ({ticket}); related/project stacking is off")
+
     others = [p for p in prs if p["headRefName"] != args.branch and title_tickets(p["title"])]
     if not others:
         return result("none", reason=f"no other open PR carries ({ticket}) or any CON ticket")
@@ -237,7 +244,7 @@ def decide(args):
 
     # Related ticket: same parent, parent and sub-issue, or blocks / blocked by.
     related = []
-    for p in sorted(others, key=lambda p: p["number"]):
+    for p in sorted(others if "related" in tiers else [], key=lambda p: p["number"]):
         how = next(filter(None, (related_how(ticket, t, info) for t in sorted(title_tickets(p["title"])))), None)
         if how:
             related.append((p, how))
@@ -248,6 +255,8 @@ def decide(args):
 
     # Same project, unless its status is Maintenance (evergreen) or it is denylisted.
     project = info[ticket]["project"]
+    if "project" not in tiers:
+        return result("none", reason=f"no related open PR; project stacking is off")
     if not project:
         return result("none", reason=f"no related open PR; {ticket} has no project")
     if (project.get("status") or "").casefold() == "maintenance":
@@ -324,6 +333,8 @@ def main(argv=None):
     d.add_argument("--prs-json", help="read the PR list from a file instead of gh (tests)")
     d.add_argument("--no-fetch", action="store_true", help="use the origin refs as they are")
     d.add_argument("--skip-ancestry", action="store_true", help="skip the git check (tests)")
+    d.add_argument("--tiers", default="ticket",
+                   help="comma list of tiers that may stack: ticket (default), related, project")
     d.add_argument("--config", default=CONFIG, help=f"projectDenylist file (default {CONFIG})")
 
     n = sub.add_parser("note", help="record a stacked sub-PR in the parent's body file")

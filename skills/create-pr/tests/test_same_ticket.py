@@ -174,7 +174,7 @@ class ProjectTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def decide(self, prs, projects=None, denylist=None, ticket="CON-4373"):
+    def decide(self, prs, projects=None, denylist=None, ticket="CON-4373", tiers="ticket,related,project"):
         """projects: ticket -> project dict, None, or a full issue(); omitted, Linear fails."""
         (self.dir / "prs.json").write_text(json.dumps(prs))
         env = {"FAKE_LINEAR_LOG": str(self.log)}
@@ -185,7 +185,7 @@ class ProjectTests(unittest.TestCase):
             env["FAKE_LINEAR_OUT"] = str(self.dir / "linear.json")
         args = ["decide", "--repo", "Concentro-Inc/woodrow", "--default", "main",
                 "--ticket", ticket, "--branch", "jake/new", "--prs-json", str(self.dir / "prs.json"),
-                "--skip-ancestry"]
+                "--skip-ancestry", "--tiers", tiers]
         if denylist is not None:
             (self.dir / "stack.json").write_text(json.dumps({"projectDenylist": denylist}))
             args += ["--config", str(self.dir / "stack.json")]
@@ -209,6 +209,17 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(len(calls), 1, "one batched lookup")
         self.assertIn("--workspace concentro", calls[0])
         self.assertIn("[4000, 4372, 4373]", calls[0])
+
+    def test_default_tier_never_stacks_on_project_pr(self):
+        out = self.decide(
+            [pr(1964, "Other (CON-4372)", "jake/a")],
+            {"CON-4373": {"id": "p1", "name": "Tips", "status": "Started"},
+             "CON-4372": {"id": "p1", "name": "Tips", "status": "Started"}},
+            tiers="ticket",
+        )
+        self.assertEqual(out["decision"], "none")
+        self.assertEqual(out["base"], "main")
+        self.assertEqual(self.linear_calls(), [])
 
     def test_same_ticket_wins_over_same_project(self):
         out = self.decide(
@@ -261,7 +272,7 @@ class ProjectTests(unittest.TestCase):
         (self.dir / "prs.json").write_text(json.dumps([pr(1964, "Tips (CON-4372)", "jake/a")]))
         return json.loads(run("decide", "--repo", "Concentro-Inc/woodrow", "--default", "main",
                               "--ticket", "CON-4373", "--branch", "jake/new", "--skip-ancestry",
-                              "--prs-json", str(self.dir / "prs.json"), cwd=self.dir,
+                              "--prs-json", str(self.dir / "prs.json"), "--tiers", "ticket,related,project", cwd=self.dir,
                               env=sandbox_env(**env)))
 
     def test_note_is_one_line(self):
