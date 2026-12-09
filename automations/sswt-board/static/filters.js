@@ -141,10 +141,14 @@
     if (changed) save();
   };
 
-  function chip(kind, key, label) {
+  // n is the pill's number within its group; keys the group's keys, for drag-to-reorder (order.js).
+  function chip(kind, key, label, n, keys) {
     const st = F.state(kind, key);
-    return h("button", { type: "button", class: "fchip", "aria-pressed": String(st !== "off"), "data-state": st,
-      title: F.hint(label, st), onclick: () => F.cycle(kind, key) }, (st === "not" ? "not " : "") + label);
+    const btn = h("button", { type: "button", class: "fchip", "aria-pressed": String(st !== "off"), "data-state": st,
+      title: F.hint(label, st) + ". Drag to reorder, or Alt+←/→", onclick: () => F.cycle(kind, key) },
+      h("span", { class: "fnum", "aria-hidden": "true" }, String(n)), (st === "not" ? "not " : "") + label);
+    SB.order.attach(btn, kind, key, keys);
+    return btn;
   }
 
   F.renderChips = function () {
@@ -152,13 +156,16 @@
     if (!d) return;
     const hosts = (d.hosts || []).map((x) => x.name);
     const repos = [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort();
+    const types = Object.keys(TYPES);
+    const group = (kind, keys, label) => SB.order.sorted(kind, keys).map((k, i) => chip(kind, k, label(k), i + 1, keys));
     const kids = [
-      ...hosts.map((n) => chip("host", n, n)),
+      ...group("host", hosts, (k) => k),
       h("span", { class: "fsep" }),
-      ...repos.map((n) => chip("repo", n, n)),
-      h("span", { class: "fsep" }), h("span", { class: "note" }, "Type"),
-      ...Object.entries(TYPES).map(([key, label]) => chip("type", key, label)),
+      ...group("repo", repos, (k) => k),
+      h("span", { class: "fsep" }),
+      ...group("type", types, (k) => TYPES[k]),
     ];
+    if (SB.order.any()) kids.push(h("button", { type: "button", class: "fclear", title: "Back to the usual pill and card order", onclick: SB.order.reset }, "Reset order"));
     if (F.active()) kids.push(h("button", { type: "button", class: "fclear", onclick: F.clear }, "Clear"));
     document.getElementById("fchips").replaceChildren(...kids);
   };

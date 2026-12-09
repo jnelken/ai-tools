@@ -24,7 +24,7 @@
   };
 
   P.order = function (cards) {
-    return cards.slice().sort((a, b) => P.tier(a) - P.tier(b) || (a.last_activity || 0) - (b.last_activity || 0));
+    return cards.slice().sort((a, b) => P.tier(a) - P.tier(b) || SB.order.cmp(a, b) || (a.last_activity || 0) - (b.last_activity || 0));
   };
 
   P.on = function () {

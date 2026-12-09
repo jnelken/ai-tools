@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const checkFailedFilter = require('./check_failed_filter.cjs');
+const checkOrder = require('./check_order.cjs');
 const checkRefresh = require('./check_refresh.cjs');
 (async () => {
   const browser = await chromium.launch({ headless: true });
@@ -126,6 +127,7 @@ const checkRefresh = require('./check_refresh.cjs');
         assert.equal(await page.locator('[data-group="00000000-0000-4000-8000-000000000096"] .card').count(), 1);
       }
     }
+    await checkOrder(page);
     await checkFailedFilter(page);
     await checkRefresh(page);
     assert.deepEqual(errors, []);

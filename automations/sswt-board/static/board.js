@@ -182,7 +182,7 @@
     SB.data.columns.forEach((col) => col.cards.forEach((c) => { c.column_label = col.label; }));
     // base: what the settings let on the board (agent worktrees hidden by default); lanes:
     // Stage columns, or one Priority list in Rows; view: lanes after search and filters.
-    const cols = SB.data.columns.map((col) => Object.assign({}, col, { cards: col.cards.filter(SB.settings.shows) }));
+    const cols = SB.data.columns.map((col) => Object.assign({}, col, { cards: SB.order.sort(col.cards.filter(SB.settings.shows)) }));
     SB.base = cols.flatMap((c) => c.cards);
     SB.lanes = SB.priority.lanes(cols);
     SB.view = SB.filters.view(SB.lanes);
