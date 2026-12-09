@@ -224,13 +224,18 @@
           "Send ", h("span", { class: "mono" }, reply.join(" ") || "…"))));
   }
 
+  // Glyph per action; the label hides (CSS container query on .acts) when the row gets narrow.
+  const ACTION_ICON = { focus: "\u25ce", reap: "\ud83d\uddd1", release: "\u25b6", post_pr: "\u21ea", open_pr: "\u2197", clear_hold: "\u21ba" };
+
   function actionsRow(c) {
     const ro = SB.data.readOnly;
+    const label = (a) => SB.ACTION_LABEL[a] || a;
+    const inner = (a) => [h("span", { class: "ico", "aria-hidden": "true" }, ACTION_ICON[a] || "\u2022"), h("span", { class: "lbl" }, label(a))];
     const btns = (c.actions || []).filter((a) => a !== "send" && a !== "reply" && (a !== "reap" || !SB.groups.on() || c.kind === "worktree")).map((a) => a === "open_pr"
-      ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener" }, "Open PR")
-      : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""),
-        disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, SB.ACTION_LABEL[a] || a));
-    return h("div", { class: "acts" }, btns);
+      ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", title: label(a), "aria-label": label(a) }, ...inner(a))
+      : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""), title: label(a), "aria-label": label(a),
+        disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, ...inner(a)));
+    return btns.length ? h("div", { class: "acts" }, btns) : null;
   }
 
   P.render = function () {
@@ -245,6 +250,7 @@
     pane.replaceChildren(...[
       h("div", { class: "ph" }, h("div", { class: "pn" }, c.name),
         h("button", { type: "button", class: "close", "aria-label": "Close", onclick: P.close }, "×")),
+      actionsRow(c),
       needs.length ? h("div", { class: "note red" }, "Needs you: " + needs.join(" · ")) : null,
       c.ask_user ? h("section", null, h("h3", null, "Question dialog"), h("div", { class: "question" }, h("div", { class: "qtext" }, c.ask_user)),
         h("div", { class: "note" }, "Answer it in the tab: Focus brings it forward.")) : null,
@@ -252,7 +258,6 @@
       res && (res.running || !res.ok) ? h("div", { class: "note" + (res.ok ? "" : " red") }, res.ok ? res.text : res.text.split("\n")[0]) : null,
       confirmBox(c),
       replyBox(c),
-      h("section", null, h("h3", null, "Actions"), actionsRow(c)),
       h("section", null, h("h3", null, "Facts"), SB.facts.block(c)),
       SB.evidence ? SB.evidence.block(c) : h("section", null, h("h3", null, "Attribution"),
         h("div", { class: "note" }, "Attribution unavailable. Reload the page to try again.")),
