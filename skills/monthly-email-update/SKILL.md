@@ -162,6 +162,13 @@ SLACK_BOT_TOKEN="$(koyeb secrets reveal CLAUDIO_SLACK_BOT_TOKEN)" \
   against them.
 - **Baseline, October 2026:** 67 alerts, 34 bug reports, 22 handoffs, 23 questions, 5 sweeps,
   29 linked (27 repeat alerts plus 2 confirmed duplicates) → 51.0 h ≈ 6.4 dev-days; 33 PRs merged.
+- **Baseline, November 2026:** 148 alerts, 21 bug reports, 2 handoffs, 26 questions, 4 sweeps,
+  50 linked (48 repeat alerts plus 2 confirmed duplicates) → 62.5 h ≈ 7.8 dev-days (published as
+  "about 65 hours, roughly eight working days"); 64 PRs merged (29 woodrow, 35 api). Handoffs fell
+  from 22 to 2 while PRs doubled because Claudio now drafts fixes straight from alerts without a
+  handoff thread, so the script no longer credits those 30-minute handoffs and the hours are a
+  floor. Same DM id only (`D0C1QHCKYMC`). The paragraph's alert count is the script's `alert`
+  row (repeat links excluded), the same convention as October.
 
 Copy rule: one paragraph (about 55–70 words, wins only). Lead with the time saved: "Claudio, our
 in-house AI teammate in Slack, saved the team about H hours of engineering time, roughly D working
