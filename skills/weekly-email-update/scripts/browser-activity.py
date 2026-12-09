@@ -60,15 +60,20 @@ def aw_available():
 def aw_events(start, end):
     with urllib.request.urlopen(f"{AW}/buckets/", timeout=5) as r:
         buckets = json.load(r)
-    if not any(b.startswith("aw-watcher-web-chrome") for b in buckets):
+    web_ids = sorted(b for b in buckets if b.startswith("aw-watcher-web-chrome"))
+    if not web_ids:
         sys.exit("browser-activity: ActivityWatch is running but has no aw-watcher-web-chrome bucket "
                  "(install the Web Watcher extension in the Jake@Concentro Chrome profile)")
+    pick = lambda prefix: next(b for b in sorted(buckets) if b.startswith(prefix))
+    # The extension can leave a stray "aw-watcher-web-chrome" bucket (hostname unknown) beside the
+    # "_<host>" one, so read every web bucket instead of letting find_bucket pick one.
+    web_union = ", ".join(f'query_bucket("{b}")' for b in web_ids)
     query = [
-        'afk = flood(query_bucket(find_bucket("aw-watcher-afk_")));',
+        f'afk = flood(query_bucket("{pick("aw-watcher-afk_")}"));',
         'not_afk = filter_keyvals(afk, "status", ["not-afk"]);',
-        'win = flood(query_bucket(find_bucket("aw-watcher-window_")));',
+        f'win = flood(query_bucket("{pick("aw-watcher-window_")}"));',
         'chrome = filter_keyvals(win, "app", ["Google Chrome"]);',
-        'web = flood(query_bucket(find_bucket("aw-watcher-web-chrome")));',
+        f'web = flood(concat({web_union}));' if len(web_ids) > 1 else f'web = flood({web_union});',
         'web = filter_period_intersect(web, not_afk);',
         'web = filter_period_intersect(web, chrome);',
         'RETURN = web;',

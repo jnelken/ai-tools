@@ -34,7 +34,14 @@ Use this skill when asked to generate a monthly team email update for internal, 
 1. Pick the month window:
    - `since`: first day of the month at `00:00`
    - `until`: **actual** last day of the month at `23:59` — use the real DD (28/29/30/31). Do not template `YYYY-MM-31`; `git log --until` silently coerces out-of-range dates and will sweep extra hours from the next month into the window.
-2. Discover authors across both repos for that window (April 2026 example):
+2. Bring both checkouts up to date. `fp weekly:commits` reads each checkout's `HEAD`,
+   not `origin/main`, so a stale local `main` silently drops commits (Dec 2026: local
+   `main` was 426 commits behind in woodrow and 364 in api). For woodrow and api run
+   `git -C <repo> fetch -q origin`, then, only if the checkout is on a clean `main`,
+   `git -C <repo> merge --ff-only origin/main`. If it is on another branch or dirty, leave
+   it alone and read `git -C <repo> log origin/main --since ... --until ...` for that repo
+   instead.
+3. Discover authors across both repos for that window (April 2026 example):
 
 ```bash
 fp weekly:commits --repo /Users/jake/code/woodrow --since "2026-04-01 00:00" --until "2026-04-30 23:59" --list-authors
@@ -51,7 +58,7 @@ fp weekly:commits --repo /Users/jake/code/woodrow --since "2026-04-01 00:00" --u
    --repo`; running `fp weekly:commits --repo ...` works. Either way both repos are
    read; `--woodrow` / `--api` only override non-default checkout paths.
 
-3. Collect commits across both repos for the full team. Omit merge commits. Drop
+4. Collect commits across both repos for the full team. Omit merge commits. Drop
    genuinely external bots (Dependabot, Renovate, `github-actions[bot]`) — the
    script only filters `github-actions[bot]` itself.
 
@@ -65,14 +72,14 @@ fp weekly:commits --repo /Users/jake/code/woodrow --since "2026-04-01 00:00" --u
    names/emails (e.g. `Tom` and `Tom Stilwell`), and a commit may carry a different
    person's email entirely. Run `git log --format='%an <%ae>' | sort -u` over the
    window and reconcile before reporting any per-author number.
-4. Group related commits into named themes based on shared feature area, bug cluster, or operational improvement.
-5. Resolve representative merged PRs for each theme. Most commit subjects carry a `(#NNN)` suffix from the squash-merge — use those as the inline link source. Sub-PRs merged into a trunk branch keep their individual commits and have **no** suffix (38% of August 2026's commits); for those, fall back to `gh pr list --state merged --search "<subject>"` in the relevant repo.
+5. Group related commits into named themes based on shared feature area, bug cluster, or operational improvement.
+6. Resolve representative merged PRs for each theme. Most commit subjects carry a `(#NNN)` suffix from the squash-merge — use those as the inline link source. Sub-PRs merged into a trunk branch keep their individual commits and have **no** suffix (38% of August 2026's commits); for those, fall back to `gh pr list --state merged --search "<subject>"` in the relevant repo.
 
    Verify the repo before writing a link. A `(#NNN)` is only unique within one
    repo, and a feature area can move between repos month to month — check the
    commit's own repo rather than reusing last month's mapping.
 
-6. Count merged PRs with `gh`, not by counting `(#NNN)` suffixes:
+7. Count merged PRs with `gh`, not by counting `(#NNN)` suffixes:
 
 ```bash
 gh pr list --repo Concentro-Inc/<repo> --state merged --limit 500 \
@@ -85,7 +92,7 @@ gh pr list --repo Concentro-Inc/<repo> --state merged --limit 500 \
    254 when `gh` reports 306.) If a number in this month's draft is not comparable
    to the previous month's published figure, say so in the terminal report — never
    silently propagate the old convention.
-7. Translate each theme into plain-English employee-facing copy.
+8. Translate each theme into plain-English employee-facing copy.
 
 If the monthly window has very little activity, say so plainly and keep the update short rather than padding it.
 
