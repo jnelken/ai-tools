@@ -225,6 +225,13 @@
     }
   };
 
+  // A token from before a server restart: Refresh reloads once for the new one; a repeat within a minute shows the error.
+  function reloadForToken() {
+    let last = 0;
+    try { last = +sessionStorage.getItem("sswt-board-token-reload") || 0; sessionStorage.setItem("sswt-board-token-reload", String(Date.now())); } catch (e) { /* private mode */ }
+    return Date.now() - last >= 60000 && (location.reload(), true);
+  }
+
   SB.refreshNow = async function () {
     const button = document.getElementById("refresh");
     if (button.disabled) return;
@@ -238,6 +245,7 @@
       const r = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: SB.token }) });
       const d = await r.json();
+      if (r.status === 403 && /bad token/.test(d.error || "") && reloadForToken()) return;
       if (!r.ok) throw new Error(d.error || r.status);
       if (version !== fetchVersion) return;
       SB.data = d;
