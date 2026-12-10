@@ -88,7 +88,7 @@ a periodic/ad-hoc audit and needs a confirmation step every time.
 
 9. **Enqueue approved items.** Don't post directly. For an approved internal-tools PR, run
    `/post-pr` to complete its review and CI gates and queue its reviewed head with the required
-   internal-tools handoff; do not announce or undraft an unrequested Claudio draft. For each
+   internal-tools handoff; do not announce or undraft an unrequested Claudio draft (one nobody has taken over; a taken-over one is ordinary work). For each
    other PR the user approves, append one
    queue line exactly as `/post-pr` step 4 does (same `text` format with the repo label and
    `[hygiene]` rule, current `headSha`, `autoMerge` per that step's rules, `queuedAt`), built

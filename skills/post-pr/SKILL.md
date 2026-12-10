@@ -177,7 +177,7 @@ python3 -I ~/.claude/automations/pr-review-batch/flush.py --defer-plan "$URL"
 
 **Internal-tools.** A reviewed, green `Concentro-Inc/internal-tools` PR targeting `main` also goes to `#pr-review`. Skip deferral and the product-update step, set `INTERNAL_TOOLS_MERGE_QUEUE_JSON=true` and `AUTOMERGE_JSON=null`, then enqueue it in step 4. Keep it draft and unbadged until the post. The flusher records the post, badges and undrafts it, then enqueues that exact reviewed head for the existing `:00`/`:15`/`:30`/`:45` merge rollup. It retries an incomplete handoff without reposting, and refuses a moved head. Never merge the PR individually or enable GitHub auto-merge. Report the announcement queue and the pending/queued merge handoff; check the flusher log and `pr-review-merge-handoff.jsonl` for the actual result.
 
-If the PR was already posted, re-run review and CI for its current head. A pending same-head handoff is retried by the flusher; if the head moved after the post, confirm the post, badge and non-draft state, then enqueue the newly reviewed head with `~/.claude/automations/internal-tools-merge-batch/run.sh enqueue <PR_URL> --expected-head <FULL_HEAD_SHA>`. Never enqueue a head that has not passed review and CI. If the PR is urgent, Jake runs `/release --merge-now`. **Claudio's drafter PRs** stay drafts for Jake: do not enqueue, post or undraft one unless the user says so.
+If the PR was already posted, re-run review and CI for its current head. A pending same-head handoff is retried by the flusher; if the head moved after the post, confirm the post, badge and non-draft state, then enqueue the newly reviewed head with `~/.claude/automations/internal-tools-merge-batch/run.sh enqueue <PR_URL> --expected-head <FULL_HEAD_SHA>`. Never enqueue a head that has not passed review and CI. If the PR is urgent, Jake runs `/release --merge-now`. **Claudio's drafter PRs** that nobody has taken over stay drafts for Jake: do not enqueue, post or undraft one unless the user says so. A Claudio drafter PR that Jake, Claude or another agent has taken over (pushed to, or been asked to work on) is no longer Claudio's: its draft hold does not apply, and it runs through this skill like any other PR without asking.
 
 After the rollup merges, run the [merge completion checks](completion.md#after-a-verified-merge). If the session cannot wait for the slot, report the queued state and let the merge-driven reaper check the local workspace after merge.
 
@@ -380,7 +380,7 @@ Never run `slack-upload-images.sh` to "test" it against a real channel — it po
 
 ### 7. Report
 
-Record the run in the metrics ledger before reporting (and before step 3.7's reap, which kills the terminal): `~/.ai-tools/bin/review-metrics run --outcome queued|posted|merged|stopped|skipped [--gate review|ci|conflicts|merge]`. Use `queued` for an announceable PR handed to the flusher (deferred or not) or an internal-tools PR enqueued on the merge queue (`--outcome queued`), `merged` for one step 3.4 stacked into a bundle, `posted` only when this run posted it immediately (`--now` or the not-loaded safety net), `stopped` with the gate that fired when the run halted early, `skipped` when the dedup check found it already posted or an unrequested Claudio drafter PR stays draft for Jake. It reads the phase stamps and round count from the worktree, so run it from there. `~/.ai-tools/bin/review-metrics summary` aggregates rounds, durations and gate stops.
+Record the run in the metrics ledger before reporting (and before step 3.7's reap, which kills the terminal): `~/.ai-tools/bin/review-metrics run --outcome queued|posted|merged|stopped|skipped [--gate review|ci|conflicts|merge]`. Use `queued` for an announceable PR handed to the flusher (deferred or not) or an internal-tools PR enqueued on the merge queue (`--outcome queued`), `merged` for one step 3.4 stacked into a bundle, `posted` only when this run posted it immediately (`--now` or the not-loaded safety net), `stopped` with the gate that fired when the run halted early, `skipped` when the dedup check found it already posted or a Claudio drafter PR nobody has taken over stays draft for Jake. It reads the phase stamps and round count from the worktree, so run it from there. `~/.ai-tools/bin/review-metrics summary` aggregates rounds, durations and gate stops.
 
 Per target, one block:
 
@@ -399,7 +399,7 @@ Concentro-Inc/api#1271
 - Auto-merge: squash, applied by the flusher after the post (or: already on, n/a (repo disallows), off — <which work.md condition failed>)
 ```
 
-For internal-tools, report the actual Slack queue/post and the merge handoff (`pending`, `queued`, or the failure), plus `Auto-merge: off (rollup queue)` and `Product update: skipped`. A Claudio drafter PR without user authorization reports `Draft: kept for Jake` and `Merge: not queued (Claudio drafter PR)` instead.
+For internal-tools, report the actual Slack queue/post and the merge handoff (`pending`, `queued`, or the failure), plus `Auto-merge: off (rollup queue)` and `Product update: skipped`. A Claudio drafter PR that nobody has taken over and Jake has not authorized reports `Draft: kept for Jake` and `Merge: not queued (Claudio drafter PR)` instead.
 
 For a sub-PR (step 3.5 classified it internal-only), report the trunk merge in place of the announcement — never omit the announcement steps silently:
 
