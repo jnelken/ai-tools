@@ -8,6 +8,8 @@ GET  /api/board            the latest board JSON (recomputed in the background e
 GET  /api/action/preview   ?workspaceId=&action=  what an action would run; Reap's gate checklist
 POST /api/action           {workspaceId, action, token, letters?, hash?}
 POST /api/refresh          {token}  collect fresh host snapshots
+POST /api/mark             {token, key, on, label?}  star or unstar a card key (marks.py)
+POST /api/prefs            {token, name, value}  remember the page's filters or pill order (state.py)
 
 Bound to 127.0.0.1. Host and Origin are checked so another web page can't drive it or
 DNS-rebind to it. Reached through *.ts.net (Tailscale Serve) the page is read-only: actions
@@ -30,6 +32,8 @@ sys.path.insert(0, HERE)
 
 import actions  # noqa: E402
 import board  # noqa: E402
+import marks  # noqa: E402
+import state  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -84,6 +88,7 @@ class Handler(BaseHTTPRequestHandler):
         if name == "board.html":
             token = "" if self._tailnet() else TOKEN
             data = data.replace(b"__SSWT_TOKEN__", token.encode())
+            data = data.replace(b"__SSWT_PREFS__", prefs_json().encode())
         self._send(200, data, TYPES[ext])
 
     def do_GET(self):
@@ -123,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/action", "/api/refresh"):
+        if path not in ("/api/action", "/api/refresh", "/api/mark", "/api/prefs"):
             return self._send(404, {"error": "not found"})
         if self._tailnet() or not self._write_allowed():
             return self._send(403, {"error": "actions are refused here (read-only over the tailnet)"})
@@ -138,6 +143,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "error": str(e)})
         if not self._token_ok(payload.get("token")):
             return self._send(403, {"ok": False, "error": "bad token; reload the page"})
+        if path in ("/api/mark", "/api/prefs"):
+            return self._send(*save_state(path, payload))
         if path == "/api/refresh":
             data, err = board.refresh_now()
             if err:
@@ -156,6 +163,26 @@ class Handler(BaseHTTPRequestHandler):
         if "/api/board" in (args[0] if args else ""):
             return
         sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
+
+
+def prefs_json():
+    """The saved filters and pill order, inlined into the page; `<` escaped for the script tag."""
+    prefs = state.load("prefs")
+    return json.dumps({k: prefs[k] for k in ("filters", "order") if k in prefs}).replace("<", "\\u003c")
+
+
+def save_state(path, payload):
+    """(status, body) for /api/mark and /api/prefs. Both only change the board's own state files."""
+    try:
+        if path == "/api/prefs":
+            return 200, {"ok": True, "value": state.set_pref(str(payload.get("name") or ""), payload.get("value"))}
+        data = marks.set_mark(payload.get("key"), payload.get("on") is True, payload.get("label"))
+    except ValueError as e:
+        return 400, {"ok": False, "error": str(e)}
+    with board._cond:  # star the cached board now; the next poll does the same
+        if board._state["board"] is not None:
+            marks.apply(board._state["board"], data)
+    return 200, {"ok": True, "marks": sorted(data)}
 
 
 class BoardServer(ThreadingHTTPServer):

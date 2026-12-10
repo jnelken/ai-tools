@@ -1,20 +1,21 @@
 // sswt board: search and filter chips. Search is a case-insensitive substring match over a
 // card's name, branch, ticket, PR number and title, repo, host, column and pending question;
 // host and repo chips are multi-select. The header counts are toggles too: "N need you"
-// keeps only cards that need Jake, "N reapable" only cards offering Reap, "N failed turns" only a failed last turn.
+// keeps only cards that need Jake, "N reapable" only cards offering Reap, "N failed turns" only a failed last turn,
+// "N starred" only starred (priority) cards (marks.js).
 // Every pill has three states, cycled by clicking: off, on (keep only these), not (hide these).
-// All combine with AND. State lives in the URL (?q=&host=&repo=&focus=1&reap=1&failed=1 plus
-// xhost= xrepo= xtype= nfocus=1 nreap=1 nfailed=1 for "not"; the URL wins on load) and in localStorage.
+// All combine with AND. State lives in the URL (?q=&host=&repo=&focus=1&reap=1&failed=1&star=1 plus
+// xhost= xrepo= xtype= nfocus=1 nreap=1 nfailed=1 nstar=1 for "not"; the URL wins on load) and on the server (prefs.js).
 (function () {
   "use strict";
   const SB = window.SB;
   const h = SB.h;
-  const KEY = "sswt-board-filters";
-  const FLAGS = ["focus", "reap", "failed"];
+  const KEY = "sswt-board-filters";  // the old localStorage key, moved to the server once
+  const FLAGS = ["focus", "reap", "failed", "star"];
   const SETS = { host: ["hosts", "xhosts"], repo: ["repos", "xrepos"], type: ["types", "xtypes"] };
   const KEYS = ["q", "host", "repo", "type", "xhost", "xrepo", "xtype", ...FLAGS, ...FLAGS.map((f) => "n" + f)];
   const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), types: new Set(), xhosts: new Set(), xrepos: new Set(), xtypes: new Set(),
-    focus: false, reap: false, failed: false, nfocus: false, nreap: false, nfailed: false });
+    focus: false, reap: false, failed: false, star: false, nfocus: false, nreap: false, nfailed: false, nstar: false });
 
   F.active = function () {
     return !!(F.q.trim() || Object.values(SETS).some((k) => F[k[0]].size || F[k[1]].size) || FLAGS.some((f) => F[f] || F["n" + f]));
@@ -66,6 +67,7 @@
     if (F.focus !== F.nfocus && !!(c.needs_jake || []).length !== F.focus) return false;
     if (F.failed !== F.nfailed && !!c.turn_failed !== F.failed) return false;
     if (F.reap !== F.nreap && reapable(c) !== F.reap) return false;
+    if (F.star !== F.nstar && SB.marks.on(c) !== F.star) return false;
     const q = F.q.trim().toLowerCase();
     return !q || haystack(c, label).includes(q);
   };
@@ -79,7 +81,7 @@
     const state = { q: F.q };
     for (const [kind, [inc, exc]] of Object.entries(SETS)) { state[kind] = [...F[inc]]; state["x" + kind] = [...F[exc]]; }
     for (const f of FLAGS) { state[f] = F[f]; state["n" + f] = F["n" + f]; }
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+    SB.prefs.set("filters", state);
     const p = new URLSearchParams(location.search);
     for (const k of KEYS) p.delete(k);
     if (F.q.trim()) p.set("q", F.q.trim());
@@ -112,7 +114,7 @@
       for (const f of FLAGS) { state[f] = p.get(f) === "1"; state["n" + f] = p.get("n" + f) === "1"; }
       apply(state);
     } else {
-      try { apply(JSON.parse(localStorage.getItem(KEY) || "{}") || {}); } catch (e) { apply({}); }
+      apply(SB.prefs.get("filters", KEY) || {});
     }
     document.getElementById("search").value = F.q;
     save(); // the URL's state becomes the remembered one; a stored state shows up in the URL
@@ -173,7 +175,7 @@
   F.clear = function () {
     document.getElementById("search").value = "";
     F.set({ q: "", hosts: new Set(), repos: new Set(), types: new Set(), xhosts: new Set(), xrepos: new Set(), xtypes: new Set(),
-      focus: false, reap: false, failed: false, nfocus: false, nreap: false, nfailed: false });
+      focus: false, reap: false, failed: false, star: false, nfocus: false, nreap: false, nfailed: false, nstar: false });
   };
 
   F.clearSearch = function () {

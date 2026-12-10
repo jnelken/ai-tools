@@ -9,6 +9,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 import collect as C
+import marks as M
 import stages as S
 import sessions as SS
 import worktrees as W
@@ -233,6 +234,7 @@ def compute(now=None):
             else:
                 latest[key] = ov
         S.save_overrides(latest)
+    M.sync(board, now, [h["name"] for h in hosts if h["ok"]], not any(b["kind"] == "github" for b in banners))
     board.update(generatedAt=now, banners=banners, hosts=hosts)
     return board
 

@@ -24,7 +24,8 @@
   };
 
   P.order = function (cards) {
-    return cards.slice().sort((a, b) => P.tier(a) - P.tier(b) || SB.order.cmp(a, b) || (a.last_activity || 0) - (b.last_activity || 0));
+    const star = (c) => (SB.marks.on(c) ? 0 : 1);  // a starred card tops the list, Needs you included
+    return cards.slice().sort((a, b) => star(a) - star(b) || P.tier(a) - P.tier(b) || SB.order.cmp(a, b) || (a.last_activity || 0) - (b.last_activity || 0));
   };
 
   P.on = function () {
