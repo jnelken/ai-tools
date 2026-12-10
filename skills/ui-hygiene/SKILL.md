@@ -121,7 +121,7 @@ For the style count, fold a value used once into its neighbour unless a source s
 2. **Reach every state** with a story or `--steps` (see step 1 above) and measure each. For any state that appears after a load, take `before` and `after` snapshots so a shift is measured rather than guessed.
 3. **Run the agent** with scope `audit:<surface>` (step 3). It reads the code for how siblings are built, measures every state, looks at every screenshot, and applies `/impeccable`'s audit lens (findings only).
 4. **Rank by user impact, not by size of difference.** P1: a state a user cannot read or use (unreadable text, information nobody can reach by keyboard). P2: a defect a user notices at a glance (shift under the cursor, mismatched siblings, a restricted state that looks like a missing one). P3: polish. Within a tier, more visible and more frequent surfaces rank first.
-5. **Answer each finding** as in step 4, but a purposeful answer still needs a source. Findings that predate the change being reviewed are reported separately and go into one ticket, not into the current PR.
+5. **Answer each finding** as in step 4, but a purposeful answer still needs a source. Findings that predate the change being reviewed are reported separately and go into one ticket, not into the current PR. Give every ui-hygiene follow-up ticket the standalone Linear label `ui-hygiene` (workspace-level, combines with a Product Area label such as the surface's own area) so Jake can batch them across areas; do not use `Design System` for this, since Product Area labels are mutually exclusive.
 
 Audit mode never edits. It returns the findings block; the caller decides what to fix and what to ticket.
 
