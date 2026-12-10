@@ -15,17 +15,22 @@ Use `$close-out` for loose ends and `$pick-up` to verify existing `.in-progress/
 A standalone `done?` invokes this workflow only when the conversation has no open questions
 or unfinished work. Report open items if any remain.
 
-## Handoff marker
+## Artwork
 
-When handoff calls this skill after verifying that a successor is running, use the tab-only
-marker. The successor may share this workspace. Run the artwork script and paste its output
-verbatim in a fenced block in the final reply: tool output is hidden in focus mode, so the
-art only reaches Jake if the reply itself carries it. End the reply with the exact marker
-below. The sweep can close the old tab after its idle grace.
+Every path below that prints the artwork means: run this script, then paste its output
+verbatim in a fenced block in the final reply. Tool output is hidden in focus mode, so the
+art reaches Jake only when the reply itself carries it. Running the script alone is not
+printing the artwork.
 
 ```sh
 python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-art.py"
 ```
+
+## Handoff marker
+
+When handoff calls this skill after verifying that a successor is running, use the tab-only
+marker. The successor may share this workspace. Print the artwork, then end the reply with
+the exact marker below. The sweep can close the old tab after its idle grace.
 
 `⛏️ Handoff complete — this tab is reapable`
 
@@ -83,5 +88,6 @@ python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/automations/reap-sswts/jobs.py" submi
 Report the child branch and PR with its job status or exact blocker. A forwarded job is
 not a removal: query the owning host's job until it reports `reaped`, and confirm the
 workspace is gone from `superset workspaces list --host "$HOST"`. Only then keep the
-current terminal open and run the artwork script above. While the child is still blocked,
-report the blocker instead of printing the artwork.
+current terminal open and print the artwork (see Artwork). With no child to reap, print it
+once close-out is clean. While a child is still blocked, report the blocker instead of
+printing the artwork.
