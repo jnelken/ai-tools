@@ -367,7 +367,7 @@ class ContinuationTest(unittest.TestCase):
             '--request-file', str(request_path), '--providers', 'codex', '--result-file', str(result_path),
             '--status-file', str(status)], env=env, capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        entry = (self.path / 'IN_PROGRESS.md').read_text()
+        entry = (self.path / '.in-progress' / 'owners.md').read_text()
         self.assertIn(sid, entry)
         self.assertIn('Provider: codex', entry)
         self.assertIn('Model: gpt-5.6-terra', entry)
