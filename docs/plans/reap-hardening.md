@@ -12,7 +12,8 @@ sign-off. Tracked merges and transient blockers are checked every five minutes a
 
 The owning host checks and removes one exact workspace. A remote submission receives
 an acknowledgment before its originating job is marked forwarded. Local environment
-files, relevant and unclassified stashes, and unresolved ownership remain blockers.
+files, this worktree's stashes, and unresolved ownership remain blockers. Stashes from
+other worktrees or older than this worktree do not block.
 Successful removal keeps a Git recovery ref.
 
 ## Findings

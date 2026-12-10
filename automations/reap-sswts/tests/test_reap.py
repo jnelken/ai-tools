@@ -285,6 +285,31 @@ class ReapTest(unittest.TestCase):
         sh('git','-C',self.root,'stash','store','-m','unclassified',first)
         self.assertIn('unclassified stash',self.targeted('--check',rc=1)['reason'])
 
+    def store_unlabeled(self, path, message='lint-staged automatic backup', date=None):
+        (path/'pending').write_text('backup'); sh('git','-C',path,'add','pending')
+        env = dict(os.environ, **({'GIT_COMMITTER_DATE': date} if date else {}))
+        sha = subprocess.run(['git','-C',str(path),'-c','user.name=t','-c','user.email=t@t','stash','create'],
+                             check=True, capture_output=True, text=True, env=env).stdout.strip()
+        sh('git','-C',path,'stash','store','-m',message,sha)
+        sh('git','-C',path,'rm','-q','--cached','pending'); (path/'pending').unlink()
+        return sha
+
+    def test_other_worktree_unlabeled_stash_does_not_block(self):
+        other=self.base/'other'; sh('git','-C',self.root,'worktree','add','-q','-b','other',other)
+        self.commit(other,'elsewhere')
+        sha=self.store_unlabeled(other)
+        self.targeted(); self.assertTrue(self.torn_down())
+        self.assertIn(sha,sh('git','-C',self.root,'stash','list','--format=%H'))
+
+    def test_unlabeled_stash_older_than_worktree_does_not_block(self):
+        sha=self.store_unlabeled(self.root,date='2001-01-01T00:00:00Z')
+        self.targeted(); self.assertTrue(self.torn_down())
+        self.assertIn(sha,sh('git','-C',self.root,'stash','list','--format=%H'))
+
+    def test_unlabeled_stash_from_this_worktree_blocks(self):
+        self.store_unlabeled(self.wt)
+        self.assertIn('unclassified stash',self.targeted('--check',rc=1)['reason'])
+
     def test_open_dependent_pr_blocks(self):
         self.dependents=[dict(number=8,state='OPEN')]
         self.assertIn('OPEN PR uses',self.targeted('--check',rc=1)['reason'])

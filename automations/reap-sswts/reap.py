@@ -109,6 +109,31 @@ def registrations(root):
                  for line in block.split('\0') if line) for block in data.split('\0\0') if block]
 
 
+def worktree_visits(wt):
+    """Commits this worktree's HEAD has pointed at, with the reflog's first timestamp."""
+    rows = git(wt, 'reflog', 'show', '--date=unix', '--format=%H %gd', 'HEAD').splitlines()
+    visits = {}
+    for row in rows:
+        sha, _, ref = row.partition(' ')
+        stamp = re.search(r'@\{(\d+)\}', ref)
+        if stamp:
+            visits[sha] = min(int(stamp[1]), visits.get(sha, int(stamp[1])))
+    return visits
+
+
+def stash_may_be_local(visits, base, when):
+    """An unlabeled stash (lint-staged backups) records HEAD as its first parent.
+
+    It can only come from this worktree when that base is a commit this worktree's HEAD
+    visited and the stash is no older than the worktree. Stashes from other worktrees, or
+    older than this one, are shared repo state and never block the reap. An empty reflog
+    is unknown, so it blocks.
+    """
+    if not visits:
+        return True
+    return base in visits and when >= min(visits.values())
+
+
 def local_proof(c, head):
     root, wt, branch = c['root'], c['wt'], c['branch']
     if is_root(c) or not branch:
@@ -136,12 +161,15 @@ def local_proof(c, head):
         path = git(wt, 'rev-parse', '--git-path', rel)
         if os.path.exists(path if os.path.isabs(path) else os.path.join(wt, path)):
             raise Refusal('git operation in progress; finish it first')
-    for entry in git(wt, 'stash', 'list', '--format=%gs').splitlines():
-        match = re.match(r'^(?:On|WIP on) ([^:]+):', entry)
-        if not match:
+    visited = worktree_visits(wt)
+    for entry in git(wt, 'stash', 'list', '--format=%gs%x00%P%x00%ct').splitlines():
+        subject, parents, when = entry.split('\0')
+        match = re.match(r'^(?:On|WIP on) ([^:]+):', subject)
+        if match:
+            if match[1] == branch:
+                raise Refusal('branch has stashed changes; preserve or finish the work')
+        elif stash_may_be_local(visited, parents.split()[0] if parents else '', int(when or 0)):
             raise Refusal('unclassified stash may belong to this worktree; preserve and classify it')
-        if match[1] == branch:
-            raise Refusal('branch has stashed changes; preserve or finish the work')
     for rel in ('.claude/IN_PROGRESS.md', 'IN_PROGRESS.md'):
         p = Path(wt, rel)
         if p.exists() and run('git', '-C', wt, 'check-ignore', '-q', rel, check=False).returncode == 0:
