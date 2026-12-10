@@ -25,7 +25,7 @@ Running `/release` is the request to post. Don't ask again before posting.
 
 ## Merge now (internal-tools merge queue)
 
-After `/post-pr` sends a `Concentro-Inc/internal-tools` PR through the review queue, its flusher posts to `#pr-review` and enqueues the reviewed head with the `merge-queued` label and a hidden body marker. The jake1 launchd job merges queued PRs as one rollup at the local `:00`/`:15`/`:30`/`:45` slots, so Koyeb deploys once per slot. `/release --merge-now` runs `~/.claude/automations/internal-tools-merge-batch/run.sh --now` immediately: the settle window and slot timer are skipped, the CI gate is never skipped, so a red PR is dequeued, not forced. It never touches the `#pr-review` queue, and the normal `/release` steps 1-3 below do not run for it. Do not combine `--merge-now` with `--all`, `--list` or URL arguments.
+After `/post-pr` reviews a `Concentro-Inc/internal-tools` PR, it undrafts it and enqueues the reviewed head with the `merge-queued` label and a hidden body marker; the merged PRs are posted to `#pr-review` after each slot. The jake1 launchd job merges queued PRs as one rollup at the local `:00`/`:15`/`:30`/`:45` slots, so Koyeb deploys once per slot. `/release --merge-now` runs `~/.claude/automations/internal-tools-merge-batch/run.sh --now` immediately: the settle window and slot timer are skipped, the CI gate is never skipped, so a red PR is dequeued, not forced. It never touches the `#pr-review` queue, and the normal `/release` steps 1-3 below do not run for it. Do not combine `--merge-now` with `--all`, `--list` or URL arguments.
 
 This machine is jake2 when `$USER` is `jake2`, otherwise jake1.
 

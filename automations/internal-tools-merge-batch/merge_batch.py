@@ -23,6 +23,10 @@ Order, under one blocking flock for real ticks:
      tree before pushing a rollup PR. Persist pending.state=creating before
      pushing, then open after PR creation; recover interrupted creation first.
      Its CI must pass on a later tick.
+  5b. After a PR lands on main (direct merge, or a verified rollup member), queue
+     its #pr-review post in cfg["postMerged"]. Every tick, before and after the
+     slot work, drains that list through flush.py --post-merged, so the channel
+     records what merged and a failed post retries without reposting.
   6. Pending rollups time out after 30 minutes. Failure closes the rollup,
      deletes its branch and keeps members queued for another slot; there is
      no automatic sequence of individual merges after a rollup failure.
@@ -39,8 +43,9 @@ takes no lock and writes nothing.
 --status prints config, queue, pending age and the next slot.
 
 State: ~/.claude/state/merge-batch.json (slotMin, settleMin, lastSlotAt,
-pending, notified; unknown keys survive atomic replacement), merge-batch.lock.
+pending, notified, postMerged; unknown keys survive atomic replacement), merge-batch.lock.
 Env: MERGE_BATCH_STATE_DIR overrides that directory at call time;
+MERGE_BATCH_FLUSH overrides the flush.py used for the merged posts;
 MERGE_BATCH_LOG_DIR overrides the pnpm failure-log directory
 (~/.claude/automations/internal-tools-merge-batch/logs); MERGE_BATCH_NOW
 supplies epoch seconds for deterministic tests. Subprocesses
@@ -71,6 +76,8 @@ ROLLUP_TIMEOUT_MIN = 30
 GH_TIMEOUT = 60
 LONG_TIMEOUT = 1800
 PNPM_LOG_KEEP = 10
+POST_MAX_ATTEMPTS = 12  # one attempt per five-minute tick: about an hour before giving up
+FLUSH = Path(__file__).resolve().parent.parent / "pr-review-batch" / "flush.py"
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 # (step name, label for logs, pnpm args). The root `pnpm test` runs every workspace's vitest suite at once,
 # and that CPU contention times out healthy tests, so the test step is serial and gets one retry.
@@ -349,6 +356,44 @@ def drop_notified(cfg, number):
             del notified[key]
 
 
+def queue_merged_post(cfg, number, via=None):
+    """Remember that a landed PR still has to be announced in #pr-review."""
+    items = cfg.setdefault("postMerged", [])
+    if not any(i.get("number") == number for i in items):
+        items.append({"number": number, "via": via, "attempts": 0})
+        write_config(cfg)
+
+
+def drain_merged_posts(cfg):
+    """Post each queued merged PR once; flush.py dedups, so a retry never double posts."""
+    items = cfg.get("postMerged") or []
+    if not items:
+        return
+    flush = os.environ.get("MERGE_BATCH_FLUSH") or str(FLUSH)
+    keep = []
+    for item in items:
+        number, via = item["number"], item.get("via")
+        cmd = [sys.executable, "-I", flush, "--post-merged", f"https://github.com/{REPO}/pull/{number}", "--landed"]
+        if via:
+            cmd += ["--note", f"Merged in rollup <https://github.com/{REPO}/pull/{via}|#{via}>"]
+        res = run(*cmd, timeout=GH_TIMEOUT * 3)
+        code = None if res is None else res.returncode
+        if code == 0:
+            log(f"posted merged #{number} to #pr-review")
+            continue
+        attempts = int(item.get("attempts", 0)) + 1
+        if code == 2 or attempts >= POST_MAX_ATTEMPTS:
+            log(f"!!! giving up on the #pr-review post for merged #{number}: "
+                f"{'refused' if code == 2 else f'{attempts} failed attempts'}: {err(res)}")
+            continue
+        log(f"hold merged post #{number} (attempt {attempts}): {err(res)}")
+        keep.append(dict(item, attempts=attempts))
+    cfg["postMerged"] = keep
+    if not keep:
+        cfg.pop("postMerged")
+    write_config(cfg)
+
+
 def comment_once(cfg, number, sha, kind, text):
     key = f"{number}:{sha}"
     if cfg.setdefault("notified", {}).get(key) == kind:
@@ -395,6 +440,7 @@ def direct_merge(pr, cfg):
     if ok(res):
         remove_label(number)
         drop_notified(cfg, number)
+        queue_merged_post(cfg, number)
         log(f"merged #{number} directly")
     else:
         log(f"!!! merge #{number} failed: {err(res)}")
@@ -612,6 +658,8 @@ def reconcile(cfg, rollup, dry):
                 log(f"dry-run: would {action} on #{number}")
             continue
         remove_label(number)
+        if pr["state"] == "MERGED" or pr["headRefOid"] == sha:
+            queue_merged_post(cfg, number, pending["rollupPr"])  # its saved commit is on main
         if pr["state"] == "OPEN":
             if pr["headRefOid"] == sha:
                 res = pr_call("close", number, "--comment", f"Merged via #{pending['rollupPr']}")
@@ -761,6 +809,14 @@ def run_slot(cfg, now, force=False, dry=False, reconciled=()):
 
 
 def tick(cfg, now, force=False, dry=False):
+    try:
+        return slot_tick(cfg, now, force, dry)
+    finally:
+        if not dry:
+            drain_merged_posts(cfg)
+
+
+def slot_tick(cfg, now, force=False, dry=False):
     last = parse_iso(cfg.get("lastSlotAt"))
     crossed = boundary_crossed(now, last, slot_min(cfg))
     if dry:

@@ -47,6 +47,8 @@ class FakeCommands:
         self.compare_statuses = {}
         self.push_hook = None
         self.intent_before_push = None
+        self.posts = []  # (PR URL, --note text) per flush.py --post-merged call
+        self.post_codes = []  # exit codes for the next calls; empty means 0
 
     def add(self, number, *, queued_at=None, **overrides):
         sha = f"sha{number}"
@@ -73,6 +75,11 @@ class FakeCommands:
                 return failure
         result = lambda out="", error="", code=0: self.result(cmd, out, error, code)
         arg = lambda name: cmd[cmd.index(name) + 1]
+        if "--post-merged" in cmd:
+            assert cmd[1:2] == ("-I",) and cmd[2].endswith("pr-review-batch/flush.py") and "--landed" in cmd
+            self.posts.append((arg("--post-merged"), arg("--note") if "--note" in cmd else None))
+            code = self.post_codes.pop(0) if self.post_codes else 0
+            return result("", "fake flush says no" if code else "", code)
         if cmd[:3] == ("gh", "pr", "list"):
             assert arg("--repo") == mb.REPO
             if "--head" in cmd:
@@ -524,6 +531,62 @@ class MergeBatchTests(unittest.TestCase):
         self.assert_labeled(1, False)
         self.assertEqual(mb.read_config()["notified"], {"2:sha2": "conflict"})
         self.assertEqual(mb.read_config()["custom"], {"kept": True})
+
+    def test_direct_merge_posts_the_merged_pr_to_pr_review_once(self):
+        self.due()
+        self.fake.add(1)
+        self.invoke()
+        self.assertEqual(self.fake.posts, [(f"https://github.com/{mb.REPO}/pull/1", None)])
+        self.assertNotIn("postMerged", mb.read_config())
+        self.invoke(at=T0 + 300)
+        self.assertEqual(len(self.fake.posts), 1)
+
+    def test_rollup_members_are_posted_after_the_rollup_merges(self):
+        self.make_pending()
+        self.fake.prs[100]["checks"] = [{"bucket": "pass", "name": "ci"}]
+        self.invoke()
+        base = f"https://github.com/{mb.REPO}/pull"
+        note = f"Merged in rollup <{base}/100|#100>"
+        self.assertEqual(self.fake.posts, [(f"{base}/1", note), (f"{base}/2", note)])
+        self.assertNotIn("postMerged", mb.read_config())
+
+    def test_a_member_with_new_commits_is_not_announced_as_merged(self):
+        self.make_pending()
+        self.fake.prs[100]["checks"] = [{"bucket": "pass", "name": "ci"}]
+        self.fake.prs[2]["body"] = mb.with_marker("Details", "newer-sha", T0 - 60)
+        self.invoke()
+        self.assertEqual([url.rsplit("/", 1)[1] for url, _ in self.fake.posts], ["1"])
+
+    def test_failed_post_is_retried_on_the_next_tick_without_a_slot(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.post_codes = [1]
+        self.invoke()
+        self.assertIn("hold merged post #1 (attempt 1)", self.out)
+        self.assertEqual(mb.read_config()["postMerged"], [{"number": 1, "via": None, "attempts": 1}])
+        self.invoke(at=T0 + 60)  # same slot: no boundary, but the post still retries
+        self.assertEqual(len(self.fake.posts), 2)
+        self.assertNotIn("postMerged", mb.read_config())
+
+    def test_refused_post_is_dropped_and_a_stuck_one_gives_up(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.post_codes = [2]
+        self.invoke()
+        self.assertIn("!!! giving up on the #pr-review post for merged #1: refused", self.out)
+        self.assertNotIn("postMerged", mb.read_config())
+        self.config(lastSlotAt=mb.iso(T0), postMerged=[{"number": 7, "via": None, "attempts": mb.POST_MAX_ATTEMPTS - 1}])
+        self.fake.post_codes = [1]
+        self.invoke(at=T0 + 60)
+        self.assertIn("!!! giving up on the #pr-review post for merged #7: 12 failed attempts", self.out)
+        self.assertNotIn("postMerged", mb.read_config())
+
+    def test_dry_run_never_posts(self):
+        self.due()
+        self.fake.add(1)
+        self.invoke("--dry-run")
+        self.assertEqual(self.fake.posts, [])
+        self.assertNotIn("postMerged", mb.read_config())
 
     def test_direct_merge_failure_comments_once_and_retries(self):
         self.due()

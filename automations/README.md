@@ -605,13 +605,18 @@ still gets its own message (`<url|[api][hygiene] title>`, unfurl off), all of a 
 messages go out together, and only after a real post does it append
 `pr-review-posted.jsonl`, badge the body, `gh pr ready` and `gh pr merge --auto`. No model calls.
 
-An eligible `Concentro-Inc/internal-tools` entry instead carries
-`internalToolsMergeQueue: true` and `autoMerge: null`. After the real post, the flusher
-records the reviewed head, badges and undrafts the PR, and enqueues that exact head in the
-internal-tools merge queue. `pr-review-merge-handoff.jsonl` records completed or dropped
-handoffs; pending ones retry on later ticks without another Slack post. A moved head, closed
-PR, failed checks or failed post never triggers the handoff. Unrequested Claudio drafts and
-non-default-branch PRs retain their existing treatment.
+`Concentro-Inc/internal-tools` PRs no longer use this queue: `/post-pr` undrafts them and
+enqueues them straight into the merge queue (below), and `merge_batch.py` posts each one to
+`#pr-review` **after** it merges, with `flush.py --post-merged <PR_URL> [--note TEXT]
+[--landed]`. That mode posts one message immediately (`<url|[tools] title>`, plus the note,
+`Merged in rollup <url|#N>` for a rollup member), records the PR in `pr-review-posted.jsonl`
+(`mergedPost: true`, which is also its dedup) and does not badge, undraft or touch the queue.
+Exit 0 means posted or already posted, 1 means retry later (not merged yet, gh or Slack
+failed), 2 means refused for good (not an internal-tools PR, base not `main`). `--landed`
+also accepts a CLOSED PR, which is how rollup members look once merge_batch has verified
+their commits are on `main`. The old path (`internalToolsMergeQueue: true` entries and
+`pr-review-merge-handoff.jsonl`) still completes entries that were queued before this change.
+Unrequested Claudio drafts and non-default-branch PRs retain their existing treatment.
 
 Before posting it re-checks each entry and drops (with the reason in the log) any PR that is no
 longer OPEN, no longer targets the default branch, is already in `pr-review-posted.jsonl`, or
@@ -901,8 +906,14 @@ merge failure keeps the pending entry and retries next tick, bounded by the time
 Failed close commands retain pending so an open rollup is not forgotten.
 
 **State and timing.** `~/.claude/state/merge-batch.json` holds `slotMin` (default 15;
-`0` means every tick), `settleMin` (default 3), `lastSlotAt` (UTC ISO), `pending` and
-`notified`. `pending` contains `state` (`creating` or `open`; absent means `open` for older
+`0` means every tick), `settleMin` (default 3), `lastSlotAt` (UTC ISO), `pending`, `postMerged` and
+`notified`. `postMerged` lists landed PRs whose `#pr-review` post is still owed
+(`number`, `via` rollup PR or null, `attempts`): merge_batch adds a PR right after a direct
+merge or a verified rollup reconcile (never a member that gained new commits), and every
+real tick drains the list, even one that crosses no slot boundary, by calling
+`flush.py --post-merged`. A failed post stays with `attempts + 1` and gives up with a `!!!`
+line after 12 attempts (about an hour) or on exit 2. Override the flusher path with
+`MERGE_BATCH_FLUSH`. `pending` contains `state` (`creating` or `open`; absent means `open` for older
 files), `rollupPr` (null during creation), `rollupBranch`, `headSha`, `members`,
 `memberShas` (number strings to SHAs), and `createdAt`. `notified` maps `<pr>:<sha>`
 to `conflict` or `merge-failed` for comment deduplication; temporary reconciliation/dequeue
@@ -931,7 +942,7 @@ Never load it on jake2: two Macs would double-run slots; flock protects only one
 jake2 can only enqueue (the marker and label live on GitHub). For an immediate slot from
 jake2, run `--now` through a Superset terminal **on jake1**, never as a local jake2 tick.
 `enqueue <PR_URL> --expected-head <FULL_SHA>` refuses a changed head before writing the queue
-marker. The PR-review flusher uses this form for its post-to-merge handoff.
+marker. `/post-pr` uses this form after it undrafts a reviewed PR.
 Logs: `~/.claude/automations/internal-tools-merge-batch/logs/` (`merge_batch.log` when stdout
 is not a terminal). No-argument scheduled ticks use `script-automation`, which redirects
 non-terminal output to that log (the launchd plist calls it directly). With CLI arguments,

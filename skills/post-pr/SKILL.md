@@ -23,12 +23,13 @@ The last mile of a PR: review it until it's quiet, confirm CI is green, and queu
 
 ```
 /loop /peer-review  →  resolve base conflicts  →  gh pr checks --watch  →  deferrable? (3.4: stack into today's bundle, or become it)  →  base is the default branch?
+                                                ├─ yes (internal-tools) → gh pr ready → merge-queued → :15 slot rollup → #pr-review post of what merged
                                                 ├─ yes → [hygiene] label → enqueue (deferred: releaseAt 4 PM ET) → offer screenshot to #product-updates
                                                 │          … next window: flusher → Slack #pr-review → posted.jsonl → badge → gh pr ready → auto-merge
                                                 └─ no  → gh pr merge --merge into the trunk → reap the sub-PR's sswt
 ```
 
-Every step gates the next. A PR that never comes back clean is never queued and never merged. A PR queued for `#pr-review` **stays draft and unbadged** until the flusher actually posts it; a PR that is never posted is never badged and never leaves draft (the undraft immediately before a trunk merge, step 3.6, is the exception). After posting an internal-tools PR, the flusher hands its reviewed head to the internal-tools merge queue instead of enabling auto-merge.
+Every step gates the next. A PR that never comes back clean is never queued and never merged. A PR queued for `#pr-review` **stays draft and unbadged** until the flusher actually posts it; a PR that is never posted is never badged and never leaves draft (the undraft immediately before a trunk merge, step 3.6, is the exception). An internal-tools PR is the other way round: it is undrafted and put on the merge queue first, and `#pr-review` hears about it only after it has merged.
 
 **The invariant for announceable PRs:** the badge, the undraft and auto-merge happen only after a real `#pr-review` post, and only the flusher makes that post. Never add `📣 **Posted to Slack**`, run `gh pr ready` or enable auto-merge on an announceable PR anywhere else, and never speculatively. To post *now*, run the flusher on that one URL (`--now`, step 4); don't post by hand.
 
@@ -142,7 +143,7 @@ A PR whose base is not the repo's default branch typically has *fewer* checks to
 
 ### 3.4. Defer a PR that fixes no bug and ships no feature
 
-Only for a PR whose base is the repo's default branch (a sub-PR into a trunk is merged by step 3.6 and never announced anyway). `Concentro-Inc/internal-tools` skips deferral and goes to the announcement and merge-queue handoff in steps 3.5 and 4. `/post-pr --now` skips this step: report `Deferral: skipped (--now)`.
+Only for a PR whose base is the repo's default branch (a sub-PR into a trunk is merged by step 3.6 and never announced anyway). `Concentro-Inc/internal-tools` skips deferral and goes straight to the merge queue in step 3.5. `/post-pr --now` skips this step: report `Deferral: skipped (--now)`.
 
 **Classify** the net diff (`git diff <base>...HEAD`) and the PR's labels. The PR is **deferrable** unless it fixes a bug or adds or changes user-facing behavior:
 
@@ -177,9 +178,9 @@ python3 -I ~/.claude/automations/pr-review-batch/flush.py --defer-plan "$URL"
 
 ### 3.5. Check whether this PR is externally announceable
 
-**Internal-tools.** A reviewed, green `Concentro-Inc/internal-tools` PR targeting `main` also goes to `#pr-review`. Skip deferral and the product-update step, set `INTERNAL_TOOLS_MERGE_QUEUE_JSON=true` and `AUTOMERGE_JSON=null`, then enqueue it in step 4. Keep it draft and unbadged until the post. The flusher records the post, badges and undrafts it, then enqueues that exact reviewed head for the existing `:00`/`:15`/`:30`/`:45` merge rollup. It retries an incomplete handoff without reposting, and refuses a moved head. Never merge the PR individually or enable GitHub auto-merge. Report the announcement queue and the pending/queued merge handoff; check the flusher log and `pr-review-merge-handoff.jsonl` for the actual result.
+**Internal-tools.** A reviewed, green `Concentro-Inc/internal-tools` PR targeting `main` merges first and is announced after. Skip deferral, steps 4 to 6 (no `#pr-review` queue entry, no queued marker, no badge) and the product-update step. Undraft it (`gh pr ready <PR_URL>`, a no-op when it is not a draft), then queue the reviewed head: `~/.claude/automations/internal-tools-merge-batch/run.sh enqueue <PR_URL> --expected-head <FULL_HEAD_SHA>`. It works from either Mac, because the `merge-queued` label and the hidden body marker live on GitHub. The jake1 job lands every queued PR at the next `:00`/`:15`/`:30`/`:45` slot as one rollup (one main push, one Koyeb deploy), and right after the merge posts each landed PR to `#pr-review` as its own message (`<url|[tools] title>`, plus `Merged in rollup #N` for a rollup member) so the channel is a record of what shipped. A failed post retries every five minutes for an hour; `pr-review-posted.jsonl` dedups it. Never merge the PR individually, enable GitHub auto-merge, badge it or post it before the merge. Report the slot time; for the post, check `merge-batch.json` (`postMerged` empty) and `flush.log` after the slot.
 
-If the PR was already posted, re-run review and CI for its current head. A pending same-head handoff is retried by the flusher; if the head moved after the post, confirm the post, badge and non-draft state, then enqueue the newly reviewed head with `~/.claude/automations/internal-tools-merge-batch/run.sh enqueue <PR_URL> --expected-head <FULL_HEAD_SHA>`. Never enqueue a head that has not passed review and CI. If the PR is urgent, Jake runs `/release --merge-now`. **Claudio's drafter PRs** that nobody has taken over stay drafts for Jake: do not enqueue, post or undraft one unless the user says so. A Claudio drafter PR that Jake, Claude or another agent has taken over (pushed to, or been asked to work on) is no longer Claudio's: its draft hold does not apply, and it runs through this skill like any other PR without asking.
+If the PR is already labeled `merge-queued` and its head moved, re-run review and CI for the new head, then enqueue it again with the same command (it restarts the settle window). A PR already merged needs nothing. Never enqueue a head that has not passed review and CI. If the PR is urgent, Jake runs `/release --merge-now`. **Claudio's drafter PRs** that nobody has taken over stay drafts for Jake: do not enqueue, post or undraft one unless the user says so. A Claudio drafter PR that Jake, Claude or another agent has taken over (pushed to, or been asked to work on) is no longer Claudio's: its draft hold does not apply, and it runs through this skill like any other PR without asking.
 
 After the rollup merges, run the [merge completion checks](completion.md#after-a-verified-merge). If the session cannot wait for the slot, report the queued state and let the merge-driven reaper check the local workspace after merge.
 
@@ -197,7 +198,7 @@ If `baseRefName` is **not** the repo's default branch, classify the base:
   - **Nobody to ask** (an automatic run, an unattended run): take the "No" path and report `Stacked PR: not asked (no one present); merged into <base>`, so the question is visible rather than silently skipped.
 - Report the outcome plainly (see step 7's format). This is not a failure, but it must be visible so nobody assumes silence means the workflow didn't run.
 
-If `baseRefName` **is** the default branch, skip step 3.6 and continue to step 4 as normal. Set `INTERNAL_TOOLS_MERGE_QUEUE_JSON=false` for other repositories.
+If `baseRefName` **is** the default branch, skip step 3.6 and continue to step 4 as normal.
 
 This check is per-target and re-evaluated every time the skill runs — a PR that starts stacked and later gets retargeted onto the default branch (e.g. once its integration branch merges) becomes announceable the next time `/post-pr` runs against it, with no special-casing needed.
 
@@ -273,6 +274,8 @@ If the body's `## Preview` already follows these rules, leave it. Otherwise rewr
 
 ### 4. Enqueue for #pr-review
 
+Not for `Concentro-Inc/internal-tools`: step 3.5 queued it for the merge slot, and the merge job posts it after it lands. Skip to step 7.
+
 Don't post here. Queue the PR; the `pr-review-batch` flusher posts it at the next window boundary and then badges, undrafts and enables auto-merge on it. The PR stays draft and unbadged until then.
 
 **The Slack text.** The flusher posts each queued PR as its own message, whose body is *only* the link:
@@ -292,7 +295,7 @@ The repo label and title together form the hyperlink text. Nothing outside the l
 
 **Hygiene tag.** When the PR's net diff (`git diff <base>...HEAD`) is *only* code hygiene — codemods, behavior-preserving refactors or moves/renames, test fixes, lint or format fixes, with no user-visible or runtime behavior change — insert `[hygiene]` right after the repo label: `<PR_URL|[api][hygiene] PR_TITLE>`. It tells reviewers the PR is a skim-for-safety read, not a behavior review. One tag covers all of those; don't split it into `[lintfix]` / `[testfix]`. A PR that mixes hygiene with any feature, fix or config change gets no tag. The tag goes in the Slack link text only, never in the PR title itself. Whenever the tag applies, also add the GitHub label now, at enqueue time: `gh pr edit <PR> --add-label hygiene` (idempotent). If the repo has no `hygiene` label, don't create it — skip and say so in the report.
 
-**Auto-merge method.** For internal-tools keep `AUTOMERGE_JSON=null` as set in step 3.5; its separate rollup queue handles merging. For other repositories the global work instructions make auto-merge the default without asking (`instructions/development/work.md`); the flusher applies it after the undraft, since GitHub refuses auto-merge on a draft. Pick it here:
+**Auto-merge method.** Internal-tools never reaches this step (step 3.5: its rollup queue handles merging). For every other repository the global work instructions make auto-merge the default without asking (`instructions/development/work.md`); the flusher applies it after the undraft, since GitHub refuses auto-merge on a draft. Pick it here:
 
 - `null` when `gh api repos/<OWNER/REPO> --jq .allow_auto_merge` is `false` (report `n/a (repo disallows)`; don't change the repo setting), when `gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json autoMergeRequest -q .autoMergeRequest` is already non-null (report `already on`), or when either of work.md's two conditions fails: the PR depends on another PR merging first, or there is an open question about the implementation or merge order (report which condition failed). The flusher can't judge those conditions, so this is the only place they are applied.
 - Otherwise `"squash"`, unless the repo's `allow_squash_merge` is false, then `"merge"`. Never `rebase` unless it is the only method the repo allows.
@@ -305,17 +308,14 @@ The repo label and title together form the hyperlink text. Nothing outside the l
 jq -nc --arg url "$URL" --arg repo "$REPO" --argjson pr "$N" --arg text "$TEXT" \
   --arg sha "$(gh pr view "$URL" --json headRefOid -q .headRefOid)" --argjson am "$AUTOMERGE_JSON" \
   --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson defer "$DEFER_JSON" --arg rel "$RELEASE_AT" \
-  --argjson internal "$INTERNAL_TOOLS_MERGE_QUEUE_JSON" \
   '{url:$url, repo:$repo, pr:$pr, text:$text, headSha:$sha, autoMerge:$am, queuedAt:$at}
-   + (if $defer then {defer:true, releaseAt:$rel} else {} end)
-   + (if $internal then {internalToolsMergeQueue:true} else {} end)' \
+   + (if $defer then {defer:true, releaseAt:$rel} else {} end)' \
   >> ~/.claude/state/pr-review-queue.jsonl
 ```
 
 ```json
 {"url": "...", "repo": "Concentro-Inc/api", "pr": 0, "text": "<URL|[api] title>", "headSha": "...", "autoMerge": "squash", "queuedAt": "2026-01-01T00:00:00Z"}
 {"url": "...", "repo": "Concentro-Inc/woodrow", "pr": 0, "text": "<URL|[ui][hygiene] title>", "headSha": "...", "autoMerge": "squash", "queuedAt": "2026-01-01T15:00:00Z", "defer": true, "releaseAt": "2026-01-01T21:00:00Z"}
-{"url": "...", "repo": "Concentro-Inc/internal-tools", "pr": 0, "text": "<URL|[tools] title>", "headSha": "...", "autoMerge": null, "queuedAt": "2026-01-01T15:00:00Z", "internalToolsMergeQueue": true}
 ```
 
 Register the finished PR's exact worktree for [merge-driven cleanup](completion.md#when-a-merge-is-queued)
@@ -364,7 +364,7 @@ Never point the flusher at a real channel to "test" it. `--channel <id>` (or env
 
 ### 5–6. Badge, undraft, auto-merge (the flusher)
 
-Not done by this skill any more. After a real post the flusher, in order: appends to `pr-review-posted.jsonl`; appends `\n\n---\n📣 **Posted to Slack**` to the body unless it already ends with the badge, removing the `<!-- pr-review-queued -->` and `<!-- pr-review-deferred -->` markers in the same edit (read and written through a file); runs `gh pr ready` if the PR is a draft; then `gh pr merge --auto --<method>` if the entry's `autoMerge` is set. For internal-tools it instead retries badge and undraft as needed and queues the reviewed head for the merge rollup. A failed post is requeued for the next window; a failed badge, undraft or auto-merge is logged and never undoes the post. Its log (`flush.log`) records the result.
+Not done by this skill any more. After a real post the flusher, in order: appends to `pr-review-posted.jsonl`; appends `\n\n---\n📣 **Posted to Slack**` to the body unless it already ends with the badge, removing the `<!-- pr-review-queued -->` and `<!-- pr-review-deferred -->` markers in the same edit (read and written through a file); runs `gh pr ready` if the PR is a draft; then `gh pr merge --auto --<method>` if the entry's `autoMerge` is set. A failed post is requeued for the next window; a failed badge, undraft or auto-merge is logged and never undoes the post. Its log (`flush.log`) records the result.
 
 ### 6.5 Offer a product update
 
@@ -398,14 +398,14 @@ Concentro-Inc/api#1271
 - Preview: woodrow only — set (or: already set, n/a (not visible in a preview))
 - Deferral: not deferrable (or: deferrable (docs only), new woodrow bundle, releases Fri 2026-11-20 16:00 EST; deferrable (tests only), today's woodrow bundle, releases …; own deferred entry (conflicts with bundle #N: …); skipped (--now); skipped (flusher not loaded))
 - Slack: queued for next :00/:30 window (or: deferred to the Fri 16:00 EST release, queued (holds for sibling woodrow#N), queued (paired with sibling api#N), posted (flusher not loaded — immediate), posted (--now), skipped, already in dedup state)
-- Merge: pending post/handoff, or queued for the <HH:MM> slot (one rollup deploy) (internal-tools only)
+- Merge: queued for the <HH:MM> slot (one rollup deploy); #pr-review post follows the merge (internal-tools only)
 - Badge / Draft: by the flusher after the post (or, when posted now: appended / cleared, from flush.log)
 - Linear: CON-4112 (title suffix) (or: added to title, or: no ticket found)
 - Product update: posted (or: declined, n/a (no screenshot), not offered (unattended), failed (<why>))
 - Auto-merge: squash, applied by the flusher after the post (or: already on, n/a (repo disallows), off — <which work.md condition failed>)
 ```
 
-For internal-tools, report the actual Slack queue/post and the merge handoff (`pending`, `queued`, or the failure), plus `Auto-merge: off (rollup queue)` and `Product update: skipped`. A Claudio drafter PR that nobody has taken over and Jake has not authorized reports `Draft: kept for Jake` and `Merge: not queued (Claudio drafter PR)` instead.
+For internal-tools, report `Slack: after merge (the merge job posts it)`, the merge slot, `Badge / Draft: not badged; undrafted`, `Auto-merge: off (rollup queue)` and `Product update: skipped`. A Claudio drafter PR that nobody has taken over and Jake has not authorized reports `Draft: kept for Jake` and `Merge: not queued (Claudio drafter PR)` instead.
 
 For a sub-PR (step 3.5 classified it internal-only), report the trunk merge in place of the announcement — never omit the announcement steps silently:
 
@@ -460,4 +460,4 @@ Posting to Slack is outward-facing, and outward-facing actions normally warrant 
 
 The design stays safe because the gates, not the user's attention, are what hold a PR back: an unconverged review, a failing check, a missing PR, or a non-default base branch all stop the run before anything is queued, and the flusher re-checks at post time that the PR is still open, still targets the default branch, hasn't been posted, and still has the head that was reviewed (for a deferred bundle, whose head grows as sub-PRs merge in, that every check on its current head is green). An announceable PR reads as "not ready" until the flusher has actually posted it, which is why [[create-pr]] and [[refresh-pr]] open PRs as drafts in the first place, and why a PR queued for `#pr-review` stays draft.
 
-The authorization covers the `#pr-review` post, the badge, the undraft, auto-merge (work.md makes it the default, subject to its two conditions), the trunk merge, and the internal-tools merge-queue enqueue and required undraft (step 3.5). The `#product-updates` screenshot post (step 6.5) is a separate, user-facing announcement, so it is asked about once, at enqueue time.
+The authorization covers the `#pr-review` post, the badge, the undraft, auto-merge (work.md makes it the default, subject to its two conditions), the trunk merge, and the internal-tools merge-queue enqueue, required undraft and post-merge `#pr-review` message (step 3.5). The `#product-updates` screenshot post (step 6.5) is a separate, user-facing announcement, so it is asked about once, at enqueue time.

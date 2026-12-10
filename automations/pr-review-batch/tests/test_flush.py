@@ -110,6 +110,8 @@ elif a[:2] == ["pr", "view"]:
         sys.exit(0)
     out = {k: pr[k] for k in ("state", "baseRefName", "headRefOid", "isDraft")}
     out["headRefName"] = pr.get("headRefName", "branch-" + url.rsplit("/", 1)[1])
+    if "title" in pr:
+        out["title"] = pr["title"]
     print(json.dumps(out))
 elif a[:2] == ["pr", "edit"]:
     if os.path.exists(os.path.join(d, "badge_fails")):
@@ -1016,6 +1018,67 @@ SUB = lambda n: f"https://github.com/{REPO}/pull/{n}"
 
 def utc(y, mo, d, h, mi=0):
     return iso(dt.datetime(y, mo, d, h, mi, tzinfo=dt.timezone.utc).timestamp())
+
+
+IT = "https://github.com/Concentro-Inc/internal-tools/pull"
+M = f"{IT}/9"
+
+
+class PostMergedTest(Harness):
+    """--post-merged: the record of an internal-tools PR that merge_batch.py already landed."""
+
+    def setUp(self):
+        super().setUp()
+        self.prs[M] = {"state": "MERGED", "baseRefName": "main", "headRefOid": "s9", "isDraft": False,
+                       "title": "Fix the thing (CON-1)", "body": "## Summary\nx"}
+
+    def post_merged(self, *args, url=M, expect=0):
+        return self.flush("--post-merged", url, *args, expect=expect)
+
+    def test_posts_the_merged_pr_once_with_its_note_and_records_it(self):
+        self.post_merged("--note", "Merged in rollup <x|#8>")
+        self.assertEqual(self.posted_texts(), [f"<{M}|[tools] Fix the thing (CON-1)>\nMerged in rollup <x|#8>"])
+        self.assertEqual(self.srv.requests[0]["channel"], "C0APAAD3PP0")
+        [rec] = self.lines(self.posted)
+        self.assertEqual((rec["url"], rec["pr"], rec["mergedPost"]), (M, 9, True))
+        self.assertNotIn("internalToolsMergeQueue", rec)
+        self.assertEqual([e for e in self.events() if e.split()[0] in ("badge", "ready", "merge")], [])
+        self.assertEqual(self.lines(self.queue), [])
+        self.assertEqual(self.lines(self.handoff), [])
+        self.post_merged()
+        self.assertEqual(len(self.srv.requests), 1)  # already posted: exit 0, no second message
+        self.assertIn("already in pr-review-posted.jsonl", self.out)
+
+    def test_without_a_note_the_message_is_one_line(self):
+        self.post_merged()
+        self.assertEqual(self.posted_texts(), [f"<{M}|[tools] Fix the thing (CON-1)>"])
+
+    def test_an_open_pr_is_retried_later(self):
+        self.prs[M]["state"] = "OPEN"
+        self.post_merged(expect=1)
+        self.assertEqual(self.srv.requests, [])
+        self.assertEqual(self.lines(self.posted), [])
+
+    def test_a_closed_pr_posts_only_when_merge_batch_says_it_landed(self):
+        self.prs[M]["state"] = "CLOSED"
+        self.post_merged(expect=1)
+        self.assertEqual(self.srv.requests, [])
+        self.post_merged("--landed")
+        self.assertEqual(len(self.srv.requests), 1)
+
+    def test_a_slack_failure_leaves_no_record_so_the_retry_can_post(self):
+        self.srv.fail_texts = {f"<{M}|[tools] Fix the thing (CON-1)>"}
+        self.post_merged(expect=1)
+        self.assertEqual(self.lines(self.posted), [])
+        self.srv.fail_texts = set()
+        self.post_merged()
+        self.assertEqual(len(self.lines(self.posted)), 1)
+
+    def test_other_repos_and_other_bases_are_refused_for_good(self):
+        self.post_merged(url=A, expect=2)
+        self.prs[M]["baseRefName"] = "feature/x"
+        self.post_merged(expect=2)
+        self.assertEqual(self.srv.requests, [])
 
 
 class ReleaseAtTest(Harness):

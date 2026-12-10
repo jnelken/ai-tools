@@ -48,6 +48,13 @@ Order, per run (all under one flock):
 
     flush.py [--dry-run] [--only URL] [--channel ID] [--force] [--siblings URL]
              [--release-at [ISO]] [--defer-plan URL]
+    flush.py --post-merged URL [--note TEXT] [--landed] [--channel ID]
+
+--post-merged is how internal-tools PRs reach #pr-review: merge_batch.py calls it
+after a PR has landed on main (never before), so the channel is a record of what
+merged. It posts one message immediately, outside the window and the queue, records
+it in pr-review-posted.jsonl, and does not badge. Exit 0: posted or already posted;
+1: retry later (not merged yet, gh or Slack failed); 2: refused for good.
 
 --only and --force skip the window check; --only flushes just that URL,
 skips the sibling and release holds (never the checks gate), and exits
@@ -611,6 +618,50 @@ def reconcile_internal_handoffs(only=None, channel=CHANNEL):
             log(f"internal-tools handoff pending {label(e)}: {type(x).__name__}")
 
 
+def post_merged(url, note, landed, channel):
+    """Post an internal-tools PR that already merged to #pr-review, for the record.
+    Returns the exit code: 0 posted (or already posted), 1 retry later, 2 refused.
+    `landed` also accepts a CLOSED PR: merge_batch closes a rollup's members after
+    verifying their commits are on main, and GitHub may not mark those merged."""
+    match = re.fullmatch(r"https://github\.com/Concentro-Inc/internal-tools/pull/([1-9]\d*)/?", url, re.IGNORECASE)
+    if not match:
+        log(f"post-merged refused {url}: not an internal-tools PR URL")
+        return 2
+    if url in posted_urls():
+        log(f"post-merged {url}: already in pr-review-posted.jsonl")
+        return 0
+    res = run("gh", "pr", "view", url, "--json", "state,title,baseRefName")
+    if res is None or res.returncode != 0:
+        log(f"post-merged retry {url}: gh pr view: {err(res)}")
+        return 1
+    try:
+        pr = json.loads(res.stdout)
+        title = str(pr["title"]).strip()
+        state = pr["state"]
+    except (json.JSONDecodeError, KeyError, TypeError):
+        log(f"post-merged retry {url}: bad gh pr view JSON")
+        return 1
+    if state != "MERGED" and not (landed and state == "CLOSED"):
+        log(f"post-merged retry {url}: PR is {state}, not merged yet")
+        return 1
+    if pr.get("baseRefName") != "main":
+        log(f"post-merged refused {url}: base {pr.get('baseRefName')} is not main")
+        return 2
+    token, token_err = slack_token()
+    if token is None:
+        log(f"post-merged retry {url}: no Slack token ({token_err})")
+        return 1
+    text = f"<{url}|[tools] {title}>" + (f"\n{note}" if note else "")
+    perr = post(token, channel, text)
+    if perr:
+        log(f"post-merged retry {url}: post failed ({perr})")
+        return 1
+    append_lines(POSTED, [{"url": url, "repo": "Concentro-Inc/internal-tools", "pr": int(match.group(1)),
+                            "postedAt": iso(time.time()), "mergedPost": True}], sync=True)
+    log(f"post-merged {url}: posted to {channel}")
+    return 0
+
+
 # --- Siblings ----------------------------------------------------------------
 
 _sibling_prs = {}  # (repo, ticket) -> open same-ticket PRs into its default branch
@@ -1053,6 +1104,10 @@ def main():
     ap.add_argument("--siblings", metavar="URL", help="print a PR's siblings and its message; writes nothing")
     ap.add_argument("--release-at", nargs="?", const="", metavar="ISO",
                     help="print the next deferred release after ISO (default now), as UTC; writes nothing")
+    ap.add_argument("--post-merged", metavar="URL",
+                    help="post an already-merged internal-tools PR to #pr-review now (merge_batch.py calls this)")
+    ap.add_argument("--note", default="", help="second line of a --post-merged message")
+    ap.add_argument("--landed", action="store_true", help="--post-merged also accepts a CLOSED PR whose commits merge_batch verified on main")
     ap.add_argument("--defer-plan", metavar="URL",
                     help="print the release time and today's deferred bundle for URL's repo, as JSON; writes nothing")
     args = ap.parse_args()
@@ -1067,6 +1122,11 @@ def main():
 
     if args.dry_run:
         return dry_run(args.only, args.channel)
+
+    if args.post_merged:
+        with open(LOCK, "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # same lock as flush: the dedup check and the record must not race
+            return post_merged(args.post_merged, args.note.strip(), args.landed, args.channel)
 
     with open(LOCK, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # blocking: --only must not silently no-op
