@@ -22,6 +22,10 @@ verbatim in a fenced block in the final reply. Tool output is hidden in focus mo
 art reaches Jake only when the reply itself carries it. Running the script alone is not
 printing the artwork.
 
+When close-out ran in this turn and came back clean, the artwork replaces close-out's
+`SESSION WRAPPED — SAFE TO CLOSE` box: print close-out's recap lines without the box, then the
+artwork last. Never print both.
+
 ```sh
 python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-art.py"
 ```

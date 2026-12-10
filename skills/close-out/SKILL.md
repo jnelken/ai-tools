@@ -275,6 +275,8 @@ If all five hold, print the full findings from steps 1–3 first, in order, belo
   Open items            : 3 written to api/.in-progress/open.md (not committed) — nothing lost on close
 ```
 
+**Called from [[self-destruct]]:** when the sweep is clean, print only the recap lines (starting at `Recap:`), without the `SESSION WRAPPED — SAFE TO CLOSE` box. Self-destruct prints its artwork right after the recap, as the last thing in the reply. The artwork stands in for the box, so the reply never shows both. A NOT CLEAN result keeps its box, and no artwork is printed.
+
 If **anything** in condition 3 (or 2 or 4) fails, report the full findings from steps 1–3 first, in the body of the response, in order, below the start marker — every path, PID, SHA, and ticket id, exactly as those steps produced them. The box goes **last, after that detail, not instead of it** — it's a closing marker, not a substitute summary:
 
 ```
