@@ -46,7 +46,10 @@ python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-a
    This preflights and submits the job. The current terminal is the only terminal
    authorized by `--close-current`. A rejected submission leaves the workspace in place.
    Report the returned reason and resolve loose ends before retrying. Preserve unmerged
-   commits, dirty trees, stashes and unknown terminal state.
+   commits, dirty trees, this worktree's stashes and unknown terminal state. Stashes from
+   other worktrees, or older than this worktree, are shared repo state and never block a
+   reap. Unlabeled ones such as lint-staged backups block only when their base commit is
+   one this worktree's HEAD visited.
 4. Once the job is accepted, give the branch, PR if available, and job ID. Say **reap
    scheduled** and finish the turn promptly. The job records the verified outcome on the
    owning host. A job ID is a receipt. Query it with:
@@ -73,5 +76,8 @@ python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/automations/reap-sswts/jobs.py" submi
   --repo "$REPO" --pr "$PR"
 ```
 
-Report the child branch and PR with its job status or exact blocker. Keep the current
-terminal open and use the artwork script above when ending a root or unbound session.
+Report the child branch and PR with its job status or exact blocker. A forwarded job is
+not a removal: query the owning host's job until it reports `reaped`, and confirm the
+workspace is gone from `superset workspaces list --host "$HOST"`. Only then keep the
+current terminal open and run the artwork script above. While the child is still blocked,
+report the blocker instead of printing the artwork.
