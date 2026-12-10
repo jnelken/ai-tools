@@ -34,6 +34,8 @@ Every step gates the next. A PR that never comes back clean is never queued and 
 
 **External announcement (step 4: enqueue, then the flusher's post, badge, undraft and auto-merge) is gated on the PR's base branch being the repo's default branch.** A PR based on anything else — a stacked PR onto another feature branch, a sub-PR into a shared `feature/*` integration branch — is internal-only: it still gets reviewed and CI-checked (steps 1-3 run exactly as normal), and once clean it is **merged into its trunk with a merge commit (step 3.6)** instead of being queued for `#pr-review` or badged. The point is to keep the number of PRs landing in front of a human reviewer proportional to the number of semantically distinct changes, not the number of branches used to build one: a stack of sub-PRs is one reviewable unit, and the *only* member of that stack a reviewer should ever see announced is the one whose base is the default branch — typically the last one, once the stack is flattened or the integration branch itself opens its PR into main. The global CLAUDE.md calls this the **trunk flow** and says when to use it (closely-knit features → one trunk; standalone fixes → straight to main). See steps 3.5 and 3.6.
 
+**A PR stacked on an ordinary open PR (not a trunk) gets a question, not a verdict.** When someone is present, ask whether Jake wants it posted for review in Slack before treating it as internal-only (step 3.5). The flusher only posts PRs that target the default branch, so a "yes" means holding the PR as a draft until its base lands or it is retargeted, then re-running this skill.
+
 ## Invocation
 
 ```
@@ -54,7 +56,7 @@ Targeting matters more than it looks: `/peer-review` resolves against the **curr
 - Work is mid-flight (dirty tree, task not finished). Announcing a WIP branch wastes reviewer attention and burns Codex rounds on an unfinished diff.
 - The user only wants a review pass with no PR-side effects — that's `/peer-review local`.
 - The user wants existing review threads addressed rather than a fresh pass — that's [[babysit-pr]].
-- The PR's base is not the repo's default branch — this skill still runs (review + CI), then merges it into the trunk (step 3.6) instead of announcing it. Don't route around this by manually posting/badging a stacked PR yourself; the trunk's own PR into main is what gets announced, once it exists and the user declares the trunk done.
+- The PR's base is not the repo's default branch — this skill still runs (review + CI). A sub-PR into a trunk is then merged into it (step 3.6) instead of announced; the trunk's own PR into main is what gets announced, once it exists and the user declares the trunk done. A PR stacked on an ordinary open PR is asked about first (step 3.5): post it for review in Slack, or merge it into its base. Either way, never post or badge a stacked PR by hand; posting goes through the flusher once the PR targets the default branch.
 
 ## Steps
 
@@ -186,10 +188,14 @@ gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json baseRefName -q .baseRefName
 gh api <OWNER/REPO> --jq .default_branch   # or: git symbolic-ref refs/remotes/origin/HEAD --short
 ```
 
-If `baseRefName` is **not** the repo's default branch, this PR is internal-only:
+If `baseRefName` is **not** the repo's default branch, classify the base:
 
-- **Branch here.** Skip steps 4 and 6.5 (enqueue, product update) for this target and go to step 3.6 instead.
-- Report it plainly (see step 7's format) — this is not a failure, it's the normal outcome for a stacked/sub-PR, but it must be visible so nobody assumes silence means the workflow didn't run.
+- **A trunk** (a shared `feature/*` integration branch, a deferral bundle, or a parent the brief names as the trunk): the PR is internal-only. Skip steps 4 and 6.5 (enqueue, product update) for this target and go to step 3.6 instead.
+- **An ordinary open PR's branch** (the base is the head of another open PR that targets the default branch, and no trunk was named): ask before deciding. When someone is present, put one decision in the reply: "Post stacked PR #N for review in Slack?"
+  - **Yes:** keep the PR draft, skip steps 3.6, 4 and 6.5, and hold it until its base PR merges or it is retargeted to the default branch. If the base was squash-merged, restack first ([[rebase-after-squash]]). Then re-run this skill: it is announceable and step 4 queues it. The flusher drops an entry whose base is not the default branch, so queueing earlier does nothing. Report `Stacked PR: held for Slack posting after <base> lands`.
+  - **No:** internal-only, step 3.6 as for a trunk.
+  - **Nobody to ask** (an automatic run, an unattended run): take the "No" path and report `Stacked PR: not asked (no one present); merged into <base>`, so the question is visible rather than silently skipped.
+- Report the outcome plainly (see step 7's format). This is not a failure, but it must be visible so nobody assumes silence means the workflow didn't run.
 
 If `baseRefName` **is** the default branch, skip step 3.6 and continue to step 4 as normal. Set `INTERNAL_TOOLS_MERGE_QUEUE_JSON=false` for other repositories.
 
@@ -444,7 +450,7 @@ The global CLAUDE.md instructs this to run **automatically, without asking**, on
 
 Do not fire on intermediate pushes mid-task, and do not fire on a branch whose PR is deliberately parked. When several PRs finished together, run this for each of them.
 
-Firing automatically still runs the full skill, base-branch gate included: a finished task on a branch stacked onto something other than the default branch gets reviewed and CI-checked same as any other, then merged into its trunk (step 3.6) and its sswt reaped (step 3.7) rather than queued. The trunk's own PR into the default branch is queued when the user declares the trunk complete — not automatically on each sub-merge.
+Firing automatically still runs the full skill, base-branch gate included: a finished task on a branch stacked onto something other than the default branch gets reviewed and CI-checked same as any other, then merged into its trunk (step 3.6) and its sswt reaped (step 3.7) rather than queued. A PR stacked on an ordinary open PR is asked about first when someone is present (step 3.5); an automatic run with nobody to ask takes the merge path and says it didn't ask. The trunk's own PR into the default branch is queued when the user declares the trunk complete — not automatically on each sub-merge.
 
 Because it self-starts, it must also self-report: state plainly what it did to each PR, including anything a gate stopped.
 
