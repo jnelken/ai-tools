@@ -91,6 +91,18 @@ class NeedsJake(unittest.TestCase):
             card["terminals"][0]["glyph"] = glyph
             self.assertEqual(st.needs_jake(card), ["🛑 in the tab title"])
 
+    def test_hands_on_and_blocked_glyphs_need_jake(self):
+        for glyph in ("🙏", "🤷"):
+            card = self.base()
+            card["terminals"][0]["glyph"] = glyph
+            self.assertEqual(st.needs_jake(card), [glyph + " in the tab title"])
+
+    def test_running_checkpoint_and_done_glyphs_do_not_need_jake(self):
+        for glyph in ("🟡", "🟢", "⬜", "🏁", "⛏️"):
+            card = self.base()
+            card["terminals"][0]["glyph"] = glyph
+            self.assertEqual(st.needs_jake(card), [])
+
     def test_blocked_agent(self):
         card = self.base()
         card["terminals"].append({"id": "t-2", "glyph": None, "state": "blocked"})
@@ -231,6 +243,7 @@ class Decisions(unittest.TestCase):
 
     def test_no_block(self):
         self.assertIsNone(dc.parse("All done.\n\n✅ Done"))
+        self.assertIsNone(dc.parse("All done.\n\n🏁 Done"))
         self.assertIsNone(dc.parse(""))
 
     def test_only_the_last_block_counts(self):

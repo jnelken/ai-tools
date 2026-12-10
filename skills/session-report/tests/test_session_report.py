@@ -19,7 +19,7 @@ def session(tid, state="idle", title="tab", host="jake1", **extra):
 class RenderTest(unittest.TestCase):
     def data(self):
         return {"generated_at": "2026-12-07T17:00:00Z", "skipped": [], "warnings": [],
-                "sessions": [session("a", "working"), session("b", glyph="🛑"), session("c")]}
+                "sessions": [session("a", "working"), session("b", glyph="🤷"), session("c")]}
 
     def test_every_session_lands_once_and_bad_ids_are_reported(self):
         report = {"headline": "h", "groups": [

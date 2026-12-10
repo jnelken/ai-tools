@@ -594,6 +594,9 @@ class ReapTest(unittest.TestCase):
 
     def test_pending_decisions_and_blocked_worker_are_permanent(self):
         for line in ('🛑 Needs input','⚠️ Pending verification','SUPERSET_WORKER_BLOCKED',
+                     '🙏 Needs a login','🤷 Pick A or B','🟡 CI running, E pending','🟢 Watching CI',
+                     '⬜ Phase 2 on go','🏁 Done, two follow-ups','⏳ Watching CI','💡 Follow-ups',
+                     'Finished without a sign-off',
                      '❖ Decisions — choose an option'):
             with self.subTest(line=line):
                 self.signoff(TERM,line)

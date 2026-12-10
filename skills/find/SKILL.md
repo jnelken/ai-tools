@@ -158,7 +158,7 @@ longer exists, stop and point to [[move-session]] or [[revive]]; memex still has
 Zen format. Verdict: how many candidates and how many are live. Put the candidate list in the body, live
 first. Decisions: one lettered option per candidate (`Open <label>`: a link for a live one, a resume
 for a closed one), then `Drop it`. Mark none as recommended unless one candidate clearly stands out
-(live and the work itself). Status glyph 🛑 while Jake has to choose.
+(live and the work itself). Status glyph 🤷 while Jake has to choose.
 
 ## Rules
 

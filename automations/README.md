@@ -551,7 +551,7 @@ Superset right-sidebar browser pane beside the orchestrator session. Root checko
   Pre-PR (a remote host's no-PR workspace), Implementing (net-new vs main or dirty), Planning.
   Sub-PRs into a trunk skip the #pr-review columns. An internal-tools PR reaches Posted
   when it has the Slack badge; its merge-queued label alone remains in Queued.
-- **Needs Jake** (any column): 🛑 in the tab title, a blocked agent, a host.db permission prompt, an
+- **Needs Jake** (any column): 🙏 or 🤷 (or the retired 🛑) in the tab title, a blocked agent, a host.db permission prompt, an
   `AskUserQuestion` dialog, changes requested, or a pending `❖ Decisions` block.
 - **Data:** per host `paradev snapshot`, `workspaces list` and `projects list`; per repo two `gh pr
   list` calls (open PRs with body and checks, all states without; one call with everything 502s),

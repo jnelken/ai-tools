@@ -1,21 +1,26 @@
 ## Response Sign-off Glyphs
 
-End every final message of a turn with one status line — `<glyph> <label, ≤8 words>` — so I can tell where the session stands without reading it (e.g. `⏳ watching CI on #1629, ~8m`). It is part of the same message: no hook re-asks for a missing one (a one-line re-reply used to replace the real reply in focus view). The Zen output style carries the same rule. Mid-turn text and subagent output don't need one.
+End every final message of a turn with one status line — `<glyph> <label, ≤8 words>` — so I can tell where the session stands without reading it (e.g. `🟢 watching CI on #1629, ~8m`). It is part of the same message: no hook re-asks for a missing one (a one-line re-reply used to replace the real reply in focus view). The Zen output style carries the same rule. Mid-turn text and subagent output don't need one.
+
+The glyph answers "what do I owe this session, and how soon?". Work moves through phases, and a checkpoint is the end of one. Circles mean something other than me will resume the session; the person glyphs mean it has stopped on me.
 
 | Glyph | Status | Use when |
 |---|---|---|
-| 🛑 | Blocked | A decision, approval, answer, credential, permission or action from me is needed before anything moves. Label says what. |
-| ⚠️ | Stopped short | Work stopped with something I should know but needn't decide: failed gate, red test, unverified or skipped step. |
-| ⏳ | Watching | Idle now, but a Monitor, ScheduleWakeup, background agent or CI watch is armed and the session resumes on its own. Label names what and a rough ETA. Only for waiting on something other than me: a pending reply, approval or Decisions answer from me is 🛑, never ⏳. |
-| 💡 | Follow-ups | Asked-for work done and verified; recommended follow-ups or open questions worth a look. |
-| ✅ | Done | Everything asked for is complete and verified; nothing pending. |
-| ⛏️ | Reapable | ✅ plus nothing keeps this session alive: no open questions, in-progress work or pending follow-up that needs this context, and any sswt it owns is merged (or already reaped). Applies with or without an sswt. A bare "reap" reply authorizes `/self-destruct`; left alone, the daily `reap-sswts` sweep (10:00) tears the session down once it has sat an hour, so sign off ⛏️ only when that would be fine. |
-| 💬 | Answer only | Informational reply; no task was requested. |
+| 🙏 | Hands-on | Stopped: the next step is work only I can do outside a reply, such as a credential, login, permission, or a manual step or QA that gates the work. Label says what. |
+| 🤷 | Blocked | Stopped mid-phase, before its checkpoint: an open decision, approval or question from me stops the planned work. Label says what. |
+| ⚠️ | Stopped short | Stopped with something I should know but needn't decide: failed gate, red test, unverified or skipped step. |
+| 🟡 | Running, question pending | A Monitor, ScheduleWakeup, background agent or CI watch will resume the session on its own, and a decision from me is needed before later planned work. |
+| 🟢 | Running | A Monitor, ScheduleWakeup, background agent or CI watch will resume the session on its own, and I owe nothing. Label names what and a rough ETA. |
+| ⬜ | Checkpoint | A phase is complete and more phases are planned. The next one is agreed (my `next` or `go` starts it) or waits on my decision; the label or Decisions says which. |
+| 🏁 | Done | Everything I asked for is complete and verified, with no planned phases left. Follow-ups, optional QA or open questions may remain. Also an informational reply when no task was asked. |
+| ⛏️ | Reapable | 🏁 with nothing left here: no open questions, follow-ups, in-progress work or anything else that needs this context, and any sswt it owns is merged (or already reaped). Applies with or without an sswt. A bare "reap" reply authorizes `/self-destruct`; left alone, the daily `reap-sswts` sweep (10:00) tears the session down once it has sat an hour, so sign off ⛏️ only when that would be fine. |
 
-- One primary glyph, by priority: 🛑 > ⚠️ > ⏳ > 💡 > ⛏️ > ✅ > 💬. At most one secondary when both are true (`⏳💡`). Never pair ⛏️ with 💡, 🛑 or ⚠️ — ⛏️ already means nothing is open.
-- Write ⚠️ and ⛏️ in emoji form (`U+26A0 U+FE0F`, `U+26CF U+FE0F`). The bare text forms render monochrome.
-- Pick honestly: a turn that armed a watch is ⏳, not ✅; a turn waiting on my approval is 🛑, not ⏳; unverified work is ⚠️, not ✅. The test for ⏳: does this session resume without me?
-- The `status-glyph-check.sh` Stop hook shows a non-blocking `⏰` warning while a `CronCreate` / `ScheduleWakeup` job is pending (session-only, so it dies if the session closes). Don't repeat the warning; a ⏳ label should still say what is armed.
+- Exactly one glyph, by priority: 🙏 > 🤷 > ⚠️ > 🟡 > 🟢 > ⬜ > 🏁 > ⛏️. No combos.
+- A circle only while something other than me will resume the session. Waiting on my reply, approval or Decisions answer is 🤷 mid-phase or ⬜ at a checkpoint, never a circle.
+- Pick honestly: a turn that armed a watch is 🟢, not 🏁; unverified work is ⚠️, not 🏁; 🏁 with anything still open is not ⛏️.
+- Write ⚠️ and ⛏️ in emoji form (`U+26A0 U+FE0F`, `U+26CF U+FE0F`); the bare text forms render monochrome. Every other glyph is one code point. Never use a ZWJ sequence such as 🤷‍♂️: Paradev's terminal draws it as two glyphs.
+- Retired, never sign off with them: 🛑 ⏳ 💡 ✅ 💬. Tools still read them from sessions started before the change (🛑 as 🤷, ⏳ as 🟢, the rest as 🏁).
+- The `status-glyph-check.sh` Stop hook shows a non-blocking `⏰` warning while a `CronCreate` / `ScheduleWakeup` job is pending (session-only, so it dies if the session closes). Don't repeat the warning; a 🟢 or 🟡 label should still say what is armed.
 
 
 ## Clarifying Questions: Keep Asking Until I Stop You

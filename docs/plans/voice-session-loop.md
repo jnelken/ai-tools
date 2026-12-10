@@ -35,8 +35,8 @@ While Jake is at his desk, Claude Code sessions speak their status out loud inst
 ## Phase 1: spoken status (ship first)
 1. Add a hook, `hooks/voice-announce.sh`, as a new `Stop` entry next to the Superset notify hook.
    - Exit 0 straight away unless voice is enabled: a flag file at `~/.claude/voice/enabled`, toggled from the keypad later. This keeps laptops and away-from-desk time silent.
-   - Exit 0 if `stop_hook_active` is true, or if the glyph isn't one of 🛑, ⚠️, 💡, ✅ or ⛏️. Skip ⏳ and 💬: they're noise.
-   - Speak `"<agent label>. <glyph word>. <label text>"`, e.g. "Agent 3. Blocked. Needs Vercel token." Glyph words: 🛑 Blocked, ⚠️ Stopped short, 💡 Done with follow-ups, ✅ Done, ⛏️ Reapable.
+   - Exit 0 if `stop_hook_active` is true, or if the glyph isn't one of 🙏, 🤷, ⚠️, ⬜, 🏁 or ⛏️. Skip 🟡 and 🟢: the session is still running.
+   - Speak `"<agent label>. <glyph word>. <label text>"`, e.g. "Agent 3. Hands-on. Needs Vercel token." Glyph words: 🙏 Hands-on, 🤷 Blocked, ⚠️ Stopped short, ⬜ Checkpoint, 🏁 Done, ⛏️ Reapable.
    - Send it to `/speak` in the background (`curl --max-time 5 … &`) so the hook never slows a turn down. Fail open if Voicebox isn't running.
    - To stop two sessions finishing together from talking over each other, take a lock (`mkdir ~/.claude/voice/speak.lock` as the mutex) and wait up to 30s.
 2. Write a test, `hooks/tests/voice-announce.test.sh`, with fixtures for: each glyph (spoken or skipped), the disabled flag, `stop_hook_active`, malformed JSON, and Voicebox down. Stub `curl` and assert on the arguments it gets.
@@ -79,7 +79,7 @@ Answers "what did agent 3 say about the migration?" or "read me the plan's secon
 4. **Escalation:** after an answer, holding `N` sends a prompt to the real session as usual. The reader never forwards anything on its own, so nothing reaches a session unless Jake addresses it on purpose.
 
 ## Verification (manual)
-- Phase 1: with the flag on, end a turn with each glyph. Only 🛑, ⚠️, 💡, ✅ and ⛏️ are spoken. Two sessions finishing at once speak one after the other. With Voicebox quit, turns are no slower.
+- Phase 1: with the flag on, end a turn with each glyph. Only 🙏, 🤷, ⚠️, ⬜, 🏁 and ⛏️ are spoken. Two sessions finishing at once speak one after the other. With Voicebox quit, turns are no slower.
 - Phase 2: open three Superset sessions and confirm `voice agents` shows 1–3. Close session 2, open a new one, and confirm it gets 2.
 - Phase 3: hold `2`, say "run the tests", and only session 2 receives it. With session 2 at a plan-approval menu, hold `2` and say "one", and option 1 is selected without a stray newline. Holding `+` with `2` never types anything into a terminal.
 - Phase 4: ask "what did you change?" about a finished session, and its transcript gains no new turns.

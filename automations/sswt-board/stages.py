@@ -35,7 +35,8 @@ BADGE = "📣 **Posted to Slack**"
 QUEUED = "<!-- pr-review-queued -->"
 DEFERRED = "<!-- pr-review-deferred -->"
 MAIN_BRANCHES = {"main", "master"}
-STOP = "🛑"
+# Sign-offs that stop a session on Jake: 🙏 hands-on, 🤷 blocked, and the retired 🛑.
+NEEDS_JAKE = ("🙏", "🤷", "🛑")
 
 
 NOT_TICKETS = {"PR", "RC", "UTF", "SHA", "ISO", "TOP", "PART", "STEP", "ROUND"}  # pr-1-2-api is not a ticket
@@ -130,8 +131,9 @@ def needs_jake(card):
     """Reasons this card waits on Jake (empty list = not waiting)."""
     why = []
     terms = card.get("terminals") or []
-    if any(strip_vs(t.get("glyph")) == STOP for t in terms):
-        why.append("🛑 in the tab title")
+    stopped = [g for g in (strip_vs(t.get("glyph")) for t in terms) if g in NEEDS_JAKE]
+    if stopped:
+        why.append(stopped[0] + " in the tab title")
     if any(t.get("state") == "blocked" for t in terms):
         why.append("agent blocked")
     if card.get("turn_failed"):

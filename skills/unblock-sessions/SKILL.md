@@ -85,19 +85,21 @@ Work through these in order.
 - If you can't map the dialog to keys with confidence, show Jake the context and say to open
   the tab. Then add the key to `$SEEN`.
 
-**b. Finished tab.** `glyph` is ✅ or ⛏️, or the final status line uses one of them.
+**b. Finished tab.** `glyph` is ⛏️, or 🏁 with nothing asked (step c finds no ask), or the final
+status line uses one of them (a retired ✅ or 💬 counts as 🏁).
 Ask: "Reply `reap` to <project/workspace> (<one-line what it did>)?" with options
 **Reap** / **Skip for now** / **Skip forever**. On Reap, relay the text `reap`.
 
 **c. Everything else.** Read `final_message` (plus `earlier_turn_text` if needed) and judge
 whether it asks Jake for anything. Signals:
 - a `❖ Decisions ───…` banner line, or a bold `**Decisions**` title from before the banner
-- a 🛑 status line
+- a 🙏 (hands-on), 🤷 (blocked) or 🟡 (running, decision pending) status line, or the retired 🛑
+- a ⬜ checkpoint: offer to relay `next` (or its Decisions, when it has some)
 - a direct question
 - a hand-back like "needs your push", "your call", or "pending your OK"
 - "waiting on you to X" where X is Jake's action
 
-Ignore ⏳ lines that wait on someone else (CI, a teammate, a form) and pure reports.
+Ignore 🟢 (or the retired ⏳) lines that wait on someone else (CI, a teammate, a form) and pure reports.
 - **Nothing asked:** run `python3 -I "$H" no-question <key>` and go back to step 2. No prompt.
 - **Something asked:** go to step 4.
 

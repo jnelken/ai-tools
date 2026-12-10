@@ -59,8 +59,8 @@ def sort_key(r):
 
 
 def asks(r):
-    """Waiting on Jake: a 🛑 sign-off in the tab title or an unanswered dialog."""
-    return r.get("glyph") == "🛑" or bool(r.get("pending_tool_use"))
+    """Waiting on Jake: a 🙏 or 🤷 sign-off (or the retired 🛑) in the tab title, or an unanswered dialog."""
+    return r.get("glyph") in ("🙏", "🤷", "🛑") or bool(r.get("pending_tool_use"))
 
 
 # --- Grouping -------------------------------------------------------------------

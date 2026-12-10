@@ -178,6 +178,13 @@ def empty_prompt(screen, provider=None):
     return bool(re.search(r'(?:^|\s|\S@\S)[^\n]*[$%#❯]\s*$', last))
 
 
+# Only ⛏️ says nothing is left (🏁 may carry follow-ups); a headless worker says it
+# with SUPERSET_WORKER_DONE. The retired ✅ and 💬, from sessions started before
+# the glyph change, meant nothing pending. Any other last line, including one with
+# no sign-off, keeps the tab.
+REAPABLE = ('⛏', 'SUPERSET_WORKER_DONE', '✅', '💬')
+
+
 def classify(term, bind, home, now, grace, read_screen, caller=None):
     tid = term['id']
     if tid == caller:
@@ -204,7 +211,7 @@ def classify(term, bind, home, now, grace, read_screen, caller=None):
                             binding.get('agent_session_id'))
     last_line = text.strip().splitlines()[-1].strip()
     if ('❖ Decisions' in text or 'SUPERSET_WORKER_BLOCKED' in text
-            or last_line.startswith(('🛑', '⚠', '⏳', '💡'))):
+            or not last_line.startswith(REAPABLE)):
         raise ValueError(f'terminal {tid} has an active follow-up or pending decision; settle it first')
     if now - when < grace:
         raise ValueError(f'terminal {tid} active within grace period')

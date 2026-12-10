@@ -15,7 +15,7 @@ import json
 import re
 
 BANNER = "❖ Decisions"
-STATUS_FIRST = set("🛑⚠⏳💡✅⛏💬")
+STATUS_FIRST = set("🙏🤷⚠🟡🟢⬜🏁⛏" "🛑⏳💡✅💬")  # sign-offs, then retired ones
 OPTION = re.compile(r"^(\s*)([A-Z])\s+(\S.*)$")
 USER_PROMPT = re.compile(r"^\s*[>❯]\s+\S")
 RECOMMENDED = re.compile(r"\s*\(recommended\)\s*")

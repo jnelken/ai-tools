@@ -3,10 +3,13 @@
 
 Wired as a UserPromptSubmit and Stop hook for Claude Code and Codex. On the
 first prompt of a session it derives a kebab slug from the prompt and names
-the tab "◐ <slug>"; every later prompt flips the glyph back to ◐ (working);
-every Stop swaps in the sign-off glyph from the final assistant line
-(🛑 ⚠️ ⏳ 💡 ✅ ⛏️ 💬, see the global CLAUDE.md). A name Jake typed in the
-app's rename dialog is kept as the base; only the glyph changes.
+the tab "<slug>"; every later prompt clears the glyph (Paradev's own tab
+spinner shows the turn is running); every Stop puts the sign-off glyph from
+the final assistant line in front (🙏 🤷 ⚠️ 🟡 🟢 ⬜ 🏁 ⛏️, see
+instructions/providers/claude-development.md), or leaves the bare name when
+there is none. Retired glyphs from sessions started before the change are
+mapped to their successors. A name Jake typed in the app's rename dialog is
+kept as the base; only the glyph changes.
 
 The write goes to the Superset host service's loopback tRPC `terminal.rename`
 (unsupported internal API, Superset ≥1.35; see memory note
@@ -36,11 +39,15 @@ from superset_tab_title_io import (
     state_path, load_state, save_state,
 )
 
-WORKING = "◐"  # ◐
-IDLE = "○"  # ○ — a stop with no sign-off glyph (Codex, or a tool-call turn)
-FE0F = "️"
-SIGNOFF = ["\U0001f6d1", "⚠", "⏳", "\U0001f4a1", "✅", "⛏", "\U0001f4ac"]
-GLYPH_CHARS = set(SIGNOFF + [WORKING, "◑", IDLE, FE0F])
+FE0F = "\ufe0f"
+BLOCKED = "\U0001f937"  # 🤷 — also what a turn ending on a blocking dialog gets
+SIGNOFF = ["\U0001f64f", BLOCKED, "⚠", "\U0001f7e1", "\U0001f7e2", "⬜", "\U0001f3c1", "⛏"]
+# Retired sign-offs (🛑 ⏳ 💡 ✅ 💬) from sessions started before the change.
+LEGACY = {"\U0001f6d1": BLOCKED, "⏳": "\U0001f7e2", "\U0001f4a1": "\U0001f3c1",
+          "✅": "\U0001f3c1", "\U0001f4ac": "\U0001f3c1"}
+# Old in-progress / no-sign-off marks, stripped from titles but never written.
+OLD_MARKS = ["◐", "◑", "○"]
+GLYPH_CHARS = set(SIGNOFF + list(LEGACY) + OLD_MARKS + [FE0F])
 BLOCKING_TOOLS = {"AskUserQuestion", "ExitPlanMode"}
 STOPWORDS = set(
     """a an and another are at be been being can could did do does doing for
@@ -62,24 +69,25 @@ TIMEOUT = 2.0
 
 
 def signoff_glyphs(text):
-    """Leading glyph run of the last non-blank line, e.g. '⏳💡', or ''."""
+    """The sign-off glyph leading the last non-blank line, e.g. '🤷', or ''.
+
+    One glyph only: a legacy combo like '⏳💡' keeps its primary, and a retired
+    glyph is mapped to its successor. ⚠ and ⛏ keep their FE0F.
+    """
     lines = [ln.rstrip() for ln in text.split("\n")]
     lines = [ln for ln in lines if ln.strip()]
     if not lines:
         return ""
     line = re.sub(r"^[—–-]\s*", "", lines[-1].strip())
-    run = ""
-    for ch in line:
-        if ch in GLYPH_CHARS and ch not in (WORKING, "◑", IDLE):
-            run += ch
-        else:
-            break
-    # Must start with a real sign-off glyph, not a stray FE0F.
-    return run if run and run[0] in SIGNOFF else ""
+    first = line[:1]
+    glyph = LEGACY.get(first, first)
+    if glyph not in SIGNOFF:
+        return ""
+    return glyph + FE0F if glyph in ("⚠", "⛏") else glyph
 
 
 def split_glyph(title):
-    """'⏳ foo' -> ('⏳', 'foo'); 'foo' -> ('', 'foo')."""
+    """'🟢 foo' -> ('🟢', 'foo'); 'foo' -> ('', 'foo')."""
     i = 0
     while i < len(title) and title[i] in GLYPH_CHARS:
         i += 1
@@ -198,7 +206,7 @@ def decide(event, harness, data, existing, state):
             new_state["slug"] = slug
         if session_id:
             new_state["session_id"] = session_id
-        return WORKING + " " + slug, new_state
+        return slug, new_state  # bare name: Paradev's tab spinner shows the turn running
 
     # stop
     if foreign:
@@ -211,17 +219,15 @@ def decide(event, harness, data, existing, state):
     text, tool = final_text_and_tool(data)
     if not text.strip() and not tool:
         # No information about how the turn ended. Claude: a transcript hiccup,
-        # leave it. Codex: may be its normal Stop payload, so at least leave ◐.
+        # leave it. Codex: may be its normal Stop payload, so show the bare name.
         if harness != "codex":
             return None, new_state
-        return IDLE + " " + base, new_state
+        return base, new_state
     run = signoff_glyphs(text)
-    if not run:
-        if tool in BLOCKING_TOOLS:
-            run = SIGNOFF[0]  # 🛑 waiting on Jake
-        else:
-            run = IDLE  # no sign-off: nothing re-asks for one, so mark it idle
-    return run + " " + base, new_state
+    if not run and tool in BLOCKING_TOOLS:
+        run = BLOCKED  # a dialog is waiting on Jake
+    # No sign-off: nothing re-asks for one, so leave the bare name.
+    return (run + " " + base) if run else base, new_state
 
 
 def main(argv):

@@ -44,7 +44,7 @@ and "in merge queue" are a single moment (column 6). Jake's "merge queue" step m
 badge, not a column.
 
 **Needs Jake badge** (any column), set by any of:
-- 🛑 glyph in the terminal title
+- 🙏 or 🤷 glyph (or the retired 🛑) in the terminal title
 - snapshot `agent.state == "blocked"`
 - host.db `last_event_type = 'PermissionRequest'` with `ended_at IS NULL`
 - `reviewDecision == CHANGES_REQUESTED`
