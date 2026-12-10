@@ -3,7 +3,7 @@
 // serve.py inlines the saved values into the page (#prefs), so they apply before the first
 // paint; a change is POSTed to api/prefs, debounced. The tailnet page has no token and keeps its
 // changes for that tab only. A value still in localStorage from before is moved to the server
-// once and removed from the browser.
+// once and removed from the browser. A change refused for a stale token survives the reload.
 (function () {
   "use strict";
   const SB = window.SB;
@@ -70,8 +70,41 @@
     try {
       const r = await fetch("api/prefs", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: SB.token, name, value }) });
+      const d = r.ok ? null : await r.json();
       if (r.ok) sent[name] = body;
-      else console.warn("sswt board: prefs not saved", name, (await r.json()).error);
+      else if (!(P.stale(r, d) && P.keep("api/prefs", { name, value }))) console.warn("sswt board: prefs not saved", name, d.error);
     } catch (e) { console.warn("sswt board: prefs not saved", name, e.message); }
+  }
+
+  // A change refused for a stale token (the server restarted since this page loaded) is kept in
+  // sessionStorage, the page reloads once for the new token (board.js), and the change is sent
+  // again. A second refusal within a minute shows the error instead of reloading.
+  const PENDING = "sswt-board-pending";
+  const pending = () => { try { return JSON.parse(sessionStorage.getItem(PENDING) || "[]"); } catch (e) { return []; } };
+  const keepAll = (list) => { try { sessionStorage.setItem(PENDING, JSON.stringify(list)); } catch (e) { /* private mode */ } };
+  P.stale = (r, d) => r.status === 403 && /bad token/.test((d && d.error) || "");
+  P.keep = function (path, body) {
+    const before = pending();
+    // Prefs still waiting on their debounce would be lost to the reload: keep them too.
+    const unsent = Object.keys(timers).filter((name) => name === "display" ? Object.keys(patch).length
+      : canon(P.values[name]) !== sent[name] && !(path === "api/prefs" && body.name === name))
+      .map((name) => ({ path: "api/prefs", body: { name, value: name === "display" ? Object.assign({}, patch) : P.values[name] } }));
+    keepAll(before.concat({ path, body }, unsent));
+    if (SB.reloadForToken()) return true;
+    keepAll(before);
+    return false;
+  };
+
+  // After the reload: apply kept prefs before the first paint, and re-send everything once.
+  if (SB.token) {
+    const list = pending();
+    keepAll([]);
+    for (const { path, body } of list) {
+      if (path !== "api/prefs") continue;
+      P.values[body.name] = body.name === "display" ? Object.assign({}, P.values.display, body.value) : body.value;
+    }
+    Promise.all(list.map(({ path, body }) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.assign({}, body, { token: SB.token })) }).catch(() => null)))
+      .then(() => { if (list.length && SB.data) SB.refresh(); });
   }
 })();

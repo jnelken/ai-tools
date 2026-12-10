@@ -34,6 +34,7 @@
       const r = await fetch("api/snooze", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: SB.token, id: c.id, on, until }) });
       const d = await r.json();
+      if (SB.prefs.stale(r, d) && SB.prefs.keep("api/snooze", { id: c.id, on, until })) return;  // re-sent after the reload
       if (!r.ok || !d.ok) throw new Error(d.error || r.status);
     } catch (e) {
       c.snoozed = before;

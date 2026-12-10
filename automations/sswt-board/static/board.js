@@ -226,11 +226,11 @@
   };
 
   // A token from before a server restart: Refresh reloads once for the new one; a repeat within a minute shows the error.
-  function reloadForToken() {
+  const reloadForToken = (SB.reloadForToken = function () {
     let last = 0;
     try { last = +sessionStorage.getItem("sswt-board-token-reload") || 0; sessionStorage.setItem("sswt-board-token-reload", String(Date.now())); } catch (e) { /* private mode */ }
     return Date.now() - last >= 60000 && (location.reload(), true);
-  }
+  });
 
   SB.refreshNow = async function () {
     const button = document.getElementById("refresh");

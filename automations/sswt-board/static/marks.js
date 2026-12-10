@@ -34,6 +34,7 @@
       const r = await fetch("api/mark", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: SB.token, key, on, label }) });
       const d = await r.json();
+      if (SB.prefs.stale(r, d) && SB.prefs.keep("api/mark", { key, on, label })) return;  // re-sent after the reload
       if (!r.ok || !d.ok) throw new Error(d.error || r.status);
     } catch (e) {
       paint(key, !on);

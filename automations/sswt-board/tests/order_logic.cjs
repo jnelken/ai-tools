@@ -6,14 +6,16 @@ const vm = require('node:vm');
 
 // stored: the order the server inlined into the page (#prefs); legacy: one a browser kept in localStorage.
 // display: the inlined display prefs; raw: other localStorage entries as the old page kept them.
-function load(stored, legacy, display, raw = {}) {
+function load(stored, legacy, display, raw = {}, opts = {}) {
   const mem = new Map([...(legacy ? [['sswt-board-order', JSON.stringify(legacy)]] : []), ...Object.entries(raw)]);
   const posts = [];
-  const SB = { renders: 0, render() { this.renders++; }, token: 't', store: { get: k => mem.get(k) ?? null, set: (k, v) => mem.set(k, v) },
+  const SB = { renders: 0, render() { this.renders++; }, token: 't', reloads: 0, reloadForToken() { this.reloads++; return true; }, store: { get: k => mem.get(k) ?? null, set: (k, v) => mem.set(k, v) },
     filters: { typesOf: c => c.types || ['sswt'] }, marks: { on: c => !!c.star } };
   const ctx = { window: { SB }, console, JSON, localStorage: { removeItem: k => mem.delete(k) },
     document: { getElementById: id => (id === 'prefs' ? { textContent: JSON.stringify(Object.assign(stored ? { order: stored } : {}, display ? { display } : {})) } : null) },
-    setTimeout: fn => fn(), clearTimeout() {}, fetch: async (url, opts) => { posts.push([url, JSON.parse(opts.body)]); return { ok: true }; } };
+    setTimeout: fn => (opts.held ? 0 : fn()), clearTimeout() {}, Promise,
+    sessionStorage: opts.session ? { getItem: k => opts.session.get(k) ?? null, setItem: (k, v) => opts.session.set(k, v) } : undefined,
+    fetch: async (url, o) => { posts.push([url, JSON.parse(o.body)]); return opts.stale ? { ok: false, status: 403, json: async () => ({ error: 'bad token; reload the page' }) } : { ok: true }; } };
   vm.createContext(ctx);
   for (const f of ['prefs.js', 'order.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../static/' + f), 'utf8'), ctx);
   return { SB, O: SB.order, mem, posts, saved: () => SB.prefs.values.order };
@@ -105,4 +107,24 @@ const names = (O, cards) => O.sort(cards).map(c => c.name).join('');
   assert.deepEqual(posts.map(p => [p[1].name, p[1].value]), [['display', { sort: 'priority' }]]);
   assert.deepEqual(plain(SB.prefs.values.display), { theme: 'light', group: true, sort: 'priority' });
 }
-console.log('order logic ok');
+(async () => { // a stale token (the server restarted): the change is kept, the page reloads, and the next load applies and re-sends it
+  const session = new Map();
+  const before = load(null, null, { theme: 'auto' }, {}, { session, stale: true });
+  before.SB.prefs.setDisplay('theme', 'dark');
+  await new Promise(r => setImmediate(r));
+  assert.equal(before.SB.reloads, 1);
+  assert.deepEqual(JSON.parse(session.get('sswt-board-pending')), [{ path: 'api/prefs', body: { name: 'display', value: { theme: 'dark' } } }]);
+  const after = load(null, null, { theme: 'auto', group: true }, {}, { session });
+  assert.deepEqual(plain(after.SB.prefs.values.display), { theme: 'dark', group: true }, 'applied before the first paint');
+  assert.deepEqual(after.posts.map(p => [p[0], p[1].name, p[1].token]), [['api/prefs', 'display', 't']]);
+  assert.equal(session.get('sswt-board-pending'), '[]', 'sent once');
+
+  // a pref still waiting on its debounce when a star's stale token reloads the page is kept too
+  const held = new Map();
+  const page = load(null, null, { theme: 'auto' }, {}, { session: held, held: true });
+  page.SB.prefs.setDisplay('theme', 'light');
+  assert.equal(page.SB.prefs.keep('api/mark', { key: 'ticket:CON-1', on: true }), true);
+  assert.deepEqual(JSON.parse(held.get('sswt-board-pending')).map(p => [p.path, p.body.key || p.body.value]),
+    [['api/mark', 'ticket:CON-1'], ['api/prefs', { theme: 'light' }]]);
+  console.log('order logic ok');
+})().catch((e) => { console.error(e); process.exit(1); });
