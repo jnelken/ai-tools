@@ -18,8 +18,10 @@ or unfinished work. Report open items if any remain.
 ## Handoff marker
 
 When handoff calls this skill after verifying that a successor is running, use the tab-only
-marker. The successor may share this workspace. Run the artwork script and end the final
-reply with the exact marker below. The sweep can close the old tab after its idle grace.
+marker. The successor may share this workspace. Run the artwork script and paste its output
+verbatim in a fenced block in the final reply: tool output is hidden in focus mode, so the
+art only reaches Jake if the reply itself carries it. End the reply with the exact marker
+below. The sweep can close the old tab after its idle grace.
 
 ```sh
 python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-art.py"
