@@ -44,6 +44,12 @@ schedule and the skill name, run through `bin/skill-automation`. See "Skill-back
 `automations/README.md`. Do not add a bespoke `run.sh` that embeds a prompt. A deterministic job with no
 model is not a skill: keep its script in `automations/<name>/` and run it through `bin/script-automation`.
 
+## ADRs are required for devx systems (standing)
+
+**Any custom system that affects the long-term usage or scalability of Jake's devx setup gets an ADR in `adr/`, in the same change that builds it.** "Devx setup" covers this repo and `~/dotfiles`; dotfiles decisions are recorded here too. The test: a new or changed format, storage location, cross-tool convention, hook/skill architecture, or migration that later sessions, other machines or other coding tools will depend on. A bug fix, a prose edit or a single-skill tweak doesn't qualify.
+
+Follow the existing records: `adr/NNNN-short-title.md` with `- **Status:**` and `- **Decision date:**` lines, then Context, Decision, Alternatives considered, Consequences and References. Add the row to `adr/README.md`. A later change that reverses or reshapes a decision updates that ADR's status, or supersedes it with a new one.
+
 ## Agent permissions
 
 Agents may **commit and push** in this repo without asking first. This is a deliberate standing exception to the default "commit or push only when the user asks" rule. Keep commits small and descriptive; push to `main` is fine.
