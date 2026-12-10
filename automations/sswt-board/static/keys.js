@@ -1,7 +1,7 @@
 // sswt board: the keyboard. ↑/↓ move the selection in reading order (Rows: lanes top to
 // bottom; Columns: down the column), ←/→ move between columns (Columns only), all over the
 // visible cards only (SB.view, after search and filters). A–Z pick a letter on the open card,
-// Enter sends, / focuses search, Esc closes a confirm, then clears the search, then closes the
+// Enter sends those picks (also from a focused pick or "go" button), / focuses search, Esc closes a confirm, then clears the search, then closes the
 // pane. Ignored while typing in a field and whenever a modifier is held, so browser shortcuts
 // keep working.
 (function () {
@@ -50,7 +50,8 @@
       else if (SB.filters.q.trim()) SB.filters.clearSearch();
       else if (SB.selected) SB.pane.close();
     } else if (k === "Enter" && SB.selected) {
-      if (t && t.tagName === "BUTTON" && !t.classList.contains("card")) return; // let the button click
+      // A focused pick or "go" sends like the Send button; any other button or link gets its own click.
+      if (t && (t.tagName === "BUTTON" || t.tagName === "A") && !t.classList.contains("card") && t.dataset.enter !== "send") return;
       e.preventDefault();
       SB.pane.send();
     } else if (/^[a-zA-Z]$/.test(k) && SB.selected) {

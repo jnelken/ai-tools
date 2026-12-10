@@ -96,7 +96,7 @@
   P.send = function () {
     const c = SB.card(SB.selected);
     const letters = c ? P.reply(c) : [];
-    if (!c || !letters.length || SB.data.readOnly || answeredOf(c)) return;
+    if (!c || !letters.length || SB.data.readOnly || P.busy || answeredOf(c)) return;
     P.run(c.id, "send", { letters, hash: c.decisions.hash });
   };
 
@@ -211,7 +211,7 @@
       qs.map((q, qi) => h("div", { class: "question" },
         h("div", { class: "qtext" }, q.text),
         q.opts.map((o) => h("button", {
-          type: "button", class: "opt", "aria-pressed": String(chosen(qi, o.letter)),
+          type: "button", class: "opt", "data-enter": "send", "aria-pressed": String(chosen(qi, o.letter)),
           disabled: ro || !!done, onclick: () => P.toggle(c, qi, o.letter),
         }, h("span", { class: "key" }, o.letter), h("span", { class: "ot" }, o.text),
           o.recommended ? h("span", { class: "rec" }, "recommended") : null)))),
@@ -219,7 +219,7 @@
         h("span", { class: "hint" }, `Sent ${(done.letters || []).join(" ")} · stale until the session replies`), answeredReset(c))
       : h("div", { class: "sendbar" },
         h("span", { class: "hint" }, ro ? "Read-only here" : "Type a letter to pick · Enter sends · Esc closes"),
-        h("button", { type: "button", class: "btn", disabled: ro, onclick: () => P.go(c) }, "go"),
+        h("button", { type: "button", class: "btn", "data-enter": "send", disabled: ro, onclick: () => P.go(c) }, "go"),
         h("button", { type: "button", class: "btn primary", disabled: ro || !reply.length || P.busy, onclick: P.send },
           "Send ", h("span", { class: "mono" }, reply.join(" ") || "…"))));
   }
