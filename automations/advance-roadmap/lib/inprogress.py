@@ -346,8 +346,36 @@ def _tidy(docs, now):
     return [(chunk[0], source, dest) for dest, _, chunk, source in moves]
 
 
+def _local_transcript(session):
+    """Did `session` run on this machine? Claude keeps every transcript under ~/.claude/projects."""
+    return any((Path.home() / '.claude' / 'projects').glob(f'*/{session}.jsonl'))
+
+
+def _block_host(lines, session, provider):
+    """The host a punch-in ran on: its `- Host:` line, else this machine when a local Claude
+    transcript proves it (older blocks have no host line), else unknown."""
+    for line in lines:
+        found = re.match(r'^[ \t]+- Host: (\S+)', line)
+        if found:
+            return found[1]
+    return local_host() if provider == 'claude' and _local_transcript(session) else '?'
+
+
+def _cached_state(state):
+    """Run `ps` at most once per reap when using the real session check."""
+    if state is not session_state:
+        return state
+    cache = {}
+    def cached(session, host, provider):
+        if 'ps' not in cache and host == local_host():
+            cache['ps'] = subprocess.run(['ps', '-axo', 'command'], capture_output=True, text=True).stdout
+        return session_state(session, host, provider, ps_output=cache.get('ps', ''))
+    return cached
+
+
 def _reap(docs, state):
     """Drop leases and punch-in blocks whose owner is verifiably gone. Returns (line, session)."""
+    state = _cached_state(state)
     gone = []
     for name in FILES:
         lines = docs[name]
@@ -357,7 +385,7 @@ def _reap(docs, state):
         for s, e, session in blocks(lines):
             provider = next((m[1] for l in lines[s:e] for m in [re.search(r'Provider: ([^|\n]+)', l)] if m),
                             'unknown').strip()
-            if state(session, local_host(), provider) == DEAD:
+            if state(session, _block_host(lines[s:e], session, provider), provider) == DEAD:
                 drop.update(range(s, e))
                 gone.append((f'punch-in {session}', session))
         for span in items(lines):
@@ -500,6 +528,30 @@ def claim(workspace, session, provider, match, expected, now=None, state=session
         for each in (CLAIMED, OPEN, SCHEDULED, OWNERS):
             if docs[each] is not None:
                 _save(root, each, docs[each])
+        return first
+
+
+def finish(workspace, session, match, now=None):
+    """Delete the one item `session` has claimed that contains `match`: its work is done, so it
+    must not return to open.md when the lease is released. Returns the item's first line.
+
+    Raises LookupError unless exactly one claimed item matches, and PermissionError when that
+    item's lease belongs to another session."""
+    root = find_root(workspace)
+    now = current_time(now)
+    with locked(root):
+        docs = sync_locked(root, now)[0]
+        lines = docs[CLAIMED] or []
+        found = [(s, e) for s, e in items(lines) if match in '\n'.join(lines[s:e])]
+        if len(found) != 1:
+            raise LookupError(f'{len(found)} claimed items contain {match!r}; need exactly 1')
+        start, end = found[0]
+        owners = {m['session'] for _, m in leases(lines, (start, end))}
+        if session not in owners:
+            raise PermissionError(f"claimed by {', '.join(sorted(owners))}, not {session}")
+        first = lines[start]
+        docs[CLAIMED] = lines[:start] + lines[end:]
+        _save(root, CLAIMED, docs[CLAIMED])
         return first
 
 

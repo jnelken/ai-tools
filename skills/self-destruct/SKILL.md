@@ -31,8 +31,10 @@ python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-a
 
 1. Verify the conversation and handoff are complete. Check the primary checkout's
    `.in-progress/open.md` for pending work on this branch. A pending decision or follow-up goes
-   through close-out or pick-up before retrying. Release this session's own completed leases
-   using `lease.py release --workspace <primary checkout> --session <exact session id>`.
+   through close-out or pick-up before retrying. Delete each claimed item whose work this session finished
+   (`lease.py finish --workspace <primary checkout> --session <exact session id> --match '<item text>'`),
+   then release the rest (`lease.py release --workspace <primary checkout> --session <exact session id>`),
+   which returns them to `open.md`.
 2. Require both `SUPERSET_WORKSPACE_ID` and `SUPERSET_TERMINAL_ID`, a matching Paradev
    worktree, and `superset`, `git`, `gh` and `python3`. The root checkout, main/master, and
    any session missing these checks use the close-out path below.

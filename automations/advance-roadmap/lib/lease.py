@@ -2,7 +2,8 @@
 """Mark which `.in-progress/` items a live session is working, so agents don't duplicate work.
 
 A lease is one indented sub-bullet under its item. Claiming moves the item from open.md to
-claimed.md; releasing or reaping the lease moves it back (see inprogress.py):
+claimed.md; releasing or reaping the lease moves it back (see inprogress.py), and `finish` deletes
+it once its work is done:
 
     - [ ] CON-4570 post-cutover observation ...
       - Lease: <session> | <provider> | <host> | expected 2026-12-07T19:30Z
@@ -24,6 +25,11 @@ def claim(workspace, session, provider, match, hours=4.0, now=None, state=sessio
     """Lease the one open item containing `match` to `session`. Returns the item's first line."""
     expected = ((now or datetime.now(timezone.utc)) + timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%MZ')
     return inprogress.claim(workspace, session, provider, match, expected, now=now, state=state)
+
+
+def finish(workspace, session, match):
+    """Delete this session's claimed item containing `match` because its work is done."""
+    return inprogress.finish(workspace, session, match)
 
 
 def release(workspace, session):
@@ -56,7 +62,11 @@ def main():
     c.add_argument('--provider', required=True)
     c.add_argument('--match', required=True, help='substring unique to the item')
     c.add_argument('--hours', type=float, default=4.0, help='expected hours of work (a hint, not an expiry)')
-    r = sub.add_parser('release', help='drop every lease a session holds')
+    f = sub.add_parser('finish', help="delete this session's finished claimed item containing --match")
+    f.add_argument('--workspace', required=True)
+    f.add_argument('--session', required=True)
+    f.add_argument('--match', required=True, help='substring unique to the item')
+    r = sub.add_parser('release', help='drop every lease a session holds; its items return to open.md')
     r.add_argument('--workspace', required=True)
     r.add_argument('--session', required=True)
     for name, text in (('reap', 'drop leases and punch-ins whose owner is verifiably not running'),
@@ -67,6 +77,8 @@ def main():
     try:
         if a.cmd == 'claim':
             print('leased:', claim(a.workspace, a.session, a.provider, a.match, a.hours)[:100])
+        elif a.cmd == 'finish':
+            print('finished:', finish(a.workspace, a.session, a.match)[:100])
         elif a.cmd == 'release':
             print('released', release(a.workspace, a.session))
         elif a.cmd == 'reap':

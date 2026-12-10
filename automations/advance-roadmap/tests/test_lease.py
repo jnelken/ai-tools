@@ -141,6 +141,21 @@ class LeaseTests(unittest.TestCase):
             self.assertIn('Lease: s2', claimed(root))
             self.assertIn('<!-- agent-work:s9 -->', everything(root))
 
+    def test_finish_deletes_own_claimed_item_and_release_returns_the_rest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, path = fixture(temp)
+            lease.claim(root, 's1', 'claude', 'CON-2 second')
+            lease.claim(root, 's1', 'claude', 'CON-3 third')
+            with self.assertRaises(PermissionError):
+                lease.finish(root, 's2', 'CON-2 second')
+            with self.assertRaises(LookupError):
+                lease.finish(root, 's1', 'detail line')  # CON-1 is open, not claimed
+            self.assertEqual(lease.finish(root, 's1', 'CON-2 second'), '- [ ] CON-2 second item')
+            self.assertEqual(lease.release(root, 's1'), 1)
+            self.assertNotIn('CON-2 second', everything(root))
+            self.assertIn('- [ ] CON-3 third', path.read_text())
+            self.assertFalse((root / '.in-progress' / 'claimed.md').exists())
+
     def test_release_and_reap_without_a_handoff_file_do_nothing(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

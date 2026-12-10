@@ -44,7 +44,7 @@ def punch_in(workspace, ticket, session, model, provider, *, automatic=False, en
     marker = f'<!-- agent-work:{session} -->'
     end = f'<!-- /agent-work:{session} -->'
     entry = (f'{marker}\n- [ ] Ticket: {clean(ticket)} | Session: {session} | '
-             f'Provider: {clean(provider)} | Model: {clean(model)}\n{end}')
+             f'Provider: {clean(provider)} | Model: {clean(model)}\n  - Host: {inprogress.local_host()}\n{end}')
     now = inprogress.current_time()
     with inprogress.locked(root):
         inprogress.sync_locked(root, now)  # migrate a legacy file first; a no-op otherwise

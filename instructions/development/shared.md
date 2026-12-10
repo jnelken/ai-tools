@@ -31,8 +31,10 @@ substantive coding work, not read-only questions or assistant runtime jobs.
 When the work is an open item already in `open.md`, also lease the item so another session does
 not duplicate it (the claim moves it to `claimed.md`, out of every other session's `/pick-up`): `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py claim --workspace <repo-root-or-worktree> --session <exact-session-id> --provider <provider> --match '<text unique to the item>'`.
 Exit 3 means a live session holds it: stop and tell Jake. A lease records only an expected finish
-time, which never releases it; the owner's close-out or self-destruct removes it
-(`lease.py release --workspace <repo> --session <id>`, which moves the item back to `open.md`), and
+time, which never releases it. When the work is done, delete the item with
+`lease.py finish --workspace <repo> --session <id> --match '<text>'` (a claimed item is invisible in
+`open.md`, so this is the only way to remove it); the owner's close-out or self-destruct then releases
+the rest (`lease.py release --workspace <repo> --session <id>`, which moves them back to `open.md`), and
 `inprogress.py sync --reap` (run by `/pick-up` and the pick-up-nudge hook) drops leases and punch-ins
 whose owner is no longer running.
 

@@ -189,8 +189,10 @@ python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py claim --workspace "
 ```
 
 Exit 3 means another live session took it meanwhile: stop and tell the user. Exit 2 means the text
-matched no item or several; refine it. Leave the lease in place when the session ends; its close-out
-or self-destruct releases it, which moves the item back to `open.md` if it is still there.
+matched no item or several; refine it. When an item's work is done, delete it with `lease.py finish --workspace "$PWD" --session
+"$CLAUDE_CODE_SESSION_ID" --match '<text>'`; editing `open.md` can't remove it, because it now lives in
+`claimed.md`. Leave the lease on unfinished items when the session ends; its close-out or
+self-destruct releases them, which moves them back to `open.md`.
 
 What this skill owns is reconciling the file with reality; [[close-out]] still owns
 adding new open items and decisions at the end of a session.

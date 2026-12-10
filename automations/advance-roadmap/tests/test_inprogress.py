@@ -98,6 +98,23 @@ class FilingTests(unittest.TestCase):
             self.assertIn('codex1', read(root, 'owners.md'))
 
 
+class PunchInHostTests(unittest.TestCase):
+    def test_hostless_block_is_unknown_without_a_local_transcript(self):
+        lines = ['<!-- agent-work:zz -->', '- [ ] Ticket: none | Session: zz | Provider: claude | Model: m', '<!-- /agent-work:zz -->']
+        self.assertEqual(inprogress._block_host(lines, 'no-such-session-xyz', 'claude'), '?')
+        lines.insert(2, '  - Host: elsewhere')
+        self.assertEqual(inprogress._block_host(lines, 'zz', 'claude'), 'elsewhere')
+
+    def test_other_hosts_punch_in_is_never_reaped(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            write(root, 'owners.md', '# Owners\n\n<!-- agent-work:far -->\n- [ ] Ticket: none | Session: far | Provider: claude | Model: m\n'
+                  '  - Host: elsewhere\n<!-- /agent-work:far -->\n')
+            report = inprogress.sync(root, now=NOW, reap=True)
+            self.assertEqual(report['reaped'], [])
+            self.assertEqual(report['owners'], 1)
+
+
 class ResetTests(unittest.TestCase):
     def test_nothing_anywhere_resets_open_md(self):
         with tempfile.TemporaryDirectory() as temp:
