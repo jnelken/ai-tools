@@ -92,8 +92,9 @@ freshness, account-wide attribution and forced-kill limitations.
 
 The development dotfiles register the shared `hooks/work-punchin.py` adapter for
 Codex patches, Claude file edits, Cursor file edits, and literal output redirects in
-simple shell commands. It records the provider session in the primary checkout only
-when an ignored handoff path is available. The hook leaves an existing entry intact.
+simple shell commands. It records the provider session in the primary checkout's
+`.in-progress/owners.md`, adding `/.in-progress/` to the repo's local `.git/info/exclude`
+first when nothing else ignores it, and skips repos where git can't confirm the ignore. The hook leaves an existing entry intact.
 Use the shared development instructions to supply or correct the ticket and to cover
 writes performed by scripts or tools the hook cannot identify. Model aliases such as
 Cursor's `auto` are the selection reported by the harness. A missing model is recorded

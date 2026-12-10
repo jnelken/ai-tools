@@ -428,9 +428,9 @@ def cleanup_worktrees(a, root):
             if st.returncode != 0 or st.stdout.strip():
                 print(f"cleanup: keeping {w.get('name') or w['id']} — uncommitted work in {path}")
                 continue
-            if any((Path(path) / f).exists() for f in ('.claude/IN_PROGRESS.md', 'IN_PROGRESS.md')):
-                # IN_PROGRESS.md lives only in the root checkout; a worktree copy is stale state to reconcile.
-                print(f"cleanup: keeping {w.get('branch')} — stray IN_PROGRESS.md in worktree {path}")
+            if any((Path(path) / f).exists() for f in ('.in-progress', '.claude/IN_PROGRESS.md', 'IN_PROGRESS.md')):
+                # .in-progress/ lives only in the root checkout; a worktree copy is stale state to reconcile.
+                print(f"cleanup: keeping {w.get('branch')} — stray .in-progress state in worktree {path}")
                 continue
             head = subprocess.run(['git', '-C', path, 'rev-parse', '--verify', 'HEAD'], capture_output=True, text=True)
             branch = subprocess.run(['git', '-C', path, 'branch', '--show-current'], capture_output=True, text=True)
@@ -469,7 +469,7 @@ def cleanup_worktrees(a, root):
         if (not current or current['busy'] or current['open_prs'] or pending is None or branch in pending or
                 sessions is None or any(s.get('exited') is not True for s in sessions) or
                 status.returncode or status.stdout.strip() or tip.returncode or tip.stdout.strip() != head or
-                any((Path(path) / f).exists() for f in ('.claude/IN_PROGRESS.md', 'IN_PROGRESS.md')) or
+                any((Path(path) / f).exists() for f in ('.in-progress', '.claude/IN_PROGRESS.md', 'IN_PROGRESS.md')) or
                 not merged_pr_carries_head(path, branch, head) or held_worktree(path)):
             print(f'cleanup: keeping {branch} — safety evidence changed')
             continue

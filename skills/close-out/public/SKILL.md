@@ -25,11 +25,16 @@ to clean every repository, process, or worktree on the machine.
 
 ## Preserve the handoff
 
-Use the repository's established handoff file. If none exists, create a local
-`.claude/IN_PROGRESS.md` note for compatibility with the pick-up workflow. Read before
-editing and merge with existing open items; never replace another session's work wholesale.
-Keep it out of commits: verify ignore rules and, if needed, use the repository's local
-Git exclude file instead of changing shared configuration just for this note.
+Use the primary checkout's `.in-progress/` folder: `open.md` holds actionable items and
+context, `scheduled.md` holds items tagged `[not before YYYY-MM-DD]` or
+`[not before YYYY-MM-DDTHH:MMZ]` (UTC) that aren't due, `claimed.md` holds items another
+session has leased, and `owners.md` holds punch-in records. If a legacy
+`.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` exists, fold it into `open.md` first.
+Write to `open.md` (dated items to `scheduled.md`); leave `scheduled.md`, `claimed.md` and
+`owners.md` items alone. Read before editing and merge with existing open items; never
+replace another session's work wholesale. Keep the folder out of commits: verify ignore
+rules and, if needed, add `/.in-progress/` to the repository's local Git exclude file
+instead of changing shared configuration.
 
 The note should contain only live, untracked work and user decisions:
 

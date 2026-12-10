@@ -8,7 +8,7 @@
 
 ## After a verified merge
 
-- **Remote.** A cleanup observer checks the primary checkout's `IN_PROGRESS.md`, the current PR and open-PR queue (including merge/stack markers and follow-up records), and live sessions for queued or active work depending on the exact branch. A missing or failed lookup leaves the ref in place. When these sources establish that no follow-up or live session depends on it, run:
+- **Remote.** A cleanup observer checks the primary checkout's `.in-progress/`, the current PR and open-PR queue (including merge/stack markers and follow-up records), and live sessions for queued or active work depending on the exact branch. A missing or failed lookup leaves the ref in place. When these sources establish that no follow-up or live session depends on it, run:
 
   ```sh
   python3 ~/.ai-tools/skills/post-pr/scripts/reap-remote-head.py OWNER/REPO PR --apply --follow-ups-clear

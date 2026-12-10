@@ -156,7 +156,7 @@ The tab prints `Created cloud session: <title>`, the `https://claude.ai/code/ses
 
 When the environment check above says this session is a cloud VM, three things change:
 
-- **Step 1 (close-out):** run it, but its step 4 does **not** write `.claude/IN_PROGRESS.md` — the file would die with the VM. Collect those human-only items (pending decisions, blocked work, deferred promises with no ticket) and put them in the prompt's "Open decision points" section instead. Linear tickets and pushed branches are still durable; file and push as usual.
+- **Step 1 (close-out):** run it, but its step 4 does **not** write `.in-progress/` — the folder would die with the VM. Collect those human-only items (pending decisions, blocked work, deferred promises with no ticket) and put them in the prompt's "Open decision points" section instead. Linear tickets and pushed branches are still durable; file and push as usual.
 - **Step 2 (memories):** skip the local memory write. Put the learnings and decisions inline in the prompt ("Settled decisions", "Gotchas") — don't point at memory files the successor can't see.
 - **Steps 4–5 (spawn):** skip entirely. No workspace resolution, no `superset` CLI. Push any unpushed commits to the branch first so the successor can see them.
 
@@ -184,7 +184,7 @@ Then **stop working the handed-off stream in this session.** Two sessions editin
 - **Spawning into the wrong workspace** because cwd happened to be a root checkout.
 - **Spawning the cloud successor from the Bash tool or telling the user to use `!`.** Both are piped and `--cloud` refuses without a TTY. Spawn it in a Superset terminal tab (a pty) and read the link back; don't fall back to `-p` tricks or the scheduler.
 - **A cloud summary that assumes the machine.** Paths under `~/.superset`, hook state, local DBs — the successor can't see any of it. Say what's unreachable up front, or it burns its first turns discovering it.
-- **Writing `IN_PROGRESS.md` (or a memory, or a handoff file) from inside a cloud session.** The VM's disk is discarded on exit; the user never sees it. Send the prompt to the user instead.
+- **Writing `.in-progress/` (or a memory, or a handoff file) from inside a cloud session.** The VM's disk is discarded on exit; the user never sees it. Send the prompt to the user instead.
 - **Writing the cloud prompt to the scratchpad.** Session-scoped tmp can vanish before the user runs the command; use `~/.claude/handoffs/`.
 - **Continuing to edit the handed-off worktree from the parent session.** Pick one driver.
 - **Pasting a connection string "just to be helpful."** Scrollback and logs are forever; recipes by reference only.

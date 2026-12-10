@@ -1,6 +1,6 @@
 ---
 name: wrapup-repos
-description: Wrap up in-progress work in one local repo under the personal code dir — pick the dirtiest/most-recently-touched repo, finish obvious low-risk loose ends, run the quick verify, commit on the current branch, and record decisions, ticket candidates, and code-state notes in the repo's `.claude/IN_PROGRESS.md`. Use on-demand ("/wrapup-repos", "wrap up my repos", "tidy my in-progress work") or via the weekly off-peak automation `wrapup-repos` (launchd runs it through `skill-automation`). Safe by design: never pushes, never force/destructive, never commits secrets or build junk.
+description: Wrap up in-progress work in one local repo under the personal code dir — pick the dirtiest/most-recently-touched repo, finish obvious low-risk loose ends, run the quick verify, commit on the current branch, and record decisions, ticket candidates, and code-state notes in the repo's `.in-progress/open.md`. Use on-demand ("/wrapup-repos", "wrap up my repos", "tidy my in-progress work") or via the weekly off-peak automation `wrapup-repos` (launchd runs it through `skill-automation`). Safe by design: never pushes, never force/destructive, never commits secrets or build junk.
 allowed-tools: Read, Edit, Write, Bash, ToolSearch
 ---
 
@@ -35,10 +35,10 @@ stop; never fall back to `~/code`, which holds work checkouts.
 - NEVER commit secrets or junk: skip anything that looks like credentials (`.env`, `*.pem`,
   tokens, API keys) or build output / large generated files (`node_modules/`, `.next/`, `dist/`,
   `build/`, `*.log`, caches). Respect `.gitignore`. If dirty files look like they should NOT be
-  committed, leave them unstaged and note it under `## Code state notes` in `.claude/IN_PROGRESS.md`.
-- NEVER `git add` or commit `.claude/IN_PROGRESS.md` — it's local session-continuity state. If the
-  repo's `.gitignore` doesn't already exclude it (a `.claude/` or `.claude/*` entry also counts),
-  add a `.claude/IN_PROGRESS.md` line; that `.gitignore` edit may ride in the Step 4 commit.
+  committed, leave them unstaged and note it under `## Code state notes` in `.in-progress/open.md`.
+- NEVER `git add` or commit anything in `.in-progress/` — it's local session-continuity state.
+  `inprogress.py sync` (Step 5) adds `/.in-progress/` to the repo's local `.git/info/exclude` when
+  nothing else ignores it, so never edit a shared `.gitignore` for it.
 - Touch ONLY the single repo you select. Never modify files outside it.
 - SKIP any repo that fails the shared preflight: run `~/dotfiles/bin/git-safe-to-autocommit <repo>`
   and pick a different repo on a non-zero exit. It refuses repos mid-rebase/merge/cherry-pick/revert/
@@ -70,7 +70,7 @@ Then, for each ELIGIBLE repo:
 1. `dirty` = line count of `git -C <repo> status --porcelain`.
 2. `recency` = the most recent of: last commit time (`git -C <repo> log -1 --format=%ct`) and the
    newest modification time among working-tree files (ignore `.git`, `node_modules`, other
-   ignored paths, and — always, even where not gitignored — `.claude/IN_PROGRESS.md` and
+   ignored paths, and — always, even where not gitignored — `.in-progress/`, `.in-progress/open.md` and
    `.claude/.sessions/`: this skill and the session hooks write those, so counting them would make
    every repo it touched look "recently worked on" forever). NOTE: a repo can have an old last-commit date but very recent file edits — the
    file mtimes are what matter for "recently worked on."
@@ -88,7 +88,7 @@ one-line timestamped note to `$CODE_DIR/.wrapup-idle.log` and stop.
 
 In the selected repo:
 - Read its own `CLAUDE.md`, `README*`, `package.json` scripts, and any existing
-  `.claude/IN_PROGRESS.md` to load project-local conventions, intent, and what's already open. Project-local instructions OVERRIDE this skill's
+  `.in-progress/open.md` to load project-local conventions, intent, and what's already open. Project-local instructions OVERRIDE this skill's
   general guidance.
 - Run `git log -n 20 --oneline`, `git status`, `git diff`, and `git diff --staged` to understand
   what was left mid-flight.
@@ -130,9 +130,11 @@ If you made changes and there is anything sensible to commit:
   `chore(auto): <summary>`.
 - One focused commit is fine; split into a few if logically distinct. Do NOT push.
 
-## Step 5 — Reconcile into `.claude/IN_PROGRESS.md` (the deliverable)
+## Step 5 — Reconcile into `.in-progress/open.md` (the deliverable)
 
-Write into the selected repo's `.claude/IN_PROGRESS.md` — the same running file [[close-out]]
+Run `python3 ~/.ai-tools/automations/advance-roadmap/lib/inprogress.py sync --workspace <repo>` first
+(it migrates a legacy single file), then write into the selected repo's `.in-progress/open.md` — the
+same running file [[close-out]]
 owns, [[pick-up]] resumes from, the `pick-up-nudge` SessionStart hook surfaces, and
 [[unblock-roadmap]] sweeps for open decisions. That is how this run's output reaches the user:
 there is no separate report file.
@@ -178,7 +180,7 @@ a failing verify, which stays visible as a code-state note until it's fixed.
 ## Final output
 
 End with a 3–6 line plain-text summary: which repo you picked and why, what you changed, the commit
-hash (if any), build status, and a pointer to `.claude/IN_PROGRESS.md` with item counts per
+hash (if any), build status, and a pointer to `.in-progress/open.md` with item counts per
 section (e.g. "2 decisions, 1 ticket candidate, 1 code-state note"). In a scheduled run this goes to the run log the user scans later.
 
 ## Unattended contract
@@ -190,7 +192,7 @@ under the personal code dir and denies the rest):
    exits non-zero, do nothing else and end with `AUTOMATION_RESULT: ok skipped (<why>)`.
 2. Do Steps 1–5 above for ONE repo.
 3. After the final output, refresh the dashboard: `python3 ~/.claude/skills/wrapup-repos/scripts/gen-dashboard.py`
-   (it scans `~/.claude/automations/wrapup-repos/logs/`, the (auto) commits and the IN_PROGRESS.md files and
+   (it scans `~/.claude/automations/wrapup-repos/logs/`, the (auto) commits and the .in-progress/open.md files and
    writes `dashboard.html` there). A dashboard failure is a note, not a failed run.
 4. The last output line before any sign-off is one of:
 

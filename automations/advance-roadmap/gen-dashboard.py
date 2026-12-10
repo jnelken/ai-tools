@@ -435,8 +435,8 @@ def find_roadmap(repo):
 
 
 def blockers(repo):
-    """Unchecked items in the handoff file /pick-up reads."""
-    for rel in (".claude/IN_PROGRESS.md", "IN_PROGRESS.md"):
+    """Unchecked items in the handoff file /pick-up reads (legacy single files as a fallback)."""
+    for rel in (".in-progress/open.md", ".claude/IN_PROGRESS.md", "IN_PROGRESS.md"):
         p = os.path.join(repo, rel)
         if os.path.exists(p):
             try:

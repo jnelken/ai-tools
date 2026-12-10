@@ -755,7 +755,7 @@ Tests: `python3 -m unittest discover -s automations/reap-sswts/tests`.
 Off-peak, weekly (Sunday 2:45am local time), picks the dirtiest/most-recently
 touched repo under the personal code dir, finishes obvious low-risk loose ends, commits a WIP,
 and reconciles its decisions, ticket candidates, and code-state notes into that repo's
-`.claude/IN_PROGRESS.md`. Single source of truth for the actual workflow is the
+`.in-progress/open.md`. Single source of truth for the actual workflow is the
 [`wrapup-repos`](../skills/wrapup-repos/SKILL.md) skill. Skill-backed: the plist runs
 `skill-automation wrapup-repos --once-per week --add-dir <personal code dir>`, so editing the skill
 changes both the on-demand `/wrapup-repos` and this scheduled job. `run.sh` here is only a shim for
@@ -764,7 +764,7 @@ re-bootstrapped the plist (`launchctl bootout` then `bootstrap`).
 
 After each unattended run, the skill regenerates `~/.claude/automations/wrapup-repos/dashboard.html`
 via `skills/wrapup-repos/scripts/gen-dashboard.py` — a self-contained (file://-safe) status page covering run history,
-open `.claude/IN_PROGRESS.md` items, `(auto)` commits, and disabled repos across the personal code dir.
+open `.in-progress/open.md` items, `(auto)` commits, and disabled repos across the personal code dir.
 Open it directly in a browser to check the automation's state without digging through logs.
 
 ## `internal-tools-merge-batch`

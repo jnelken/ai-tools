@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate a self-contained dashboard.html for the wrapup-repos automation.
 
-Scans run logs, (auto) commits across the personal code dir, and .claude/IN_PROGRESS.md files,
+Scans run logs, (auto) commits across the personal code dir, and .in-progress/open.md files,
 and writes a single static HTML file (data baked in — safe to open via file://).
 Run manually or let run.sh call it after each run.
 """
@@ -155,7 +155,9 @@ def auto_commits():
 
 def in_progress():
     out = []
-    for p in glob.glob(os.path.join(CODE_DIR, "*/.claude/IN_PROGRESS.md")):
+    paths = glob.glob(os.path.join(CODE_DIR, "*/.in-progress/open.md"))
+    paths += glob.glob(os.path.join(CODE_DIR, "*/.claude/IN_PROGRESS.md"))  # legacy, until migrated
+    for p in paths:
         try:
             content = open(p, encoding="utf-8", errors="replace").read()
             mtime = datetime.fromtimestamp(os.path.getmtime(p)).strftime("%Y-%m-%d %H:%M")
@@ -205,8 +207,8 @@ def build():
 
     steps_html = ""
     for s in steps:
-        steps_html += f'<div class=card><h3>{esc(s["repo"])} <span class="dim mono">{esc(s["mtime"])}</span></h3><details><summary>Show IN_PROGRESS.md</summary><pre>{esc(s["content"])}</pre></details></div>'
-    steps_html = steps_html or '<p class=dim>No .claude/IN_PROGRESS.md files found.</p>'
+        steps_html += f'<div class=card><h3>{esc(s["repo"])} <span class="dim mono">{esc(s["mtime"])}</span></h3><details><summary>Show open.md</summary><pre>{esc(s["content"])}</pre></details></div>'
+    steps_html = steps_html or '<p class=dim>No .in-progress/open.md files found.</p>'
 
     idle_html = ("<pre>" + esc("\n".join(idle)) + "</pre>") if idle else '<p class=dim>None — every scheduled run has found work.</p>'
 
@@ -301,7 +303,7 @@ TEMPLATE = """<!doctype html>
     </table>
   </div>
 
-  <h2>Open items (IN_PROGRESS.md)</h2>
+  <h2>Open items (.in-progress/open.md)</h2>
   <div class=cards>{steps_html}</div>
 
   <h2>Automated commits</h2>

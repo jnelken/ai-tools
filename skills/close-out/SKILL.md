@@ -4,7 +4,7 @@ description: >-
   Use at the end of a long session to confirm nothing is orphaned before closing the thread: sweeps
   the conversation and machine for unanswered questions, unfiled findings, open plan threads, stray
   processes, uncommitted or unpushed worktrees and stale sswt workspaces, files follow-ups into
-  Linear, records human-only decisions in IN_PROGRESS.md, then prints a confirmation banner. Trigger
+  Linear, records human-only decisions in .in-progress/, then prints a confirmation banner. Trigger
   phrases: "wrap up this session", "close out", "can I close this thread", "file the follow-ups",
   "anything left hanging", "safe to end the session".
 ---
@@ -15,12 +15,12 @@ description: >-
 
 A long session accumulates debris: a question you asked that never got answered, a bug you found in passing and never filed, a `nohup`'d job still burning CPU, a `tmp-*.ts` prod-DB script sitting untracked in a repo, a PR that never made it to `#pr-review`. None of that is visible from the last few messages — it's spread across hours of transcript and across the filesystem.
 
-This skill is the closing checklist. Five steps, in order: sweep the conversation (1), sweep the machine (2), file follow-ups into Linear (3), write what only the human can decide into a running `IN_PROGRESS.md` (4), and — **only once everything is either resolved or durably captured** — print a confirmation banner (5).
+This skill is the closing checklist. Five steps, in order: sweep the conversation (1), sweep the machine (2), file follow-ups into Linear (3), write what only the human can decide into a running `.in-progress/open.md` (4), and — **only once everything is either resolved or durably captured** — print a confirmation banner (5).
 
 Two different outcomes call for two different responses, and conflating them is the bug this redesign fixes:
 
 - **Things this session left behind that it could still fix itself** — a background job it started, a temp script with a live secret, unpushed work in a worktree it touched. These are **dangerous, not just undecided**, and the skill must not paper over them. They still hard-block the banner.
-- **Things only the user can decide** — an unanswered question, a prod change awaiting authorization, a blocked thread with no ticket. Blocking the thread on these just to keep them visible was the wrong trade: the user loses nothing by closing as long as the decision is written somewhere durable. `IN_PROGRESS.md` is that durable place for the items **nothing else tracks** — a future session (or the user, next week) reads it and picks up exactly where this one left off. Anything Linear or GitHub already tracks stays there and out of the file, so the file stays short enough to actually read.
+- **Things only the user can decide** — an unanswered question, a prod change awaiting authorization, a blocked thread with no ticket. Blocking the thread on these just to keep them visible was the wrong trade: the user loses nothing by closing as long as the decision is written somewhere durable. `.in-progress/open.md` is that durable place for the items **nothing else tracks** — a future session (or the user, next week) reads it and picks up exactly where this one left off. Anything Linear or GitHub already tracks stays there and out of the file, so the file stays short enough to actually read.
 
 You rarely type this directly. [[self-destruct]] (the one command for ending a session) offers it as the first option when its loss check finds loose ends, and [[handoff]] runs it before spawning a successor. When called from one of those, run the full sweep as written, print the verdict, and stop: the caller re-checks and decides whether to close. Do not close the tab or reap anything from here.
 
@@ -34,11 +34,11 @@ Open the response with a start marker, before step 1's findings print — a long
 ────────────────────────────  CLOSE-OUT SWEEP  ────────────────────────────
 ```
 
-Everything from step 1 through step 3 — every path, PID, SHA, ticket id, exactly as those steps produce it — is printed below that marker, in order. **Step 4's output does not get reprinted in the chat.** Its content lives in `IN_PROGRESS.md`; the transcript gets only a one-line pointer (file path + item count) — see step 4. Restating the full list of open questions in the response is exactly the failure mode this redesign removes: it's ephemeral the moment the thread closes, while the file persists. The step 5 banner (success or NOT CLEAN) is the **last** thing in the response, after all of it. It points back at both the detail above the marker and at `IN_PROGRESS.md`, it doesn't repeat either. This gives the response three fixed landmarks regardless of outcome: the start marker, the full detail, and the verdict at the very bottom.
+Everything from step 1 through step 3 — every path, PID, SHA, ticket id, exactly as those steps produce it — is printed below that marker, in order. **Step 4's output does not get reprinted in the chat.** Its content lives in `.in-progress/open.md`; the transcript gets only a one-line pointer (file path + item count) — see step 4. Restating the full list of open questions in the response is exactly the failure mode this redesign removes: it's ephemeral the moment the thread closes, while the file persists. The step 5 banner (success or NOT CLEAN) is the **last** thing in the response, after all of it. It points back at both the detail above the marker and at `.in-progress/open.md`, it doesn't repeat either. This gives the response three fixed landmarks regardless of outcome: the start marker, the full detail, and the verdict at the very bottom.
 
 ## When NOT to use
 
-- The user wants in-progress *code* tidied and committed across repos under the personal code dir — that's [[wrapup-repos]]. This skill closes out a *conversation*; it does not finish anyone's half-written feature. Both skills write into the same `.claude/IN_PROGRESS.md` with the same reconcile rules (step 4): wrapup-repos adds `Decisions needed`, `Ticket candidates`, and `Code state notes` entries, and its lines are as much yours to reconcile as a previous close-out's.
+- The user wants in-progress *code* tidied and committed across repos under the personal code dir — that's [[wrapup-repos]]. This skill closes out a *conversation*; it does not finish anyone's half-written feature. Both skills write into the same `.in-progress/open.md` with the same reconcile rules (step 4): wrapup-repos adds `Decisions needed`, `Ticket candidates`, and `Code state notes` entries, and its lines are as much yours to reconcile as a previous close-out's.
 - The user only wants to know which PRs haven't been announced in `#pr-review` — that's [[pr-review-gaps]], much cheaper.
 - The user only wants stray dev servers killed — that's [[reap-dev-servers]].
 - The session was short and single-purpose (one file edited, one question answered). Say so and skip; a five-step sweep on a ten-message session is noise.
@@ -51,16 +51,16 @@ Re-read the **whole** session, start to finish — not the last few exchanges. B
 
 | Category | What to look for | Where it ends up |
 |---|---|---|
-| **Pending decision** | A question you asked the user that never got a direct answer. Scrolling past it is not an answer. | `IN_PROGRESS.md` (step 4) |
+| **Pending decision** | A question you asked the user that never got a direct answer. Scrolling past it is not an answer. | `.in-progress/open.md` (step 4) |
 | **Unfiled finding** | A bug, perf problem, security smell, or observability gap you discovered and only ever mentioned in chat. | Linear (step 3) |
 | **Retracted claim** | Anything you asserted in a *durable artifact* (Linear comment, PR body, ticket description, commit message, doc) that you later corrected or walked back. | Fixed in place — verified, not filed |
-| **Blocked work** | Something you started and stopped. Record *what* it's blocked on, by name. | `IN_PROGRESS.md` (step 4) |
-| **Deferred promise** | Any "I'll do that after…", "worth doing later", "next step is…" you wrote and never came back to. | `IN_PROGRESS.md` (step 4) |
-| **Running plan thread** | An unchecked item in `## Open threads` of a top-level repo or recent harness plan file that this session touched. | Answer and tick with an annotation, move to a ticket or `IN_PROGRESS.md` (noting where), or explicitly leave open with a reason |
+| **Blocked work** | Something you started and stopped. Record *what* it's blocked on, by name. | `.in-progress/open.md` (step 4) |
+| **Deferred promise** | Any "I'll do that after…", "worth doing later", "next step is…" you wrote and never came back to. | `.in-progress/open.md` (step 4) |
+| **Running plan thread** | An unchecked item in `## Open threads` of a top-level repo or recent harness plan file that this session touched. | Answer and tick with an annotation, move to a ticket or `.in-progress/open.md` (noting where), or explicitly leave open with a reason |
 
 Inspect top-level `docs/plans/*.md` files, excluding `archive/`. Only threads touched in this
 session are in this close-out sweep. Before the session counts as closed, account for each one:
-record its answer and tick it with an annotation, move it to a ticket or `IN_PROGRESS.md` and
+record its answer and tick it with an annotation, move it to a ticket or `.in-progress/open.md` and
 note where, or leave it unchecked with a specific reason it remains open. Never silently remove
 a touched thread.
 
@@ -71,7 +71,7 @@ open threads are durable there; copy only if the user accepts. Mention eligible 
 that were not touched as copy candidates, without treating them as this session's unfinished
 work. If a plan is copied, account for its unchecked threads as touched in this session.
 
-A **pending decision**, **blocked work**, or **deferred promise** is not an item you keep holding until step 5 — hand it straight to step 4's `IN_PROGRESS.md` write. An **unfiled finding** is concrete, actionable work with no decision attached; it goes to Linear, same as before. The distinction is "does closing this out require someone's judgment?" — if yes, `IN_PROGRESS.md`; if no, file it and move on.
+A **pending decision**, **blocked work**, or **deferred promise** is not an item you keep holding until step 5 — hand it straight to step 4's `.in-progress/open.md` write. An **unfiled finding** is concrete, actionable work with no decision attached; it goes to Linear, same as before. The distinction is "does closing this out require someone's judgment?" — if yes, `.in-progress/open.md`; if no, file it and move on.
 
 **Retracted claims get verified, not remembered.** If you corrected yourself mid-session, the correction is only real if it landed in the artifact. Go read the artifact — `gh pr view <n> --json body`, `linear issue view <ID>` and its comments (see [[linear-cli]]) — and confirm the wrong claim is actually gone or annotated. A correction that exists only in chat is an **outstanding item**: the durable record still says the wrong thing, and whoever reads it next has no idea.
 
@@ -154,9 +154,9 @@ Rules for what you file:
 
 Create/update through [[linear-ticket-gen]]. **Exception: tickets for a personal repo (team Dev, `jnelken` workspace — including every `## Ticket candidates` entry from [[wrapup-repos]]) go through [[jnelken-linear]]'s `jlin.py new --repo <dir>`**, which applies the required `repo/*` label; those are assigned to nobody, not to the Concentro id above. Record every identifier and URL you touched — step 5 reports them.
 
-### 4. Write what still needs the human to IN_PROGRESS.md
+### 4. Write what still needs the human to `.in-progress/`
 
-`IN_PROGRESS.md` exists to hold **what nothing else tracks**. Its job is to minimise the cognitive load on the next session, so the test for every line is: *if this file didn't exist, would this item be lost?* If Linear, GitHub, or memory already carries it, the answer is no and the item does not go in.
+The repo's `.in-progress/` folder (primary checkout, gitignored) holds one file per list: `open.md` (actionable items plus context and history), `scheduled.md` (items dated for later), `claimed.md` (items a live session has leased) and `owners.md` (punch-in records). The folder exists to hold **what nothing else tracks**. Its job is to minimise the cognitive load on the next session, so the test for every line is: *if this file didn't exist, would this item be lost?* If Linear, GitHub, or memory already carries it, the answer is no and the item does not go in.
 
 Collect what this skill **cannot** close out itself **and** that has no other durable home:
 
@@ -165,7 +165,7 @@ Collect what this skill **cannot** close out itself **and** that has no other du
 - **Destructive cleanups you proposed but did not perform** — workspace deletions, temp-file removals, state-file edits.
 - **Blocked work and deferred promises from step 1's table** — only the ones without a ticket.
 
-**Date items whose action belongs to later.** When an item can't be acted on until a known date (a soak week before retiring old keys, a deadline, a scheduled cutover), write it as `- [ ] [not before YYYY-MM-DD] <text>`. [[pick-up]] and the `pick-up-nudge` hook then leave it out of the survey and the open-item count until that date, so a future session isn't asked about work that was deliberately parked. Use the date the action becomes possible, not a guess at when someone will get to it. Don't tag an item that has any step doable today: split it, so the doable part stays untagged and the waiting part carries the date. Keep the tag and text exactly as written when you reconcile a file that has them.
+**Date items whose action belongs to later.** When an item can't be acted on until a known date or time (a soak week before retiring old keys, a deadline, a scheduled cutover, a check-in later today), write it as `- [ ] [not before YYYY-MM-DD] <text>` (a local date) or `- [ ] [not before YYYY-MM-DDTHH:MMZ] <text>` (a UTC time). `inprogress.py sync` files it in `scheduled.md` and moves it back to `open.md` once that time passes; until then [[pick-up]] and the `pick-up-nudge` hook never see it, so a future session isn't asked about work that was deliberately parked. Use the date the action becomes possible, not a guess at when someone will get to it. Don't tag an item that has any step doable today: split it, so the doable part stays untagged and the waiting part carries the date. Leave `scheduled.md` and `claimed.md` alone when you reconcile: their items aren't due or belong to another session.
 
 **`## Ticket candidates` are a to-file queue, not a resting place.** [[wrapup-repos]] writes them there because it runs headless and never contacts Linear. When you reconcile a file that has any, file each through step 3 (duplicate check first, `repo/*` label from the candidate) and then delete it from the file — once filed it's tracked, so the filter below drops it. If you can't file one (no Linear access), leave it in place and say so in the chat pointer.
 
@@ -176,24 +176,26 @@ Collect what this skill **cannot** close out itself **and** that has no other du
 - **Resolved → delete it.** Never leave a `- [x]` line. Evidence that something got done belongs in the chat pointer ("resolved 2 items: … landed in a1b2c3d"), a Linear comment, or a commit — not as a permanent checked row in this file. A file full of checked boxes is exactly the overload this rule prevents.
 - **Investigation narrative → drop it.** Findings that were ticketed have their evidence in the ticket. The file's context section is two or three sentences of orientation, not a log.
 
-**In a cloud session (`CLAUDE_CODE_REMOTE=true`), don't write the file at all.** The VM's disk is discarded when the session ends, so a `.claude/IN_PROGRESS.md` there is lost. Run the same filter, then put the surviving items in the chat reply (or, under [[handoff]], into the handoff prompt's "Open decision points") — in the cloud the transcript the user actually receives is the durable copy. Skip the `.gitignore` and reconcile steps below.
+**In a cloud session (`CLAUDE_CODE_REMOTE=true`), don't write the file at all.** The VM's disk is discarded when the session ends, so a `.in-progress/` folder there is lost. Run the same filter, then put the surviving items in the chat reply (or, under [[handoff]], into the handoff prompt's "Open decision points") — in the cloud the transcript the user actually receives is the durable copy. Skip the `.gitignore` and reconcile steps below.
 
-None of this blocks the close on its own anymore — it gets written to `.claude/IN_PROGRESS.md` instead, inside whichever repo it's about (usually just the current repo; if step 2's worktree sweep touched others with their own open items, each gets its own file, still under that repo's `.claude/`). Writing it down is what makes closing safe: nothing is lost, because a future session — or you, next week — opens the repo and finds exactly where things stood.
+None of this blocks the close on its own anymore — it gets written to `.in-progress/open.md` instead, in the primary checkout of whichever repo it's about (usually just the current repo; if step 2's worktree sweep touched others with their own open items, each repo gets its own folder). Writing it down is what makes closing safe: nothing is lost, because a future session — or you, next week — opens the repo and finds exactly where things stood.
 
-**This file must never be committed.** It's local session-continuity state, not project documentation — a future *session*, not a teammate reading the repo, is the audience. Before writing it for the first time in a given repo, check whether `.gitignore` already excludes it (a broad `.claude/` or `.claude/*` entry covers it); if not, add a `.claude/IN_PROGRESS.md` line to `.gitignore` yourself. Never `git add` or commit the file itself, in any repo — same rule as the temp/scratch scripts in step 2b.
+**This folder must never be committed.** It's local session-continuity state, not project documentation — a future *session*, not a teammate reading the repo, is the audience. `inprogress.py sync` makes sure git ignores the folder (adding `/.in-progress/` to the repo's local `.git/info/exclude` when nothing else does), so never edit a shared `.gitignore` for it. Never `git add` or commit anything in it, in any repo — same rule as the temp/scratch scripts in step 2b.
 
 **This is a running document, not a snapshot — reconcile, don't overwrite, and prune.** Before writing:
-1. Read the existing `.claude/IN_PROGRESS.md` if one is present, and note its `_Last updated:_` date — that becomes the "previous entry" date in the resolved-since line.
+0. Run `python3 ~/.ai-tools/automations/advance-roadmap/lib/inprogress.py sync --workspace <repo>` first. It migrates a legacy `.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` into the folder and files every item where its state says, and prints the folder's path.
+1. Read the existing `.in-progress/open.md` if one is present, and note its `_Last updated:_` date — that becomes the "previous entry" date in the resolved-since line.
 2. **Delete** anything it lists that got resolved this session — remove the line, don't check it off. Say so in the chat pointer ("resolved 2 items from the prior file: …").
 3. **Delete** anything it lists that is now tracked in Linear or as an open PR, unless it meets the urgent/high-priority exception above. Say so in the chat pointer ("dropped 3 items now tracked in CON-…").
-4. Keep anything still open **and untracked** that this session didn't touch — a previous session's unresolved item is not yours to drop just because you didn't get to it. Keep its indented `- Lease:` sub-bullets exactly as they are: they belong to the sessions that hold them.
+4. Keep anything still open **and untracked** that this session didn't touch — a previous session's unresolved item is not yours to drop just because you didn't get to it.
 5. Append this session's new items, after running them through the filter above.
 6. Get today's actual date from the system clock (e.g. `date +%F`) — never reuse the file's previous date and never guess or infer it from conversation context. Set the `_Last updated:_` line to that date on every write, even if nothing else changed.
 7. Get this session's id from the `$CLAUDE_CODE_SESSION_ID` env var (e.g. `echo $CLAUDE_CODE_SESSION_ID`) and append a line to `## Close-out sessions` — date + session id. Append, never overwrite: this list is the full history of every session that has reconciled this file, and it's how a future session finds the `claude --resume <id>` (or Superset agent) that did the work described above. The one exception is the reset below: once nothing is open, the history goes too.
-8. Create the `.claude/` directory first if it doesn't exist yet, then write the merged result to `.claude/IN_PROGRESS.md`.
-9. Release this session's leases after that write: `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py release --workspace <repo> --session "$CLAUDE_CODE_SESSION_ID"`. An item you leave open stays in the file without a lease, free for the next session. Closing out is one of the two ways a lease ends; a lease never expires on its own.
+8. Write the merged result to `.in-progress/open.md` (dated items may go straight to `scheduled.md` under the same heading, or into `open.md` for sync to file).
+9. Release this session's leases after that write: `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py release --workspace <repo> --session "$CLAUDE_CODE_SESSION_ID"`. Each released item moves back to `open.md` without a lease, free for the next session.
+10. Run `inprogress.py sync --workspace <repo>` again so every item lands in its file. Closing out is one of the two ways a lease ends; a lease never expires on its own.
 
-If the filter leaves nothing open (no `- [ ]` item and no urgent tracked pointer), replace the whole file with exactly the empty template. That means no context line, no `_Last updated:_`, and no `## Close-out sessions` history:
+If the filter leaves nothing open (no `- [ ]` item in `open.md`, `scheduled.md` or `claimed.md`, and no urgent tracked pointer), replace `open.md` with exactly the empty template. That means no context line, no `_Last updated:_`, and no `## Close-out sessions` history:
 
 ```markdown
 # In Progress
@@ -237,23 +239,23 @@ sense cold. Tracked work lives in Linear/GitHub, not here.
 - 2026-08-03 — 939449f5-...
 ```
 
-In the chat, do **not** reprint this list — point at it: *"N open items in `.claude/IN_PROGRESS.md` (resolved X, dropped Y now tracked in Linear) — see the file for details."* Restating the full text in the transcript defeats the purpose; the file is the durable copy, the chat is not.
+In the chat, do **not** reprint this list — point at it: *"N open items in `.in-progress/open.md` (resolved X, dropped Y now tracked in Linear) — see the file for details."* Restating the full text in the transcript defeats the purpose; the file is the durable copy, the chat is not.
 
 ### 5. The confirmation banner
 
 **The gate is now about danger and mechanics, not decisions.** Print the success banner only if **every one** of these is true:
 
-1. Every item from step 1, including each touched running-plan thread, is accounted for: filed in Linear, fixed in place (retracted claims), moved to `IN_PROGRESS.md`, or explicitly left open with a reason. None exists **only** in this transcript.
+1. Every item from step 1, including each touched running-plan thread, is accounted for: filed in Linear, fixed in place (retracted claims), moved to `.in-progress/open.md`, or explicitly left open with a reason. None exists **only** in this transcript.
 2. Every retracted claim's correction was **verified in the durable artifact**, not just in chat.
 3. Step 2 found nothing **this session** left behind that it could have resolved itself: no background process it started and should have stopped, no temp script it wrote into a repo, no uncommitted or unpushed work in a worktree it touched, no PR it opened that's missing its review/announcement, no state entry it made stale. Pre-existing debris the session never touched is reported, not gated on.
 4. Every follow-up from step 3 is actually filed or commented — you have the identifiers.
-5. Step 4's items are all **written into `IN_PROGRESS.md` and the file is saved** — not just described in chat. The list no longer has to be *empty* to pass; it has to be *durable*.
+5. Step 4's items are all **written into `.in-progress/open.md` and the file is saved** — not just described in chat. The list no longer has to be *empty* to pass; it has to be *durable*.
 
 **What still hard-blocks:** condition 3 — things this session itself caused and left in a state that costs money, leaks a secret, or would strand work if the thread closes right now. Those are fixable *tonight*, by you, and closing without fixing them is the false all-clear this skill exists to prevent.
 
-**What no longer blocks:** an unmade decision, an unauthorized prod change, a PR awaiting someone else's approval — anything that was never yours to resolve. Those move from "block the thread" to "write it down" once step 4 runs. A ticket filed in Linear was already treated this way (future work tracked there isn't an orphan); `IN_PROGRESS.md` extends the same logic to the human-judgment items that don't fit a ticket.
+**What no longer blocks:** an unmade decision, an unauthorized prod change, a PR awaiting someone else's approval — anything that was never yours to resolve. Those move from "block the thread" to "write it down" once step 4 runs. A ticket filed in Linear was already treated this way (future work tracked there isn't an orphan); `.in-progress/open.md` extends the same logic to the human-judgment items that don't fit a ticket.
 
-If all five hold, print the full findings from steps 1–3 first, in order, below the start marker, then a one-line pointer to `IN_PROGRESS.md` (path + item count) — then close with this banner **last**, after all of it, not instead of it:
+If all five hold, print the full findings from steps 1–3 first, in order, below the start marker, then a one-line pointer to `.in-progress/open.md` (path + item count) — then close with this banner **last**, after all of it, not instead of it:
 
 ```
 ╔══════════════════════════════════════════════════════════════════╗
@@ -270,7 +272,7 @@ If all five hold, print the full findings from steps 1–3 first, in order, belo
   Background tasks      : 2 stopped, 0 running
   Memory                : 1 learning written (project_foo_gotcha.md)
   Temp files            : none left in any repo
-  Open items            : 3 written to IN_PROGRESS.md (api/.claude/IN_PROGRESS.md, not committed) — nothing lost on close
+  Open items            : 3 written to api/.in-progress/open.md (not committed) — nothing lost on close
 ```
 
 If **anything** in condition 3 (or 2 or 4) fails, report the full findings from steps 1–3 first, in the body of the response, in order, below the start marker — every path, PID, SHA, and ticket id, exactly as those steps produced them. The box goes **last, after that detail, not instead of it** — it's a closing marker, not a substitute summary:
@@ -288,21 +290,21 @@ If **anything** in condition 3 (or 2 or 4) fails, report the full findings from 
   2. ...
 ```
 
-This box now holds **only** condition-3-style items — things the assistant caused and can still resolve, plus any retracted claim not yet verified or step-3 follow-up not yet filed. Pending decisions and other human-only items do **not** belong in this box anymore; they belong in `IN_PROGRESS.md` regardless of whether the banner is success or NOT CLEAN. Each line must be phrased as something actionable right now ("stop process 41213 or confirm it should keep running", "delete the temp script at scripts/tmp/dump-prod.ts or move it out of the repo", "push the 3 unpushed commits in the woodrow worktree") — if a finding can't be compressed to that, it isn't ready for the box; go resolve it further.
+This box now holds **only** condition-3-style items — things the assistant caused and can still resolve, plus any retracted claim not yet verified or step-3 follow-up not yet filed. Pending decisions and other human-only items do **not** belong in this box anymore; they belong in `.in-progress/open.md` regardless of whether the banner is success or NOT CLEAN. Each line must be phrased as something actionable right now ("stop process 41213 or confirm it should keep running", "delete the temp script at scripts/tmp/dump-prod.ts or move it out of the repo", "push the 3 unpushed commits in the woodrow worktree") — if a finding can't be compressed to that, it isn't ready for the box; go resolve it further.
 
-Never soften a partial result into the success banner, never print both, and never print the success banner "except for one small thing." One small thing left in condition 3 is a NOT CLEAN — but a long `IN_PROGRESS.md` is not "one small thing," it's the mechanism working as designed.
+Never soften a partial result into the success banner, never print both, and never print the success banner "except for one small thing." One small thing left in condition 3 is a NOT CLEAN — but a long `.in-progress/open.md` is not "one small thing," it's the mechanism working as designed.
 
 ## Common mistakes
 
 - **Printing the banner because the sweep was tidy rather than because every gate condition holds.** Condition 3 (session-caused, still-dangerous debris) has no partial credit. Walk it literally.
-- **Dumping the full open-questions list into the chat instead of `IN_PROGRESS.md`.** That's the exact failure this redesign fixes — a list that only exists in the transcript is gone the moment the thread closes. Write it to the file; point at it in chat.
-- **Overwriting `IN_PROGRESS.md` wholesale.** It's a running document across sessions, not a snapshot from this one. Read it first, keep what's still open and untracked, delete what got resolved, then merge in the new. Blind-overwriting silently drops another session's unresolved item.
-- **Leaving `- [x]` lines in `IN_PROGRESS.md`.** A resolved item is deleted, not checked off. Checked rows are noise the next session has to read past to find the live ones; the evidence of resolution belongs in chat, a Linear comment, or a commit.
-- **Mirroring Linear (or the PR list) into `IN_PROGRESS.md`.** A ticket or an open PR is already durable and already findable. Restating it here creates a second list that drifts. Only an urgent/high-priority ticket earns a one-line pointer.
+- **Dumping the full open-questions list into the chat instead of `.in-progress/open.md`.** That's the exact failure this redesign fixes — a list that only exists in the transcript is gone the moment the thread closes. Write it to the file; point at it in chat.
+- **Overwriting `.in-progress/open.md` wholesale.** It's a running document across sessions, not a snapshot from this one. Read it first, keep what's still open and untracked, delete what got resolved, then merge in the new. Blind-overwriting silently drops another session's unresolved item.
+- **Leaving `- [x]` lines in `.in-progress/open.md`.** A resolved item is deleted, not checked off. Checked rows are noise the next session has to read past to find the live ones; the evidence of resolution belongs in chat, a Linear comment, or a commit.
+- **Mirroring Linear (or the PR list) into `.in-progress/open.md`.** A ticket or an open PR is already durable and already findable. Restating it here creates a second list that drifts. Only an urgent/high-priority ticket earns a one-line pointer.
 - **Turning the context section into an investigation log.** Ticketed findings carry their own evidence. Two or three orienting sentences is the ceiling.
-- **Committing `.claude/IN_PROGRESS.md`, or writing it to the repo root instead of `.claude/`.** It's local session-continuity state, not a project artifact — never `git add` it, and make sure `.gitignore` actually excludes it before or right after the first write in a given repo.
-- **Putting a pending decision or an awaiting-approval PR into the NOT CLEAN box.** Those aren't condition-3 material anymore — they belong in `IN_PROGRESS.md` regardless of which banner prints.
-- **Treating a long `IN_PROGRESS.md` as reason to hold the banner back.** The banner's job is to confirm the machine is safe and nothing's lost, not that there's nothing left to think about. A well-populated file with real, actionable entries is success, not partial credit.
+- **Committing `.in-progress/`, or writing a `.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` instead.** It's local session-continuity state, not a project artifact — never `git add` it. The old single-file locations are legacy: `inprogress.py sync` migrates them, and a new write there is invisible until it does.
+- **Putting a pending decision or an awaiting-approval PR into the NOT CLEAN box.** Those aren't condition-3 material anymore — they belong in `.in-progress/open.md` regardless of which banner prints.
+- **Treating a long `.in-progress/open.md` as reason to hold the banner back.** The banner's job is to confirm the machine is safe and nothing's lost, not that there's nothing left to think about. A well-populated file with real, actionable entries is success, not partial credit.
 - **Reading only the recent context in step 1.** The items most likely to be orphaned are the ones from hours ago that got buried under later work — that's precisely why they're orphaned.
 - **Trusting a mid-session correction.** You said "actually that's wrong" in chat; the Linear comment still says the wrong thing. Open the artifact and look.
 - **Filing five tickets for one deploy.** Bundle by change. Five tickets means five context reloads for the same fix.
@@ -324,4 +326,4 @@ The cost of an orphaned item isn't the item — it's that nobody knows it exists
 
 Closing a long thread is exactly when all of that gets dropped, because the interesting work is over and the remaining work is bookkeeping. This skill makes the bookkeeping mechanical and — crucially — makes "everything is fine" something that has to be *earned* against a checklist rather than *felt* at the end of a productive day.
 
-The earlier version of this skill earned that trust by blocking the close on anything unresolved, including things only the user could ever decide — which meant a pile of open questions could hold a thread open indefinitely for no reason other than that nobody had re-typed them somewhere durable. The fix isn't to lower the bar; it's to recognize that a decision written into `IN_PROGRESS.md` is exactly as safe as a ticket filed in Linear — durable, findable, not lost when the thread closes. What still has to be *resolved* before closing is narrower and sharper now: only the things this session itself broke and could still fix tonight.
+The earlier version of this skill earned that trust by blocking the close on anything unresolved, including things only the user could ever decide — which meant a pile of open questions could hold a thread open indefinitely for no reason other than that nobody had re-typed them somewhere durable. The fix isn't to lower the bar; it's to recognize that a decision written into `.in-progress/open.md` is exactly as safe as a ticket filed in Linear — durable, findable, not lost when the thread closes. What still has to be *resolved* before closing is narrower and sharper now: only the things this session itself broke and could still fix tonight.

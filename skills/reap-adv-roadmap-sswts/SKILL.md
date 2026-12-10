@@ -157,11 +157,12 @@ Report each verified reap or exact blocker. Recovery SHAs land in
 `~/.claude/state/reap-recovery.jsonl`.
 
 Before reaping, also confirm `git status --short` is exactly what you expect.
-`IN_PROGRESS.md` lives only in the root checkout (gitignored, never committed), so a worktree
-copy is stale state. Its `<!-- agent-work:… -->` punch-in blocks are not work and do not keep
-a worktree. `workspaces.py cleanup` now reports a stray copy as a keep reason, so reconcile it
-(delete the copy after confirming its entries are only punch-in markers) before reaping. Do
-not use `git checkout -- IN_PROGRESS.md`: the file is gitignored, so that command does nothing.
+`.in-progress/` (and the legacy `IN_PROGRESS.md`) lives only in the root checkout (gitignored,
+never committed), so a worktree copy is stale state. Its `<!-- agent-work:… -->` punch-in blocks
+(`owners.md`) are not work and do not keep a worktree. `workspaces.py cleanup` now reports a
+stray copy as a keep reason, so reconcile it (delete the copy after confirming its entries are
+only punch-in markers) before reaping. Do not use `git checkout --` on it: it is gitignored, so
+that command does nothing.
 Any other change keeps the worktree.
 
 Gotchas from live sweeps:

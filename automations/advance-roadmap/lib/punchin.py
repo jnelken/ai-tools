@@ -12,83 +12,44 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-try:
-    import fcntl
-except ImportError:  # Windows
-    fcntl = None
-    import msvcrt
+import inprogress
+from inprogress import exclusive_lock, primary_checkout  # noqa: F401  (re-exported for callers)
 
 
-@contextlib.contextmanager
-def exclusive_lock(handle):
-    """Hold an exclusive lock on an open file: flock on POSIX, msvcrt byte lock on Windows."""
-    if fcntl:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
-        return
-    handle.seek(0)
-    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # retries ~10s, then raises OSError
+def _write(target, text):
+    mode = target.stat().st_mode & 0o777 if target.exists() else 0o644
+    target.parent.mkdir(exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix='.punch-in-', dir=target.parent)
     try:
-        yield
+        with os.fdopen(fd, 'w', encoding='utf8') as out:
+            out.write(text)
+        os.chmod(name, mode)
+        os.replace(name, target)
     finally:
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-
-
-def primary_checkout(path):
-    """The primary checkout that owns `path`. IN_PROGRESS.md lives only there, never in a linked worktree."""
-    root = Path(path).resolve(strict=True)
-    dotgit = root / '.git'
-    if dotgit.is_dir() and not dotgit.is_symlink():
-        return root
-    if dotgit.is_file() and not dotgit.is_symlink():
-        # A linked worktree's .git is a file: "gitdir: <primary>/.git/worktrees/<name>".
-        text = dotgit.read_text(encoding='utf8').strip()
-        if not text.startswith('gitdir:'):
-            raise ValueError('unrecognised .git file')
-        gitdir = Path(text[len('gitdir:'):].strip())
-        if not gitdir.is_absolute():
-            gitdir = root / gitdir
-        common = gitdir.resolve().parent.parent
-        if common.name == '.git' and common.is_dir():
-            return common.parent
-    raise ValueError('workspace must be inside a Git checkout')
+        if os.path.exists(name): os.unlink(name)
 
 
 def punch_in(workspace, ticket, session, model, provider, *, automatic=False, enrich_only=False):
-    # Record ownership in the primary checkout even when handed a linked worktree.
+    """Record `session` as an owner in the primary checkout's `.in-progress/owners.md`.
+
+    Automatic punch-ins (the work-punchin hook) write only when git ignores the folder; the folder is
+    added to `.git/info/exclude` first when nothing else ignores it. Returns the file, or None."""
     root = primary_checkout(workspace)
     if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', session):
         raise ValueError('invalid session ID')
     def clean(value):
         return ' '.join(str(value or 'unknown').split()).replace('|', '/').replace('`', '')[:200]
-    # Follow the same precedence as pick-up. Never write through an existing symlink.
-    claude = root / '.claude' / 'IN_PROGRESS.md'
-    target = claude if claude.exists() or claude.is_symlink() else root / 'IN_PROGRESS.md'
-    if automatic:
-        def ignored(path):
-            return subprocess.run(
-                ['git', '-C', str(root), 'check-ignore', '-q', '--', str(path)],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            ).returncode == 0
-        if not ignored(target):
-            if not ignored(claude) or claude.parent.is_symlink():
-                return None
-            if not enrich_only:
-                claude.parent.mkdir(exist_ok=True)
-            target = claude
-    if target.is_symlink() or target.parent.is_symlink():
-        raise ValueError('IN_PROGRESS.md is a symlink')
-    lock = Path(tempfile.gettempdir()) / ('agent-punch-in-' + hashlib.sha256(os.fsencode(root)).hexdigest() + '.lock')
+    if automatic and not inprogress.ensure_ignored(root):
+        return None
     marker = f'<!-- agent-work:{session} -->'
     end = f'<!-- /agent-work:{session} -->'
     entry = (f'{marker}\n- [ ] Ticket: {clean(ticket)} | Session: {session} | '
              f'Provider: {clean(provider)} | Model: {clean(model)}\n{end}')
-    with lock.open('a+') as locked, exclusive_lock(locked):
-        original = target.read_text(encoding='utf8') if target.exists() else '# In Progress\n'
+    now = inprogress.current_time()
+    with inprogress.locked(root):
+        inprogress.sync_locked(root, now)  # migrate a legacy file first; a no-op otherwise
+        target = inprogress._path(root, inprogress.OWNERS)
+        original = target.read_text(encoding='utf8') if target.exists() else '# Owners\n'
         start = original.find(marker)
         if start >= 0:
             stop = original.find(end, start + len(marker))
@@ -112,32 +73,24 @@ def punch_in(workspace, ticket, session, model, provider, *, automatic=False, en
         else:
             updated = original.rstrip() + '\n\n' + entry + '\n'
         if updated != original:
-            mode = target.stat().st_mode & 0o777 if target.exists() else 0o644
-            fd, name = tempfile.mkstemp(prefix='.punch-in-', dir=root)
-            try:
-                with os.fdopen(fd, 'w', encoding='utf8') as out:
-                    out.write(updated)
-                os.chmod(name, mode)
-                os.replace(name, target)
-            finally:
-                if os.path.exists(name): os.unlink(name)
+            _write(target, updated)
     return target
 
 
 def release(workspace, session):
-    """Remove one finished session's punch-in block from the primary checkout's IN_PROGRESS.md.
+    """Remove one finished session's punch-in block from the primary checkout.
 
     Other sessions' blocks and handoff notes stay. Returns True when a block was removed."""
     root = primary_checkout(workspace)
     if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', session):
         raise ValueError('invalid session ID')
-    # A block may sit in either file (a repo can have both); punch_in writes only the first one.
-    candidates = [root / '.claude' / 'IN_PROGRESS.md', root / 'IN_PROGRESS.md']
-    lock = Path(tempfile.gettempdir()) / ('agent-punch-in-' + hashlib.sha256(os.fsencode(root)).hexdigest() + '.lock')
+    # owners.md is the home; open.md and the legacy files may still hold one mid-migration.
+    folder = root / inprogress.DIR
+    candidates = [folder / inprogress.OWNERS, folder / inprogress.OPEN] + [root / rel for rel in inprogress.LEGACY]
     marker = f'<!-- agent-work:{session} -->'
     end = f'<!-- /agent-work:{session} -->'
     removed = False
-    with lock.open('a+') as locked, exclusive_lock(locked):
+    with inprogress.locked(root):
         for target in candidates:
             if target.is_symlink() or not target.is_file():
                 continue
@@ -151,14 +104,10 @@ def release(workspace, session):
             updated = original[:start].rstrip() + '\n' + original[stop + len(end):].lstrip('\n')
             if not updated.endswith('\n'):
                 updated += '\n'
-            fd, name = tempfile.mkstemp(prefix='.punch-in-', dir=target.parent)
-            try:
-                with os.fdopen(fd, 'w', encoding='utf8') as out:
-                    out.write(updated)
-                os.chmod(name, target.stat().st_mode & 0o777)
-                os.replace(name, target)
-            finally:
-                if os.path.exists(name): os.unlink(name)
+            if target.name == inprogress.OWNERS and not inprogress.blocks(updated.split('\n')):
+                target.unlink()
+            else:
+                _write(target, updated)
             removed = True
     return removed
 

@@ -92,7 +92,7 @@ whole team for days.
    Do not dump the full assigned list — it runs to ~60 issues and buries everything.
 
 7. **Pending decisions.** Grep the `## Decisions needed` section of
-   `<repo>/.claude/IN_PROGRESS.md` for woodrow, api, and folio-platform. Report headlines and
+   `<repo>/.in-progress/open.md` for woodrow, api, and folio-platform. Report headlines and
    counts only — `/pick-up` owns expanding and acting on them.
 
 8. **Shipped since last run.** `gh pr list --author @me --state merged` per repo, filtered to

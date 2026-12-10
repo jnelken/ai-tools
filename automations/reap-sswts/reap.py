@@ -170,7 +170,7 @@ def local_proof(c, head):
                 raise Refusal('branch has stashed changes; preserve or finish the work')
         elif stash_may_be_local(visited, parents.split()[0] if parents else '', int(when or 0)):
             raise Refusal('unclassified stash may belong to this worktree; preserve and classify it')
-    for rel in ('.claude/IN_PROGRESS.md', 'IN_PROGRESS.md'):
+    for rel in ('.in-progress', '.claude/IN_PROGRESS.md', 'IN_PROGRESS.md'):
         p = Path(wt, rel)
         if p.exists() and run('git', '-C', wt, 'check-ignore', '-q', rel, check=False).returncode == 0:
             raise Refusal(f'gitignored {rel} would be lost; preserve the handoff')
@@ -182,7 +182,8 @@ def owners(c):
     needles = [c['workspace'], c['wt'], c['branch']]
     needles += [r.get('agent_session_id') for tid, r in c['bindings'].items()
                 if tid in {t['id'] for t in c['terms']}]
-    for rel in ('.claude/IN_PROGRESS.md', 'IN_PROGRESS.md'):
+    for rel in ('.in-progress/claimed.md', '.in-progress/owners.md', '.in-progress/open.md',
+                '.claude/IN_PROGRESS.md', 'IN_PROGRESS.md'):
         path = Path(c['root'], rel)
         if not path.exists():
             continue
@@ -190,7 +191,7 @@ def owners(c):
         for block in re.split(r'(?=^- \[|^<!-- agent-work:)', content, flags=re.M):
             if '- Lease:' in block or (re.search(r'^- \[ \]', block, re.M)
                                       and any(n and n in block for n in needles)):
-                raise Refusal('pending owner/lease in primary IN_PROGRESS.md; settle ownership first')
+                raise Refusal('pending owner/lease in primary .in-progress/; settle ownership first')
     queue = Path(os.environ.get('ADVANCE_ROADMAP_ROOT', Path(HOME, '.claude/automations/advance-roadmap')))
     db = queue / 'workqueue.sqlite3'
     if db.exists():

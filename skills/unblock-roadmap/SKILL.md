@@ -26,7 +26,7 @@ surface while discovery and answer formatting run headlessly.
 Slackagent runs this pass in **#agent-blockers** by default (`UNBLOCK_ROADMAP_CHANNEL`), with a
 durable SQLite question queue. Every weekday at **8:45 America/New_York**, resume and re-post
 an outstanding question before considering a fresh sweep. Independently check dirty primary checkouts and linked worktrees every five minutes, queue each distinct snapshot once, and show its status, diff summary,
-and a redacted excerpt. Before asking, verify any session recorded in IN_PROGRESS against Memex, then search for sessions
+and a redacted excerpt. Before asking, verify any session recorded in `.in-progress/` against Memex, then search for sessions
 mentioning the changed files and verify their repository metadata. A recorded session can span repos;
 treat filename matches as leads, not proof of ownership. Automatically resume only one exact recorded
 session with a ticket, existing transcript, exact local `advance-roadmap`-tagged workspace and no live terminal or open
@@ -104,7 +104,7 @@ from implementation: tests use fake Slack, Linear and model clients.
 
 `/unblock-roadmap` may write in exactly two places: **Linear** (directives, and the tickets
 to carry them), and a repo's own **markdown** — `ROADMAP.md`, `docs/plans/*.md`, other docs,
-and `.claude/IN_PROGRESS.md` — where an answer belongs in the prose.
+and `.in-progress/open.md` — where an answer belongs in the prose.
 
 Never anything else. Specifically never:
 
@@ -136,8 +136,8 @@ also authorize the cleanup of.
 
 Two consequences worth stating plainly:
 
-- **A gitignored `.md` needs no directive.** `.claude/IN_PROGRESS.md` is gitignored in most
-  repos that have one, so editing it doesn't change `git status` and doesn't block anything.
+- **A gitignored `.md` needs no directive.** `.in-progress/open.md` is gitignored in every
+  repo that has one, so editing it doesn't change `git status` and doesn't block anything.
   Check with `git -C <repo> check-ignore -q <path>` rather than assuming — if it is *not*
   ignored, it's a tracked edit and the rule above applies in full.
 - **Never write a destructive instruction for a file you wrote.** "Discard it" covering your
@@ -145,9 +145,12 @@ Two consequences worth stating plainly:
   is `/unblock-roadmap`'s ("commit the ROADMAP.md decision edits recorded by
   /unblock-roadmap"), not a quote of something Jake said.
 
-### Writing `.claude/IN_PROGRESS.md`, which you share with two other skills
+### Writing `.in-progress/open.md`, which you share with two other skills
 
-That file is owned by [[close-out]] and read by [[pick-up]], so treat it as a **running
+That file is owned by [[close-out]] and read by [[pick-up]]. Run
+`python3 ~/.ai-tools/automations/advance-roadmap/lib/inprogress.py sync --workspace <repo>` before
+reading it (it migrates a legacy single file and files items by state); leave the folder's
+`scheduled.md`, `claimed.md` and `owners.md` alone. Treat `open.md` as a **running
 document you append to**, never a file you author: read it first, leave every open item
 another session put there, and follow close-out's own conventions — resolve a line by
 **deleting** it rather than leaving a `- [x]` row behind, and stamp
@@ -158,11 +161,11 @@ Three writers on one file is workable only if each of them is additive.
 
 Prefer the place Jake himself resolves these by hand: **the roadmap item's own text**. See
 `project_advance-roadmap-runs.md`'s "mailcruxh suddenly qualified" case — he answered nine
-open decisions by editing the roadmap item text directly, not `.claude/IN_PROGRESS.md`. So:
+open decisions by editing the roadmap item text directly, not `.in-progress/open.md`. So:
 
 - The decision itself goes into `ROADMAP.md` (or the `docs/plans/` doc) as a `**Decided:**`
   line on the item, where it stays useful to whoever reads the roadmap next.
-- The matching `- [ ]` line in `.claude/IN_PROGRESS.md`, if one exists, gets deleted — it's
+- The matching `- [ ]` line in `.in-progress/open.md`, if one exists, gets deleted — it's
   no longer an open question.
 - Either way the directive records **where you put it**, so `/advance-roadmap` commits your
   edit instead of folding the same decision in a second time. That's what the
@@ -297,7 +300,7 @@ above — say so, and attribute the instruction to the skill rather than quoting
 
 <Omit if none. One block per item that had an open "decisions needed" question.>
 
-- **Item:** <the roadmap item name / heading, or the exact `.claude/IN_PROGRESS.md` line>
+- **Item:** <the roadmap item name / heading, or the exact `.in-progress/open.md` line>
   **Question:** <the open question, as originally posed>
   **Answer:** <Jake's literal answer>
   **Recorded in:** `ROADMAP.md` (item "Unit toggle", `**Decided:**` line) — already written,
@@ -360,7 +363,7 @@ rather than a stale leftover to guess at.
 ## Step 1 — Discover blocked repos, live
 
 **Do not use `project_advance-roadmap-runs.md` as the primary list.** Its "Blocker sets"
-table only counts one blocker class — open `.claude/IN_PROGRESS.md` decisions in repos
+table only counts one blocker class — open `.in-progress/open.md` decisions in repos
 `/advance-roadmap` has actually reached — and repos blocked by a dirty tree (the class
 this skill exists for) are only ever mentioned in that file's prose, inconsistently, if at
 all. A repo that has never once had a clean tree since it was created — Jake's own
@@ -380,9 +383,9 @@ For each direct child of `$(~/.ai-tools/bin/personal-code-dir)` (non-zero exit: 
    - **Empty →** not dirty-tree blocked. A clean repo with no open decisions (next step)
      is not a candidate for this skill at all — that's `/advance-roadmap`'s normal
      territory, leave it alone.
-5. On **every** repo, dirty or clean, look for `.claude/IN_PROGRESS.md` (root `IN_PROGRESS.md` too, same
-   fallback order [[pick-up]] uses) and read it directly — it's gitignored in most repos
-   that have one, so `git status` won't surface it. Parse its `- [ ]` lines under any
+5. On **every** repo, dirty or clean, run `inprogress.py sync --workspace <repo>` and read
+   `.in-progress/open.md` directly (a legacy `.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` is
+   migrated by that sync) — it's gitignored, so `git status` won't surface it. Parse its `- [ ]` lines under any
    "Decisions needed" heading. Any unchecked line → decisions-needed blocked. An
    all-checked or missing file is not blocked.
 6. From the same Linear query as *Also resolve each candidate's ticket now* below, add any
@@ -394,7 +397,7 @@ For each direct child of `$(~/.ai-tools/bin/personal-code-dir)` (non-zero exit: 
    class is always exactly that: the comment's Details/Needed-from-you text **is** the question,
    verbatim, and it never overlaps with dirty-tree discovery above. There's no filesystem
    signal to look for, and a `Needs Input` ticket may belong to a repo that's otherwise clean with
-   no open `IN_PROGRESS.md` lines.
+   no open `.in-progress/open.md` lines.
 
    **A `Needs Input` ticket with no `advance-roadmap:blocker` comment is Jake's own doing, not
    this skill's** — he moved it there by hand (the old `needs-rescope` use case: scope is
@@ -535,7 +538,7 @@ Concretely, per repo:
 
 1. **Write the prose first, if you're writing any.** Record the decision in `ROADMAP.md` or
    the `docs/plans/` doc, and delete the now-answered `- [ ]` line from
-   `.claude/IN_PROGRESS.md`. Doing this *before* the snapshot is what makes the next step
+   `.in-progress/open.md`. Doing this *before* the snapshot is what makes the next step
    cover your own edit — the ordering is the safeguard, not an incidental detail.
 2. Re-run `git -C <repo> status --porcelain` and build the canonical snapshot from **that**
    output, not from what you showed Jake earlier in the sweep. The snapshot's whole job is to

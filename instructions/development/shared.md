@@ -18,22 +18,23 @@ Do not infer permission to skip those checks or discard work.
 ## Work ownership at the start of every coding task
 
 Before changing a repository, record the ticket (or `none`), exact provider session ID,
-provider and model in the primary checkout's `IN_PROGRESS.md`. There is one per repository: in the root checkout (`.claude/IN_PROGRESS.md`, or `IN_PROGRESS.md` if that is where the repo keeps it), never in a linked worktree. It is gitignored and never committed. Use
+provider and model in the primary checkout's `.in-progress/` folder. There is one per repository, in the root checkout, never in a linked worktree; it is gitignored and never committed. It holds one file per list: `open.md` (actionable items and context, the only file `/pick-up` reads), `scheduled.md` (items tagged `[not before YYYY-MM-DD]` or `[not before YYYY-MM-DDTHH:MMZ]` (UTC) that aren't due), `claimed.md` (leased items) and `owners.md` (punch-in records). `python3 ~/.ai-tools/automations/advance-roadmap/lib/inprogress.py sync --workspace <repo-root-or-worktree>` migrates a legacy `.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` and moves each item to the file its tag and lease say. Punch in with
 `python3 ~/.ai-tools/automations/advance-roadmap/lib/punchin.py --workspace <repo-root-or-worktree> --ticket <ticket-or-none> --session <exact-session-id> --provider <provider> --model <model>`;
-it resolves a worktree to its primary checkout and prints the file it wrote. Advance-roadmap removes the entry when the work reaches `done`.
+it resolves a worktree to its primary checkout and prints the `owners.md` it wrote. Advance-roadmap removes the entry when the work reaches `done`.
 Use session metadata supplied by the harness (`CODEX_SESSION_ID` for Codex when set); never guess an ID or model. If either is unavailable,
 record the information you can in the handoff and report the missing field. Update the entry if the
 ticket or model changes; preserve other sessions' entries and existing handoff notes. This is for
 substantive coding work, not read-only questions or assistant runtime jobs.
 
-**Never ask Jake whether to remove an `IN_PROGRESS.md` item, and do not put a removal in Decisions.** Judge it yourself and remove aggressively: an item that is done, landed, merged, stale, tracked elsewhere, obsolete, or one of this session's own entries once its work ends goes, with a one-line note in the report. Err away from caution, because leftover items cost Jake more than a wrong removal. Only an item leased by another live session stays.
+**Never ask Jake whether to remove an `.in-progress/` item, and do not put a removal in Decisions.** Judge it yourself and remove aggressively: an item that is done, landed, merged, stale, tracked elsewhere, obsolete, or one of this session's own entries once its work ends goes, with a one-line note in the report. Err away from caution, because leftover items cost Jake more than a wrong removal. Only an item leased by another live session stays.
 
-When the work is an open item already in that file, also lease the item so another session does
-not duplicate it: `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py claim --workspace <repo-root-or-worktree> --session <exact-session-id> --provider <provider> --match '<text unique to the item>'`.
+When the work is an open item already in `open.md`, also lease the item so another session does
+not duplicate it (the claim moves it to `claimed.md`, out of every other session's `/pick-up`): `python3 ~/.ai-tools/automations/advance-roadmap/lib/lease.py claim --workspace <repo-root-or-worktree> --session <exact-session-id> --provider <provider> --match '<text unique to the item>'`.
 Exit 3 means a live session holds it: stop and tell Jake. A lease records only an expected finish
 time, which never releases it; the owner's close-out or self-destruct removes it
-(`lease.py release --workspace <repo> --session <id>`), and `/pick-up` reaps leases whose owner is
-no longer running.
+(`lease.py release --workspace <repo> --session <id>`, which moves the item back to `open.md`), and
+`inprogress.py sync --reap` (run by `/pick-up` and the pick-up-nudge hook) drops leases and punch-ins
+whose owner is no longer running.
 
 ## Standing Git and deployment authorization
 

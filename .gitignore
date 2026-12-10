@@ -8,9 +8,12 @@ node_modules/
 .env.*
 !.env.example
 
-# Running cross-session handoff note (close-out, wrapup-repos) - local
-# continuity state, never project documentation.
+# Cross-session work state (close-out, pick-up, punch-in, leases) - local
+# continuity state, never project documentation. The legacy single files are
+# migrated into .in-progress/ on first touch.
+/.in-progress/
 .claude/IN_PROGRESS.md
+/IN_PROGRESS.md
 
 # session-hardening's run log - local per-machine memory, not committed.
 skills/session-hardening/memory.md

@@ -658,7 +658,7 @@ def significant_dirt(status_stdout: str) -> list[str]:
     """`git status --short` lines that count as real changes.
 
     A lone untracked `node_modules` is install residue, not work. Everything
-    else (including an IN_PROGRESS.md marker, which needs approval to discard)
+    else (including a handoff-file marker, which needs approval to discard)
     still counts.
     """
     return [ln for ln in status_stdout.splitlines() if ln.strip() and ln.strip() not in IGNORABLE_UNTRACKED]

@@ -43,7 +43,7 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 | [`move-diff`](skills/move-diff) | Relocate uncommitted changes to a different branch/worktree |
 | [`fix-stale-docs`](skills/fix-stale-docs) | Scan for dead doc references, fix or delete them, push to an open (preferably approved) branch |
 | [`peer-review`](skills/peer-review) | Review with Claude for Codex-authored changes, Codex otherwise |
-| [`pick-up`](skills/pick-up) | Resume open work from `IN_PROGRESS.md`, running plan docs, and recent harness plans, each open item put to the user as a Zen-format decision (no plan mode), then `/compact` before the work; offer to copy harness plans into the repo; `sweep` flags only evidence-backed done/tracked plan threads |
+| [`pick-up`](skills/pick-up) | Resume open work from `.in-progress/open.md`, running plan docs, and recent harness plans, each open item put to the user as a Zen-format decision (no plan mode), then `/compact` before the work; offer to copy harness plans into the repo; `sweep` flags only evidence-backed done/tracked plan threads |
 | [`post-pr`](skills/post-pr) | Take a finished PR the rest of the way: review until clean, watch CI, queue for the next `#pr-review` window (the `pr-review-batch` flusher posts, badges, undrafts, enables auto-merge) |
 | [`release`](skills/release) | Release the `/post-pr` queue early: run the `pr-review-batch` flusher now on this Mac and the other one (via a Superset terminal); `all` or PR URLs also skip sibling and 4 PM deferral holds |
 | [`pr-review-gaps`](skills/pr-review-gaps) | Find sswt PRs never posted to `#pr-review`, with a hold-list for deliberately parked ones |
@@ -65,7 +65,7 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 | [`session-report`](skills/session-report) | Living "Open Agent Sessions" artifact: every open Claude/Codex session on Jake's online Paradev hosts, summarized from memex and grouped by goal in tables; republishes one artifact URL and DMs Jake. Scheduled by launchd `com.jake.session-report` (Mon 9:15 AM, Wed 2:00 PM ET), which opens it as a Paradev Claude tab |
 | [`use-spark`](skills/use-spark) | Query the Spark email client CLI — emails, calendar, contacts, scheduling |
 | [`weekly-product-changelog-and-announcement`](skills/weekly-product-changelog-and-announcement) | Generate + post a weekly per-engineer changelog (internal) and a customer-facing product announcement (external) from cross-repo git history; also adds the week to the team demo checklist artifact |
-| [`wrapup-repos`](skills/wrapup-repos) | Wrap up in-progress work in one repo unattended — commit + record decisions in `.claude/IN_PROGRESS.md` |
+| [`wrapup-repos`](skills/wrapup-repos) | Wrap up in-progress work in one repo unattended — commit + record decisions in `.in-progress/open.md` |
 
 Each skill is a directory with a `SKILL.md` (required) plus optional `scripts/`, `references/`, `assets/`.
 
@@ -169,7 +169,7 @@ deletes proven legacy create-pr backfills when explicitly run with `--delete` an
 | [`ai-tools-sync.sh`](hooks/ai-tools-sync.sh) | SessionStart | Keep the deploy clone (`~/.ai-tools`) synced with `origin/main`, re-link on change, and nudge about a dirty deploy clone or leftover `--dev` links |
 | [`ai-tools-deploy-guard.sh`](hooks/ai-tools-deploy-guard.sh) | PreToolUse (Edit\|Write\|MultiEdit\|NotebookEdit) | Block edits into the deploy clone, including through installed symlinks; allow gitignored runtime files; wired by `install.sh` |
 | [`post-yesterdays-ccusage.sh`](hooks/post-yesterdays-ccusage.sh) | SessionStart | Post daily Claude + Codex token-usage summaries to Slack, catching up missed days |
-| [`pick-up-nudge.sh`](hooks/pick-up-nudge.sh) | SessionStart | Nudge to run `/pick-up` when the repo has an `IN_PROGRESS.md` with open checklist items; asks for a background `/pick-up sweep` once per ISO week; resets a file with nothing open to the empty template |
+| [`pick-up-nudge.sh`](hooks/pick-up-nudge.sh) | SessionStart | Syncs the repo's `.in-progress/` folder (migrates a legacy `IN_PROGRESS.md`, reaps dead leases and punch-ins, files items into open/scheduled/claimed/owners) and nudges `/pick-up` when `open.md` has open items; asks for a background `/pick-up sweep` once per ISO week; resets `open.md` to the empty template when nothing is left |
 | [`block-push-to-main.sh`](hooks/block-push-to-main.sh) | PreToolUse (Bash) | Block a Claude-issued `git push` that would target `main`, with a per-repo allowlist |
 | [`readonly-ops-guard.sh`](hooks/readonly-ops-guard.sh) | PreToolUse (ops-investigator frontmatter) | Block known mutating ops commands with a deliberately text-based, fail-open guardrail |
 | [`zsh-word-split-guard.sh`](hooks/zsh-word-split-guard.sh) | PreToolUse (Bash) | Block Bash commands that hit zsh traps: unquoted `$VAR` in `set --`/`for … in` (no word-split) and bare `===` words (`=` expansion); bypass with `# zsh-ok` |

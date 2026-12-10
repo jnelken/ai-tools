@@ -1,4 +1,4 @@
-"""Leases mark which IN_PROGRESS.md items a live session holds; the expected time never expires one."""
+"""Leases move .in-progress items between open.md and claimed.md; the expected time never expires one."""
 import json
 import os
 import sys
@@ -19,6 +19,9 @@ FILE = """# In Progress
   - detail line
 - [ ] CON-2 second item
 - [ ] CON-3 third item mentioning CON-1 first item
+"""
+OWNERS = """# Owners
+
 <!-- agent-work:s9 -->
 - [ ] Ticket: CON-2 | Session: s9 | Provider: codex | Model: x
 <!-- /agent-work:s9 -->
@@ -28,10 +31,20 @@ FILE = """# In Progress
 def fixture(temp, text=FILE):
     root = Path(temp)
     (root / '.git').mkdir()
-    (root / '.claude').mkdir()
-    path = root / '.claude' / 'IN_PROGRESS.md'
+    (root / '.in-progress').mkdir()
+    path = root / '.in-progress' / 'open.md'
     path.write_text(text)
+    (root / '.in-progress' / 'owners.md').write_text(OWNERS)
     return root, path
+
+
+def claimed(root):
+    path = root / '.in-progress' / 'claimed.md'
+    return path.read_text() if path.exists() else ''
+
+
+def everything(root):
+    return '\n'.join(p.read_text() for p in sorted((root / '.in-progress').glob('*.md')))
 
 
 def state_of(**by_session):
@@ -44,31 +57,29 @@ class LeaseTests(unittest.TestCase):
             root, path = fixture(temp)
             now = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
             lease.claim(root, 's1', 'claude', 'CON-2 second', hours=3, now=now)
-            lines = path.read_text().split('\n')
-            at = lines.index('- [ ] CON-2 second item')
-            self.assertEqual(lines[at + 1], f'  - Lease: s1 | claude | {HOST} | expected 2026-12-07T15:00Z')
-            self.assertEqual(lines[at + 2], '- [ ] CON-3 third item mentioning CON-1 first item')
-            self.assertEqual(path.read_text().count('Lease:'), 1)
+            self.assertNotIn('CON-2 second', path.read_text())
+            self.assertEqual(claimed(root), '# Claimed\n\n## In flight\n- [ ] CON-2 second item\n'
+                             f'  - Lease: s1 | claude | {HOST} | expected 2026-12-07T15:00Z\n')
 
     def test_claim_lands_after_existing_sub_bullets(self):
         with tempfile.TemporaryDirectory() as temp:
             root, path = fixture(temp)
             lease.claim(root, 's1', 'claude', 'CON-1 first item\n  - detail')
-            lines = path.read_text().split('\n')
+            lines = claimed(root).split('\n')
             at = lines.index('  - detail line')
             self.assertTrue(lines[at + 1].startswith('  - Lease: s1'))
 
     def test_ambiguous_or_missing_match_is_an_error_and_agent_work_blocks_are_not_items(self):
         with tempfile.TemporaryDirectory() as temp:
             root, path = fixture(temp)
-            before = path.read_text()
+            before = everything(root)
             with self.assertRaises(LookupError):
                 lease.claim(root, 's1', 'claude', 'CON-1 first item')  # item 1 and item 3
             with self.assertRaises(LookupError):
                 lease.claim(root, 's1', 'claude', 'Session: s9')  # registration block, not an item
             with self.assertRaises(LookupError):
                 lease.claim(root, 's1', 'claude', 'no such text')
-            self.assertEqual(path.read_text(), before)
+            self.assertEqual(everything(root), before)
 
     def test_live_or_unverifiable_owner_blocks_a_second_claim(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -77,18 +88,18 @@ class LeaseTests(unittest.TestCase):
             for owner_state in (lease.LIVE, lease.UNKNOWN):
                 with self.assertRaises(PermissionError):
                     lease.claim(root, 's2', 'codex', 'CON-2 second', state=state_of(s1=owner_state))
-            self.assertEqual(path.read_text().count('Lease: s1'), 1)
+            self.assertEqual(claimed(root).count('Lease: s1'), 1)
 
     def test_dead_owner_is_replaced_and_own_lease_is_refreshed_not_duplicated(self):
         with tempfile.TemporaryDirectory() as temp:
             root, path = fixture(temp)
             lease.claim(root, 's1', 'claude', 'CON-2 second')
             lease.claim(root, 's2', 'codex', 'CON-2 second', state=state_of(s1=lease.DEAD))
-            text = path.read_text()
+            text = claimed(root)
             self.assertNotIn('Lease: s1', text)
             self.assertEqual(text.count('Lease: s2'), 1)
             lease.claim(root, 's2', 'codex', 'CON-2 second', hours=8)
-            self.assertEqual(path.read_text().count('Lease: s2'), 1)
+            self.assertEqual(claimed(root).count('Lease: s2'), 1)
 
     def test_a_past_expected_time_does_not_release_a_live_lease(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -96,7 +107,7 @@ class LeaseTests(unittest.TestCase):
             lease.claim(root, 's1', 'claude', 'CON-2 second', now=datetime(2020, 1, 1, tzinfo=timezone.utc))
             self.assertEqual(lease.reap(root, state=state_of(s1=lease.LIVE)), [])
             self.assertEqual(lease.reap(root, state=state_of(s1=lease.UNKNOWN)), [])
-            self.assertIn('Lease: s1', path.read_text())
+            self.assertIn('Lease: s1', claimed(root))
 
     def test_reap_removes_only_dead_owners(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -105,10 +116,18 @@ class LeaseTests(unittest.TestCase):
             lease.claim(root, 's2', 'claude', 'CON-3 third')
             gone = lease.reap(root, state=state_of(s1=lease.DEAD, s2=lease.LIVE))
             self.assertEqual([session for _, session in gone], ['s1'])
-            text = path.read_text()
-            self.assertNotIn('Lease: s1', text)
-            self.assertIn('Lease: s2', text)
-            self.assertIn('- [ ] CON-2 second item', text)
+            self.assertNotIn('Lease: s1', everything(root))
+            self.assertIn('Lease: s2', claimed(root))
+            self.assertIn('## In flight\n- [ ] CON-1 first item\n  - detail line\n- [ ] CON-2 second item',
+                          path.read_text())  # back under its heading in open.md
+            self.assertIn('agent-work:s9', everything(root))  # unknown owner keeps its punch-in
+
+    def test_reap_drops_dead_punch_ins(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, path = fixture(temp)
+            gone = lease.reap(root, state=state_of(s9=lease.DEAD))
+            self.assertEqual(gone, [('punch-in s9', 's9')])
+            self.assertFalse((root / '.in-progress' / 'owners.md').exists())
 
     def test_release_drops_one_sessions_leases_and_keeps_everything_else(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -117,10 +136,10 @@ class LeaseTests(unittest.TestCase):
             lease.claim(root, 's2', 'claude', 'CON-3 third')
             self.assertEqual(lease.release(root, 's1'), 1)
             self.assertEqual(lease.release(root, 's1'), 0)
-            text = path.read_text()
-            self.assertNotIn('Lease: s1', text)
-            self.assertIn('Lease: s2', text)
-            self.assertIn('<!-- agent-work:s9 -->', text)
+            self.assertNotIn('Lease: s1', everything(root))
+            self.assertIn('- [ ] CON-2 second item', path.read_text())
+            self.assertIn('Lease: s2', claimed(root))
+            self.assertIn('<!-- agent-work:s9 -->', everything(root))
 
     def test_release_and_reap_without_a_handoff_file_do_nothing(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -134,7 +153,7 @@ class LeaseTests(unittest.TestCase):
             root, path = fixture(temp)
             lease.claim(root, 's1', 'claude', 'CON-2 second')
             punchin.punch_in(root, 'CON-2', 's1', 'sonnet', 'claude')
-            self.assertEqual(path.read_text().count('Lease: s1'), 1)
+            self.assertEqual(everything(root).count('Lease: s1'), 1)
 
     def test_symlinked_handoff_is_refused(self):
         with tempfile.TemporaryDirectory() as temp:

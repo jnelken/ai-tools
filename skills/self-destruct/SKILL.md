@@ -11,7 +11,7 @@ owning host checks the exact workspace, Git HEAD, merge, pending work and siblin
 before archiving it. A detached job survives the terminal it closes. The daily sweep is a
 fallback for merges without a cleanup job.
 
-Use `$close-out` for loose ends and `$pick-up` to verify existing IN_PROGRESS.md items.
+Use `$close-out` for loose ends and `$pick-up` to verify existing `.in-progress/open.md` items.
 A standalone `done?` invokes this workflow only when the conversation has no open questions
 or unfinished work. Report open items if any remain.
 
@@ -30,7 +30,7 @@ python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-a
 ## Reap the current worktree
 
 1. Verify the conversation and handoff are complete. Check the primary checkout's
-   IN_PROGRESS.md for pending work on this branch. A pending decision or follow-up goes
+   `.in-progress/open.md` for pending work on this branch. A pending decision or follow-up goes
    through close-out or pick-up before retrying. Release this session's own completed leases
    using `lease.py release --workspace <primary checkout> --session <exact session id>`.
 2. Require both `SUPERSET_WORKSPACE_ID` and `SUPERSET_TERMINAL_ID`, a matching Paradev

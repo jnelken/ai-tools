@@ -5,9 +5,14 @@ description: Resume a previous coding session from its repository handoff note, 
 
 # Pick Up
 
-Use the repository's established handoff note; otherwise look first at
-`.claude/IN_PROGRESS.md`, then root `IN_PROGRESS.md`. If neither exists, say no handoff
-is available. Do not fabricate the previous session from commit subjects alone.
+The handoff note is `.in-progress/open.md` in the primary checkout (fold a legacy
+`.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` into it first). If none exists, say no
+handoff is available. Do not fabricate the previous session from commit subjects alone.
+
+Read only `open.md`. The folder's other files are out of scope: `scheduled.md` holds items
+whose `[not before …]` time hasn't come (move one back to `open.md` once it has),
+`claimed.md` holds items a live session has leased, and `owners.md` holds punch-in
+records. Never surface, verify or edit their items.
 
 Read the whole note and follow its relevant evidence pointers. Inspect repository
 instructions and current Git state. A handoff is a snapshot, not fresh authority: do not

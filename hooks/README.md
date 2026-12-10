@@ -238,19 +238,23 @@ The hook will reject a commit from `ai-tools` if any regular files (not symlinks
 
 ## pick-up-nudge.sh
 
-A **SessionStart hook** that surfaces unresolved `IN_PROGRESS.md` content at the top of a fresh session, so it isn't missed until someone remembers to check. The counterpart to the `pick-up` skill's own lookup order (lives in `~/.claude/skills/pick-up`, not this repo).
+A **SessionStart hook** that surfaces unresolved `.in-progress/open.md` items at the top of a fresh session, so they aren't missed until someone remembers to check. `pick-up-nudge.sh` is a thin wrapper (kept for the registered hook path) around `pick-up-nudge.py`, which uses the shared `automations/advance-roadmap/lib/inprogress.py`.
 
-"Unresolved" means at least one open checklist item (`- [ ]`), not just file presence. Once a file holds no open item and no `## Urgent, tracked elsewhere` pointer, the hook resets it to the empty template (`# In Progress` / `_Nothing outstanding._`), wiping the `## Close-out sessions` history; close-out, pick-up and wrapup-repos write that same template themselves when they leave nothing open.
+**The folder.** Each repo's primary checkout keeps a gitignored `.in-progress/` with one file per list, so the file an item sits in says its state: `open.md` (actionable items, context and close-out history), `scheduled.md` (items tagged `[not before YYYY-MM-DD]` or `[not before YYYY-MM-DDTHH:MMZ]` whose time hasn't come), `claimed.md` (items with a `- Lease:` sub-bullet) and `owners.md` (punch-in blocks). Only `open.md` counts, and only `open.md` is what `/pick-up` reads.
 
-**Deferred items.** An open item written as `- [ ] [not before YYYY-MM-DD] …` with a date after today still counts as open (the file is never reset), but it is invisible to the hook: when every open item is deferred the hook stays silent, and otherwise the offer counts only the due items and mentions how many are deferred. The `pick-up` skill applies the same rule, listing deferred items in one Notes line and never verifying, presenting or sweeping them until their date. Today's date comes from `date +%F`, or `PICK_UP_NUDGE_TODAY` in tests.
+On every session start the hook runs `inprogress.sync --reap`:
+- migrates a legacy `.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` into the folder (backed up under `.git/`), and says so in its message;
+- drops leases and punch-in blocks whose owner is verifiably not running on this machine (a Claude session with no live `~/.claude/sessions` record); other hosts' and other providers' owners count as held;
+- moves items to the file their tag and lease say: a scheduled item whose time has passed and a claimed item whose lease is gone return to `open.md` under their original `## Section` heading;
+- resets `open.md` to the empty template (`# In Progress` / `_Nothing outstanding._`), wiping the `## Close-out sessions` history, once no item is left in `open.md`, `scheduled.md` or `claimed.md` and no `## Urgent, tracked elsewhere` pointer remains.
 
-It also runs the **weekly sweep**: when open items exist but the file's `_Last updated:` date falls outside the current ISO week, it asks the session to run `/pick-up sweep` in a background agent. That re-verifies every item and deletes only the ones with hard evidence they're done or now tracked, without starting any work. Every reconcile bumps `_Last updated:`, so the sweep runs at most once per repo per week, and only in repos you actually open.
+It also runs the **weekly sweep**: when `open.md` has open items but its `_Last updated:` date falls outside the current ISO week, it asks the session to run `/pick-up sweep` in a background agent. That re-verifies every open item and deletes only the ones with hard evidence they're done or now tracked, without starting any work. Every reconcile bumps `_Last updated:`, so the sweep runs at most once per repo per week, and only in repos you actually open.
 
-**Worktrees.** The file is gitignored and lives only in the primary checkout, so from a linked worktree (`.git` is a file) the hook resolves the primary checkout with one `git rev-parse --git-common-dir` and reads the file there; the sweep it asks for names that checkout too.
+**Worktrees.** The folder lives only in the primary checkout, so from a linked worktree the hook resolves the primary checkout from the worktree's `.git` file and syncs the folder there; the sweep it asks for names that checkout too.
 
 ### Requirements
 
-- Nothing beyond bash and `date` (`git` is only a fallback for finding the repo root and for resolving a worktree's primary checkout; no `jq`)
+- `python3` (3.9+) and `git`; no `jq`
 
 ### settings.json wiring
 
@@ -272,11 +276,10 @@ Add to `~/.claude/settings.json` (alongside any existing `SessionStart` entries 
 
 ### Behavior
 
-- Looks for `.claude/IN_PROGRESS.md` first, then repo-root `IN_PROGRESS.md` — same order `pick-up` uses.
-- Bails silently outside a git repo or if neither file exists. Cheap by construction (every fork costs ~16 ms on the work Mac): the repo root comes from a walk up for `.git`, the file is scanned in one bash read loop, the JSON is printed by bash, and the only processes are the (at most two) `date` calls for the ISO-week comparison.
-- Counts open (`- [ ]`) checklist lines and `## Urgent` pointer lines. With neither, it resets the file to the empty template (once; an already-empty file stays silent). With only urgent pointers, it stays silent and leaves the file alone.
-- With open items reconciled this ISO week, emits via `hookSpecificOutput.additionalContext` telling the assistant to mention the open-item count and offer `/pick-up` — explicitly instructed not to read the file or act on its items itself, since `pick-up` owns that flow (verification against current state, then each open item put to the user as a decision).
+- Bails silently outside a git repo, or when there is neither a `.in-progress/` folder nor a legacy file.
+- With open items in `open.md` reconciled this ISO week, emits via `hookSpecificOutput.additionalContext` telling the assistant to mention the open-item count and offer `/pick-up` — explicitly instructed not to read the file or act on its items itself, since `pick-up` owns that flow (verification against current state, then each open item put to the user as a decision).
 - With open items last reconciled before this ISO week (or never dated), asks instead for a background `/pick-up sweep` and a relay of its result. `PICK_UP_NUDGE_TODAY=YYYY-MM-DD` overrides today's date for testing.
+- Scheduled, claimed and owner records never count and never appear in the message.
 - Tests: `bash hooks/tests/pick-up-nudge.test.sh`.
 - No cooldown, unlike the hygiene nudges below — every session start in a repo with real open work should surface it, not just once a day.
 
@@ -425,12 +428,12 @@ Add to `~/.claude/settings.json` (alongside any existing `SessionStart` entries 
 - The narrative body is only as good as the assistant keeping it updated — nothing mechanically enforces that beyond the frontmatter timestamps.
 - The `ended_cleanly` semantics rest on an unverified assumption: that a `superset workspaces delete` kill doesn't also fire `SessionEnd` cleanly for terminals it kills. If it turns out `SessionEnd` *does* fire reliably there, global docs would end up marked `ended_cleanly: true` (and eventually swept) even for teardown-interrupted work — worth confirming empirically before relying on this for anything high-stakes.
 
-### Relationship to IN_PROGRESS.md
+### Relationship to `.in-progress/`
 
 Two different handoff files can legitimately coexist in a repo under `~/Dropbox/code`, with different update semantics — don't merge them:
 
 - **`.claude/.sessions/<id>.md`** (this hook family) — live, per-session, ephemeral. Gone the moment a session exits cleanly; only lingers past that if the session crashed, until the next staleness sweep. Its global mirror at `~/.claude/state/repo-sessions/<repo_key>/<id>.md` survives worktree teardown and clean exit alike (marked `ended_cleanly: true` rather than deleted), so it's the one to check via [[move-session]] after a worktree that had in-progress work is gone.
-- **`.claude/IN_PROGRESS.md`** ([[close-out]] and [[wrapup-repos]]) — a durable, reconciled log of open items across many sessions, appended-to rather than overwritten. Both skills follow close-out's reconcile rules; wrapup-repos adds decisions, ticket candidates, and code-state notes from its unattended runs. `wrapup-repos` also **reads** `.claude/.sessions/*.md` as one of its signal sources: a live doc makes it skip that repo entirely (same tier as a mid-rebase repo); a crashed session's doc feeds its "understand the direction" step, since it's the only record of what that session was doing.
+- **`.in-progress/open.md`** ([[close-out]] and [[wrapup-repos]]) — a durable, reconciled log of open items across many sessions, appended-to rather than overwritten. Both skills follow close-out's reconcile rules; wrapup-repos adds decisions, ticket candidates, and code-state notes from its unattended runs. `wrapup-repos` also **reads** `.claude/.sessions/*.md` as one of its signal sources: a live doc makes it skip that repo entirely (same tier as a mid-rebase repo); a crashed session's doc feeds its "understand the direction" step, since it's the only record of what that session was doing.
 
 ### Disabling
 
