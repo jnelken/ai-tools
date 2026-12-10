@@ -1,21 +1,42 @@
 #!/usr/bin/env python3
 """Read-only /find scan of THIS machine: memex search -> main sessions -> live check.
 
-Run on the other host through a throwaway Paradev terminal (see SKILL.md step 1b):
+Runs on any host (macOS, Linux, WSL such as the OMEN). `scan_remote.py` ships it to another host
+through a throwaway Paradev terminal, so it needs nothing deployed there but `memex` and python3:
 
-    python3 -I ~/.claude/skills/find/scripts/host_scan.py "<topic>" ["<identifier spelling>"]
+    python3 -I host_scan.py "<topic>" ["<identifier spelling>"]
 
-Prints one JSON object between FIND_BEGIN and FIND_END so a terminal read can slice it out of
-the shell noise, then FIND_EXIT=<code>. Never writes, resumes, kills or messages anything.
+Prints the result as FIND:<nnn>:<chunk>| lines (a terminal screen wraps long lines, so the JSON is
+cut into short numbered chunks that the reader sorts and joins), then FIND_EXIT=<code>. Never
+writes, resumes, kills or messages anything.
 """
+import glob
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
 
 MEMEX = ["memex", "--no-update-check"]
 FIELDS = "score,session_id,project,ts,source,snippet,rolled_up_to"
+CHUNK = 60
+
+
+def is_wsl():
+    try:
+        with open("/proc/version") as fh:
+            return "microsoft" in fh.read().lower()
+    except OSError:
+        return False
+
+
+def os_name():
+    if sys.platform == "darwin":
+        return "macos"
+    if sys.platform == "win32":
+        return "windows"
+    return "wsl" if is_wsl() else "linux"
 
 
 def run(args, timeout=90):
@@ -49,34 +70,74 @@ def session_info(session_id):
     return rows[0] if rows else {}
 
 
+def pid_alive(pid, windows_side):
+    """Windows PIDs (native Windows, or a WSL-visible C:\\Users profile) go through tasklist:
+    os.kill(pid, 0) on Windows sends CTRL_C_EVENT instead of probing."""
+    if windows_side or sys.platform == "win32":
+        exe = "tasklist" if sys.platform == "win32" else "tasklist.exe"
+        try:
+            out = subprocess.run([exe, "/FI", f"PID eq {pid}", "/NH"], capture_output=True,
+                                 text=True, timeout=20).stdout
+        except Exception:
+            return False
+        return any(str(pid) == part for line in out.splitlines() for part in line.split())
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def session_dirs():
+    """(dir, windows_side) for every Claude config home this host can see."""
+    dirs = []
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    dirs.append((os.path.join(home, "sessions"), sys.platform == "win32"))
+    if is_wsl():
+        for win in glob.glob("/mnt/c/Users/*/.claude/sessions"):
+            dirs.append((win, True))
+    return dirs
+
+
 def live_sessions():
     """sessionId -> {pid, name, status, cwd} for Claude processes that are still alive."""
     live = {}
-    base = os.path.expanduser("~/.claude/sessions")
-    try:
-        names = os.listdir(base)
-    except OSError:
-        return live
-    for name in names:
-        if not name.endswith(".json"):
-            continue
+    for base, windows_side in session_dirs():
         try:
-            with open(os.path.join(base, name)) as fh:
-                d = json.load(fh)
-            sid, pid = d.get("sessionId"), d.get("pid")
-            if not sid or not pid:
-                continue
-            os.kill(pid, 0)
-        except Exception:
+            names = os.listdir(base)
+        except OSError:
             continue
-        live[sid] = {k: d.get(k) for k in ("pid", "name", "status", "cwd")}
+        for name in names:
+            if not name.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(base, name)) as fh:
+                    d = json.load(fh)
+                sid, pid = d.get("sessionId"), d.get("pid")
+                if not sid or not pid or not pid_alive(pid, windows_side):
+                    continue
+            except Exception:
+                continue
+            live[sid] = {k: d.get(k) for k in ("pid", "name", "status", "cwd")}
     return live
+
+
+def emit(payload):
+    text = json.dumps(payload, separators=(",", ":"))
+    for i in range(0, len(text), CHUNK):
+        print(f"FIND:{i // CHUNK:03d}:{text[i:i + CHUNK]}|")
 
 
 def main():
     if len(sys.argv) < 2:
         print("usage: host_scan.py <topic> [<identifier spelling>]", file=sys.stderr)
         return 2
+    base = {"host": socket.gethostname(), "os": os_name()}
+    if not shutil.which(MEMEX[0]):
+        emit({**base, "error": "memex not found on PATH", "candidates": []})
+        return 3
     topic = sys.argv[1]
     alt = sys.argv[2] if len(sys.argv) > 2 else None
     hits = search(topic, "hybrid") + (search(alt, "lexical") if alt else [])
@@ -90,7 +151,7 @@ def main():
         c = cands.setdefault(sid, {"session_id": sid, "score": 0, "snippets": []})
         c["score"] = max(c["score"], h.get("score") or 0)
         if len(c["snippets"]) < 2:
-            c["snippets"].append((h.get("snippet") or "")[:240].replace("\n", " "))
+            c["snippets"].append((h.get("snippet") or "")[:140].replace("\n", " "))
 
     live = live_sessions()
     out = []
@@ -108,11 +169,11 @@ def main():
         )
         out.append(c)
 
-    print("FIND_BEGIN")
-    print(json.dumps({"host": socket.gethostname(), "candidates": out}))
-    print("FIND_END")
+    emit({**base, "candidates": out})
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    print(f"FIND_EXIT={code}")
+    sys.exit(code)
