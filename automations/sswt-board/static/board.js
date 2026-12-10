@@ -8,10 +8,10 @@
     data: null, fetchedAt: 0, selected: null, picks: {}, layout: null,
     token: (document.querySelector('meta[name="sswt-token"]') || {}).content || "",
   });
-  const store = (SB.store = {
+  SB.store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
-  });
+  };
 
   SB.h = function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -93,7 +93,7 @@
     },
       h("div", { class: "l1" },
         h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name)),
-      h("div", { class: "chips" }, SB.marks.chip(c), (SB.priority.on() || SB.groups?.on()) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
+      h("div", { class: "chips" }, SB.marks.chip(c), SB.snooze.chip(c), (SB.priority.on() || SB.groups?.on()) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
         (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
         h("span", { class: "spacer" }), cardButtons(c, placement)),
       SB.groups?.on() && c.role === "orchestrator" ? h("div", { class: "note" }, "Shared session") : null,
@@ -257,7 +257,7 @@
 
   const setLayout = (SB.setLayout = function (layout) {
     SB.layout = layout;
-    store.set("sswt-board-layout", layout);
+    SB.prefs.setDisplay(SB.prefs.layoutKey(), layout);
     document.querySelectorAll("#layout button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.layout === layout)));
     if (SB.priority) SB.priority.sync();
     if (SB.data) SB.render();
@@ -270,16 +270,16 @@
     const btn = document.getElementById("theme");
     btn.title = "Theme: " + t;
     btn.textContent = t === "light" ? "☀" : t === "dark" ? "☾" : "◐";
-    store.set("sswt-board-theme", t);
+    SB.prefs.setDisplay("theme", t);
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    setLayout(store.get("sswt-board-layout") || (window.innerWidth < 900 ? "rows" : "columns"));
-    setTheme(THEMES.includes(store.get("sswt-board-theme")) ? store.get("sswt-board-theme") : "auto");
+    setLayout(SB.prefs.display(SB.prefs.layoutKey()) || (window.innerWidth < 900 ? "rows" : "columns"));
+    setTheme(THEMES.includes(SB.prefs.display("theme")) ? SB.prefs.display("theme") : "auto");
     document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.layout)));
     document.getElementById("refresh").addEventListener("click", SB.refreshNow);
     document.getElementById("theme").addEventListener("click", () => {
-      const cur = store.get("sswt-board-theme") || "auto";
+      const cur = SB.prefs.display("theme") || "auto";
       setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
     });
     SB.filters.load();

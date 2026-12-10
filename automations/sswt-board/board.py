@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import collect as C
 import marks as M
+import notify as N
+import snooze as Z
 import stages as S
 import sessions as SS
 import worktrees as W
@@ -234,7 +236,10 @@ def compute(now=None):
             else:
                 latest[key] = ov
         S.save_overrides(latest)
-    M.sync(board, now, [h["name"] for h in hosts if h["ok"]], not any(b["kind"] == "github" for b in banners))
+    fresh = [h["name"] for h in hosts if h["ok"]]
+    M.sync(board, now, fresh, not any(b["kind"] == "github" for b in banners))
+    Z.sync(board, now, fresh)
+    N.check(board)
     board.update(generatedAt=now, banners=banners, hosts=hosts)
     return board
 

@@ -14,8 +14,11 @@ const checkRefresh = require('./check_refresh.cjs');
     await page.goto(process.env.BOARD_URL || 'http://127.0.0.1:8426/');
     await page.waitForFunction(() => window.SB?.data);
     assert(await page.evaluate(() => SB.data.dryRun), 'refuse to test actions on a live server');
-    // Filters and pill order persist on the (dry-run) server between runs: start from none.
-    await page.evaluate(() => { SB.filters.clear(); SB.order.reset(); });
+    // Filters, pill order and display prefs persist on the (dry-run) server between runs: start from defaults.
+    await page.evaluate(() => {
+      SB.filters.clear(); SB.order.reset(); SB.priority.set('stage'); SB.prefs.setDisplay('theme', 'auto');
+      for (const [k, v] of Object.entries({ agentwt: false, vacant: true, group: false, snoozed: false })) SB.settings.set(k, v);
+    });
     await page.waitForTimeout(700);
     await page.getByRole('button', { name: 'Rows', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.card').length > 0);

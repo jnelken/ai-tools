@@ -1,4 +1,5 @@
-"""Small JSON state files for the board: priority marks and the page's prefs (filters, pill order).
+"""Small JSON state files for the board: priority marks, snoozes, notifications sent, and the
+page's prefs (filters, pill order, and the display prefs: theme, layout, sort, the ⋯ toggles).
 
 They live next to overrides.json in ~/.claude/state/sswt-board/ ($SSWT_BOARD_STATE_DIR). Under
 dry run (SSWT_BOARD_DRY_RUN=1) each name gets a `.dry-run` suffix, so a test server never
@@ -53,6 +54,12 @@ def update(name, fn):
 
 SETS = ("host", "repo", "type")
 FLAGS = ("focus", "reap", "failed", "star")
+NAMES = ("filters", "order", "display")
+# The display pref: one object of enums and booleans. Layout is kept per width class, so the
+# narrow Superset sidebar and a wide browser window each keep their own.
+DISPLAY = {"theme": ("auto", "light", "dark"), "sort": ("stage", "priority"),
+           "layout_narrow": ("rows", "columns"), "layout_wide": ("rows", "columns"),
+           "agentwt": (True, False), "vacant": (True, False), "group": (True, False), "snoozed": (True, False)}
 
 
 def _strings(v, n=50, size=200):
@@ -62,9 +69,14 @@ def _strings(v, n=50, size=200):
 
 
 def clean_pref(name, value):
-    """The stored form of a page pref, or ValueError. Only filters and order are kept."""
+    """The stored form of a page pref, or ValueError. Only NAMES are kept."""
     if not isinstance(value, dict):
         raise ValueError("a pref is an object")
+    if name == "display":
+        for k, v in value.items():
+            if k not in DISPLAY or not any(v is x or (isinstance(x, str) and v == x) for x in DISPLAY[k]):
+                raise ValueError("unknown display pref or value")
+        return dict(value)
     if name == "order":
         if set(value) - set(SETS):
             raise ValueError("unknown order group")
@@ -89,6 +101,10 @@ def clean_pref(name, value):
 
 
 def set_pref(name, value):
+    """Store a pref; display keys merge into the saved ones (each page POSTs only what it changed)."""
     v = clean_pref(name, value)
-    update("prefs", lambda d: d.__setitem__(name, v))
-    return v
+
+    def write(d):
+        d[name] = dict(d.get(name) or {}, **v) if name == "display" else v
+        return d[name]
+    return update("prefs", write)

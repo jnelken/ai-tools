@@ -146,7 +146,9 @@ class Prefs(TempState):
         self.assertTrue(state.path("marks").endswith("/marks.json"))
 
 
-class Endpoints(TempState):
+class Served(TempState):
+    """A board server on a free port (no tests of its own)."""
+
     def setUp(self):
         super().setUp()
         server = ThreadingHTTPServer(("127.0.0.1", 0), serve.Handler)
@@ -171,6 +173,8 @@ class Endpoints(TempState):
         except urllib.error.HTTPError as e:
             return e.code
 
+
+class Endpoints(Served):
     def test_mark_checks_token_tailnet_and_key_then_stars_the_cached_board(self):
         card = worktree()
         with mock.patch.dict(board._state, {"board": board_of(card)}):

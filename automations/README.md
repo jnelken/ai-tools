@@ -575,9 +575,17 @@ Superset right-sidebar browser pane beside the orchestrator session. Root checko
   Every card carrying it shows ★, leads its lane and tops the Priority sort; "N starred" filters to
   them. A star clears itself once its cards merge (if seen open) or are gone for 10 minutes on
   fresh host data (`marks.json`).
-- **Page prefs:** the last-set filters and the pill order live on the server (`prefs.json`, via
-  `POST /api/prefs`), not in the browser; the page gets them inlined at load. Stars and prefs sit
-  in `~/.claude/state/sswt-board/` (`$SSWT_BOARD_STATE_DIR`); dry run uses `*.dry-run.json`.
+- **Star alerts:** when a starred card starts needing Jake, the server posts a macOS notification
+  (`notify.py`, via `osascript`), once per transition; `notified.json` keeps the last poll's set so a
+  restart doesn't re-alert. Dry run logs instead.
+- **Snooze:** the pane's Snooze button hides a card for 1 h, 4 h, until tomorrow 9 AM, or until its
+  stage changes (`snooze.py`, `POST /api/snooze`); Wake undoes it. A snoozed card wakes by itself
+  when it starts needing Jake. ⋯ "Show snoozed cards" shows them dimmed with 💤.
+- **Page prefs:** the last-set filters, the pill order and the display prefs (theme, Rows/Columns
+  per width class, Rows sort, the ⋯ toggles) live on the server (`prefs.json`, via
+  `POST /api/prefs`), not in the browser; the page gets them inlined at load. Stars, snoozes and
+  prefs sit in `~/.claude/state/sswt-board/` (`$SSWT_BOARD_STATE_DIR`); dry run uses
+  `*.dry-run.json`. See [ADR 0004](../adr/0004-sswt-board-server-state.md).
 
 ```sh
 ln -sf ~/.ai-tools/automations/sswt-board/com.jake.sswt-board.plist ~/Library/LaunchAgents/

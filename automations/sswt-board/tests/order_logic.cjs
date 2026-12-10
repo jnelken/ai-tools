@@ -5,19 +5,21 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 // stored: the order the server inlined into the page (#prefs); legacy: one a browser kept in localStorage.
-function load(stored, legacy) {
-  const mem = new Map(legacy ? [['sswt-board-order', JSON.stringify(legacy)]] : []);
+// display: the inlined display prefs; raw: other localStorage entries as the old page kept them.
+function load(stored, legacy, display, raw = {}) {
+  const mem = new Map([...(legacy ? [['sswt-board-order', JSON.stringify(legacy)]] : []), ...Object.entries(raw)]);
   const posts = [];
   const SB = { renders: 0, render() { this.renders++; }, token: 't', store: { get: k => mem.get(k) ?? null, set: (k, v) => mem.set(k, v) },
     filters: { typesOf: c => c.types || ['sswt'] }, marks: { on: c => !!c.star } };
   const ctx = { window: { SB }, console, JSON, localStorage: { removeItem: k => mem.delete(k) },
-    document: { getElementById: id => (id === 'prefs' ? { textContent: JSON.stringify(stored ? { order: stored } : {}) } : null) },
+    document: { getElementById: id => (id === 'prefs' ? { textContent: JSON.stringify(Object.assign(stored ? { order: stored } : {}, display ? { display } : {})) } : null) },
     setTimeout: fn => fn(), clearTimeout() {}, fetch: async (url, opts) => { posts.push([url, JSON.parse(opts.body)]); return { ok: true }; } };
   vm.createContext(ctx);
   for (const f of ['prefs.js', 'order.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../static/' + f), 'utf8'), ctx);
   return { SB, O: SB.order, mem, posts, saved: () => SB.prefs.values.order };
 }
 const card = (name, host, project, types) => ({ name, host, project, types });
+const plain = (v) => JSON.parse(JSON.stringify(v));  // the vm's objects are from another realm
 const names = (O, cards) => O.sort(cards).map(c => c.name).join('');
 
 { // nothing reordered: pill order is the usual order and the sort is a no-op
@@ -85,5 +87,22 @@ const names = (O, cards) => O.sort(cards).map(c => c.name).join('');
   const cards = [card('1', 'b', 'x'), Object.assign(card('2', 'a', 'x'), { star: true }), card('3', 'b', 'x'), Object.assign(card('4', 'b', 'x'), { star: true })];
   assert.equal(names(O, cards), '4213');
   assert.equal(names(load().O, cards), '2413');
+}
+{ // display prefs: the old localStorage keys move once (layout under this width class), bad ones dropped
+  const { SB, mem, posts } = load(null, null, undefined, { 'sswt-board-theme': 'dark', 'sswt-board-layout': 'rows',
+    'sswt-board-agentwt': '1', 'sswt-board-sort': 'bogus', 'sswt-board-vacant': 'yes' });
+  assert.deepEqual(plain(SB.prefs.values.display), { theme: 'dark', layout_wide: 'rows', agentwt: true });
+  assert.equal([...mem.keys()].filter(k => k !== 'sswt-board-order').length, 0, 'every old key is removed');
+  assert.equal(posts.length, 3, 'each key POSTs as it is set (timers fire at once here)');
+  assert.deepEqual(posts.map(p => p[1].value), [{ theme: 'dark' }, { layout_wide: 'rows' }, { agentwt: true }]);
+}
+{ // the server wins over a leftover; setting an unchanged value doesn't POST; a change POSTs that key only
+  const { SB, posts } = load(null, null, { theme: 'light', group: true }, { 'sswt-board-theme': 'dark' });
+  assert.equal(SB.prefs.display('theme'), 'light');
+  SB.prefs.setDisplay('group', true);
+  assert.equal(posts.length, 0);
+  SB.prefs.setDisplay('sort', 'priority');
+  assert.deepEqual(posts.map(p => [p[1].name, p[1].value]), [['display', { sort: 'priority' }]]);
+  assert.deepEqual(plain(SB.prefs.values.display), { theme: 'light', group: true, sort: 'priority' });
 }
 console.log('order logic ok');

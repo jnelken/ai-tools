@@ -1,28 +1,29 @@
 // sswt board: the More settings menu (the ⋯ button in the header). Display toggles live here;
-// each is a boolean in SB.settings, persisted in localStorage and mirrored in the URL
+// each is a boolean in SB.settings, kept in the server's display prefs and mirrored in the URL
 // (?agentwt=1; the URL wins on load). Add a future toggle by adding a row to TOGGLES.
 (function () {
   "use strict";
   const SB = window.SB;
   const h = SB.h;
-  const S = (SB.settings = { agentwt: false, vacant: true, group: false, open: false });
+  const S = (SB.settings = { agentwt: false, vacant: true, group: false, snoozed: false, open: false });
   const TOGGLES = [
     { key: "group", param: "group", label: "Group by worktree", hint: "Show sessions together under each target worktree" },
     { key: "vacant", param: "vacant", default: true, label: "Show worktrees without a session",
       hint: "Keep worktrees visible after their agent session ends" },
     { key: "agentwt", param: "agentwt", label: "Show agent worktrees",
       hint: "Quiet short-lived worktrees (.claude/worktrees, .claude/jobs/*/tmp, /tmp, a scratchpad). One that needs you or has a live tab always shows" },
+    { key: "snoozed", param: "snoozed", label: "Show snoozed cards", hint: "Cards snoozed from the pane; a snoozed card wakes when it needs you" },
   ];
 
   // Whether a card is on the board at all, before search and filters.
   S.shows = function (c) {
-    return (S.agentwt || !c.agent_hidden) && (S.vacant || c.kind !== "worktree");
+    return (S.agentwt || !c.agent_hidden) && (S.vacant || c.kind !== "worktree") && (S.snoozed || !c.snoozed);
   };
 
   function save() {
     const p = new URLSearchParams(location.search);
     for (const t of TOGGLES) {
-      SB.store.set("sswt-board-" + t.key, S[t.key] ? "1" : "0");
+      SB.prefs.setDisplay(t.key, S[t.key]);
       if (S[t.key] !== !!t.default) p.set(t.param, S[t.key] ? "1" : "0"); else p.delete(t.param);
     }
     const qs = p.toString();
@@ -31,7 +32,7 @@
 
   S.load = function () {
     const p = new URLSearchParams(location.search);
-    for (const t of TOGGLES) S[t.key] = p.has(t.param) ? p.get(t.param) === "1" : (SB.store.get("sswt-board-" + t.key) ?? (t.default ? "1" : "0")) === "1";
+    for (const t of TOGGLES) S[t.key] = p.has(t.param) ? p.get(t.param) === "1" : (SB.prefs.display(t.key) ?? !!t.default);
     save();
     render();
   };
@@ -48,11 +49,12 @@
     const btn = document.getElementById("settings");
     btn.setAttribute("aria-expanded", String(S.open));
     menu.hidden = !S.open;
-    const hidden = SB.data ? SB.cards().filter((c) => c.agent_hidden).length : null;
+    const n = { agentwt: SB.data ? SB.cards().filter((c) => c.agent_hidden).length : null,
+      snoozed: SB.data ? SB.cards().filter((c) => c.snoozed).length : null };
     menu.replaceChildren(h("div", { class: "menu-title" }, "More settings"), ...TOGGLES.map((t) =>
       h("label", { class: "menu-row", title: t.hint },
         h("input", { type: "checkbox", checked: S[t.key], onchange: (e) => S.set(t.key, e.target.checked) }),
-        h("span", null, t.label, t.key === "agentwt" && hidden !== null ? h("span", { class: "menu-n" }, " " + hidden) : null))));
+        h("span", null, t.label, n[t.key] != null ? h("span", { class: "menu-n" }, " " + n[t.key]) : null))));
   }
 
   S.toggle = function (open) {

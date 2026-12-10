@@ -235,8 +235,8 @@
       ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", title: label(a), "aria-label": label(a) }, ...inner(a))
       : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""), title: label(a), "aria-label": label(a),
         disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, ...inner(a)));
-    const star = SB.marks.button(c);
-    return btns.length || star ? h("div", { class: "acts" }, star, btns) : null;
+    const mine = [SB.marks.button(c), SB.snooze.button(c)].filter(Boolean);
+    return btns.length || mine.length ? h("div", { class: "acts" }, mine, btns) : null;
   }
 
   P.render = function () {

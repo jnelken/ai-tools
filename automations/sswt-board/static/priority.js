@@ -1,11 +1,10 @@
 // sswt board: the Rows sort. Stage keeps the lifecycle lanes; Priority drops them for one
 // flat list ordered by tier, then oldest activity first within a tier. Change the order by
 // editing tier() below. Columns always stays lifecycle. State: ?sort=priority (wins on
-// load) and localStorage.
+// load) and the server's display prefs (prefs.js).
 (function () {
   "use strict";
   const SB = window.SB;
-  const KEY = "sswt-board-sort";
   const P = (SB.priority = { sort: "stage" });
 
   P.TIERS = ["needs you", "blocked", "working", "idle / waiting", "reapable", "done"];
@@ -40,7 +39,7 @@
   };
 
   function save() {
-    SB.store.set(KEY, P.sort);
+    SB.prefs.setDisplay("sort", P.sort);
     const p = new URLSearchParams(location.search);
     if (P.sort === "priority") p.set("sort", "priority"); else p.delete("sort");
     const qs = p.toString();
@@ -63,7 +62,7 @@
 
   P.load = function () {
     const u = new URLSearchParams(location.search).get("sort");
-    P.sort = u === "priority" || u === "stage" ? u : SB.store.get(KEY) === "priority" ? "priority" : "stage";
+    P.sort = u === "priority" || u === "stage" ? u : SB.prefs.display("sort") === "priority" ? "priority" : "stage";
     save();
     P.sync();
   };

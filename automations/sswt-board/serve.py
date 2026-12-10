@@ -9,7 +9,8 @@ GET  /api/action/preview   ?workspaceId=&action=  what an action would run; Reap
 POST /api/action           {workspaceId, action, token, letters?, hash?}
 POST /api/refresh          {token}  collect fresh host snapshots
 POST /api/mark             {token, key, on, label?}  star or unstar a card key (marks.py)
-POST /api/prefs            {token, name, value}  remember the page's filters or pill order (state.py)
+POST /api/prefs            {token, name, value}  remember a page pref: filters, order, display (state.py)
+POST /api/snooze           {token, id, on, until?}  hide a card until a time, or until its stage changes
 
 Bound to 127.0.0.1. Host and Origin are checked so another web page can't drive it or
 DNS-rebind to it. Reached through *.ts.net (Tailscale Serve) the page is read-only: actions
@@ -33,6 +34,7 @@ sys.path.insert(0, HERE)
 import actions  # noqa: E402
 import board  # noqa: E402
 import marks  # noqa: E402
+import snooze  # noqa: E402
 import state  # noqa: E402
 
 STATIC = os.path.join(HERE, "static")
@@ -128,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/action", "/api/refresh", "/api/mark", "/api/prefs"):
+        if path not in ("/api/action", "/api/refresh", "/api/mark", "/api/prefs", "/api/snooze"):
             return self._send(404, {"error": "not found"})
         if self._tailnet() or not self._write_allowed():
             return self._send(403, {"error": "actions are refused here (read-only over the tailnet)"})
@@ -143,7 +145,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "error": str(e)})
         if not self._token_ok(payload.get("token")):
             return self._send(403, {"ok": False, "error": "bad token; reload the page"})
-        if path in ("/api/mark", "/api/prefs"):
+        if path in ("/api/mark", "/api/prefs", "/api/snooze"):
             return self._send(*save_state(path, payload))
         if path == "/api/refresh":
             data, err = board.refresh_now()
@@ -166,23 +168,32 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def prefs_json():
-    """The saved filters and pill order, inlined into the page; `<` escaped for the script tag."""
+    """The saved page prefs (filters, pill order, display), inlined into the page; `<` escaped for the script tag."""
     prefs = state.load("prefs")
-    return json.dumps({k: prefs[k] for k in ("filters", "order") if k in prefs}).replace("<", "\\u003c")
+    return json.dumps({k: prefs[k] for k in state.NAMES if k in prefs}).replace("<", "\\u003c")
 
 
 def save_state(path, payload):
-    """(status, body) for /api/mark and /api/prefs. Both only change the board's own state files."""
+    """(status, body) for /api/mark, /api/prefs and /api/snooze. They only change the board's own
+    state files, then mark the cached board at once; the next poll does the same."""
     try:
         if path == "/api/prefs":
             return 200, {"ok": True, "value": state.set_pref(str(payload.get("name") or ""), payload.get("value"))}
-        data = marks.set_mark(payload.get("key"), payload.get("on") is True, payload.get("label"))
+        if path == "/api/snooze":
+            with board._cond:
+                card = board.find_card(str(payload.get("id") or ""))
+            data = snooze.set_snooze(payload.get("id"), payload.get("on") is True, payload.get("until"), card)
+        else:
+            data = marks.set_mark(payload.get("key"), payload.get("on") is True, payload.get("label"))
     except ValueError as e:
         return 400, {"ok": False, "error": str(e)}
-    with board._cond:  # star the cached board now; the next poll does the same
-        if board._state["board"] is not None:
-            marks.apply(board._state["board"], data)
-    return 200, {"ok": True, "marks": sorted(data)}
+    with board._cond:
+        cached = board._state["board"]
+        if cached is not None and path == "/api/snooze":
+            snooze.apply(cached, data, time.time())
+        elif cached is not None:
+            marks.apply(cached, data)
+    return 200, {"ok": True, "keys": sorted(data)}
 
 
 class BoardServer(ThreadingHTTPServer):
