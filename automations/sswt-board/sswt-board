@@ -4,12 +4,19 @@
     sswt-board set <session|terminal|workspace|branch> <column> [--reason TEXT] [--ttl 24h]
     sswt-board clear <session|terminal|workspace|branch>
     sswt-board list [--json]
+    sswt-board star <CON-123 | owner/repo#12 | branch | session:<terminal id>>
+    sswt-board unstar <key>
+    sswt-board stars [--json]
 
 An override pins a card to a column (shown with ✋) until its derived stage changes from what
 it was when the override was set, or the TTL passes, whichever comes first. The board server
 records the derived stage on its next poll. Columns: planning, prepr, implementing, pr_open,
 postpr, queued, posted, merged (or their labels, e.g. "PR open").
 Writes ~/.claude/state/sswt-board/overrides.json ($SSWT_BOARD_OVERRIDES).
+
+A star (★) floats every card carrying that ticket, PR, branch or session to the top of the
+board. It clears itself once that work is merged or gone (marks.py). Writes marks.json in
+~/.claude/state/sswt-board/ ($SSWT_BOARD_STATE_DIR); the board shows it on its next poll.
 """
 import argparse
 import json
@@ -19,7 +26,9 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import marks as M  # noqa: E402
 import stages as S  # noqa: E402
+import state  # noqa: E402
 
 
 def parse_ttl(text):
@@ -50,7 +59,12 @@ def main(argv=None):
     p.add_argument("key")
     p = sub.add_parser("list", help="show current overrides")
     p.add_argument("--json", action="store_true")
+    for name, text in (("star", "mark a ticket, PR, branch or session as priority"), ("unstar", "drop a star")):
+        sub.add_parser(name, help=text).add_argument("key")
+    sub.add_parser("stars", help="show current stars").add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    if a.cmd in ("star", "unstar", "stars"):
+        return stars(ap, a)
 
     data = S.load_overrides()
     now = time.time()
@@ -77,6 +91,26 @@ def main(argv=None):
             since = ov.get("derived_at_set") or "(next poll)"
             print(f"{key}  →  {S.LABELS.get(ov.get('column'), ov.get('column'))}  · derived at set: {since} · {exp}"
                   + (f" · {ov['reason']}" if ov.get("reason") else ""))
+    return 0
+
+
+def stars(ap, a):
+    if a.cmd == "stars":
+        data = state.load(M.NAME)
+        if a.json:
+            print(json.dumps(data, indent=2, sort_keys=True))
+        for key in sorted(data) if not a.json else []:
+            print(("★ " + key) + ("" if data[key].get("seen") else "  (no card yet)"))
+        if not data and not a.json:
+            print("no stars")
+        return 0
+    try:
+        key = M.parse(a.key)
+    except ValueError as e:
+        ap.error(str(e))
+    had = key in state.load(M.NAME)
+    M.set_mark(key, a.cmd == "star")
+    print(("★ " if a.cmd == "star" else "☆ ") + key + ("" if had != (a.cmd == "star") else " (unchanged)"))
     return 0
 
 

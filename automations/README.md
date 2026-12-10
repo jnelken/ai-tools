@@ -570,6 +570,14 @@ Superset right-sidebar browser pane beside the orchestrator session. Root checko
 - **Overrides:** `sswt-board set <workspace|branch> <column> [--reason …] [--ttl 24h]`, `clear`,
   `list`. An override shows ✋ until the derived stage moves off what it was when set, or the TTL
   passes (`~/.claude/state/sswt-board/overrides.json`).
+- **Priority stars:** the pane's Priority button (or `sswt-board star <CON-123 | owner/repo#12 |
+  branch | session:<terminal id>>`, `unstar`, `stars`) stars a session, worktree, PR or ticket.
+  Every card carrying it shows ★, leads its lane and tops the Priority sort; "N starred" filters to
+  them. A star clears itself once its cards merge (if seen open) or are gone for 10 minutes on
+  fresh host data (`marks.json`).
+- **Page prefs:** the last-set filters and the pill order live on the server (`prefs.json`, via
+  `POST /api/prefs`), not in the browser; the page gets them inlined at load. Stars and prefs sit
+  in `~/.claude/state/sswt-board/` (`$SSWT_BOARD_STATE_DIR`); dry run uses `*.dry-run.json`.
 
 ```sh
 ln -sf ~/.ai-tools/automations/sswt-board/com.jake.sswt-board.plist ~/Library/LaunchAgents/

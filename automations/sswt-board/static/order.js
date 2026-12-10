@@ -2,22 +2,23 @@
 // its pills 1..n; drag a pill (or focus it and press Alt+←/→) to reorder it within its group.
 // A group Jake has reordered also sorts the cards: host, then repo, then type, each by pill
 // number, ahead of the usual order (Priority still sorts by tier first). A group never
-// reordered doesn't affect the sort. The order is remembered in localStorage.
+// reordered doesn't affect the sort. Starred cards (marks.js) always lead. The order is kept
+// on the server (prefs.js).
 (function () {
   "use strict";
   const SB = window.SB;
-  const KEY = "sswt-board-order";
+  const KEY = "sswt-board-order";  // the old localStorage key, moved to the server once
   const KINDS = ["host", "repo", "type"];
   const O = (SB.order = { saved: { host: [], repo: [], type: [] } });
   let drag = null;
 
   O.load = function () {
     try {
-      const raw = JSON.parse(SB.store.get(KEY) || "{}") || {};
+      const raw = SB.prefs.get("order", KEY) || {};
       for (const k of KINDS) O.saved[k] = Array.isArray(raw[k]) ? raw[k].filter((v) => typeof v === "string") : [];
     } catch (e) { for (const k of KINDS) O.saved[k] = []; }
   };
-  function save() { SB.store.set(KEY, JSON.stringify(O.saved)); }
+  function save() { SB.prefs.set("order", Object.assign({}, O.saved)); }
 
   O.any = () => KINDS.some((k) => O.saved[k].length);
 
@@ -57,7 +58,8 @@
     return rank("host", a.host) - rank("host", b.host) || rank("repo", a.project) - rank("repo", b.project)
       || (O.saved.type.length ? typeRank(a) - typeRank(b) : 0);
   };
-  O.sort = (cards) => (O.any() ? cards.slice().sort(O.cmp) : cards);
+  const star = (c) => (SB.marks.on(c) ? 0 : 1);
+  O.sort = (cards) => cards.slice().sort((a, b) => star(a) - star(b) || O.cmp(a, b));
 
   function mark(el, side) { if (side) el.dataset.drop = side; else delete el.dataset.drop; }
 

@@ -8,11 +8,10 @@
     data: null, fetchedAt: 0, selected: null, picks: {}, layout: null,
     token: (document.querySelector('meta[name="sswt-token"]') || {}).content || "",
   });
-  const store = {
+  const store = (SB.store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } },
-  };
-  SB.store = store;
+  });
 
   SB.h = function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
@@ -46,18 +45,16 @@
     return SB.cards().find((c) => c.id === id) || (SB.data?.worktrees || []).find(w => w.id === id) || null;
   };
 
-  function statusOf(c) {
+  const statusOf = (SB.statusOf = function (c) {
     const states = (c.terminals || []).map((t) => t.state).filter(Boolean);
     if (c.needs_jake && c.needs_jake.length) return ["asked you", "asked"];
     if (states.includes("blocked")) return ["blocked", "blocked"];
     if (states.includes("working") || states.includes("starting")) return ["working", "working"];
     if (states.includes("idle")) return ["idle", ""];
     return ["no agent", ""];
-  }
-  SB.statusOf = statusOf;
+  });
 
-  const ACTION_LABEL = { focus: "Focus", reap: "Reap", release: "Release", post_pr: "/post-pr", clear_hold: "Clear hold", open_pr: "Open PR" };
-  SB.ACTION_LABEL = ACTION_LABEL;
+  const ACTION_LABEL = (SB.ACTION_LABEL = { focus: "Focus", reap: "Reap", release: "Release", post_pr: "/post-pr", clear_hold: "Clear hold", open_pr: "Open PR" });
 
   // The card's stage action (Reap, Release, /post-pr, Open PR, Clear hold) plus a neutral
   // Focus whenever the card has a workspace to open (worktree cards open their root's).
@@ -86,7 +83,7 @@
     const [status, scls] = statusOf(c);
     const needs = (c.needs_jake || []).length > 0;
     const qs = (c.decisions && c.decisions.questions) || [];
-    const cls = ["card", needs ? "needs" : c.manual ? "manual" : "", SB.selected === c.id ? "selected" : "", c.stale ? "stale" : ""].join(" ");
+    const cls = ["card", needs ? "needs" : c.manual ? "manual" : "", SB.marks.on(c) ? "starred" : "", SB.selected === c.id ? "selected" : "", c.stale ? "stale" : ""].join(" ");
     const note = needs && !qs.length ? h("div", { class: "note red" }, c.ask_user ? "Question: " + c.ask_user : c.needs_jake.join(" · "))
       : c.manual ? h("div", { class: "note purple" }, "✋ held in " + (c.column_label || c.column) + (c.manual.reason ? ": " + c.manual.reason : ""))
       : null;
@@ -96,7 +93,7 @@
     },
       h("div", { class: "l1" },
         h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name)),
-      h("div", { class: "chips" }, (SB.priority.on() || SB.groups?.on()) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
+      h("div", { class: "chips" }, SB.marks.chip(c), (SB.priority.on() || SB.groups?.on()) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
         (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
         h("span", { class: "spacer" }), cardButtons(c, placement)),
       SB.groups?.on() && c.role === "orchestrator" ? h("div", { class: "note" }, "Shared session") : null,
@@ -137,7 +134,7 @@
   }
 
   function counts(cards) {
-    return { total: cards.length, failed: cards.filter(c => c.turn_failed).length, needs_jake: cards.filter((c) => (c.needs_jake || []).length).length,
+    return { total: cards.length, starred: cards.filter(SB.marks.on).length, failed: cards.filter(c => c.turn_failed).length, needs_jake: cards.filter((c) => (c.needs_jake || []).length).length,
       reapable: SB.groups?.on() ? SB.groups.partition(cards).filter(g => g.item?.actions.includes("reap")).length : cards.filter((c) => (c.actions || []).includes("reap")).length, manual: cards.filter((c) => c.manual).length };
   }
 
@@ -153,6 +150,7 @@
       refresh);
     const n = counts(SB.base);
     document.getElementById("counts").replaceChildren(...[
+      toggle("star", n.starred, " starred", "amber", "the starred (priority) cards"),
       toggle("focus", n.needs_jake, " need you", "red", "the cards that need you"),
       toggle("failed", n.failed, n.failed === 1 ? " failed turn" : " failed turns", "red", "sessions whose last turn failed"),
       toggle("reap", n.reapable, " reapable", "green", "the cards offering Reap"),
@@ -257,14 +255,13 @@
     }
   };
 
-  function setLayout(layout) {
+  const setLayout = (SB.setLayout = function (layout) {
     SB.layout = layout;
     store.set("sswt-board-layout", layout);
     document.querySelectorAll("#layout button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.layout === layout)));
     if (SB.priority) SB.priority.sync();
     if (SB.data) SB.render();
-  }
-  SB.setLayout = setLayout;
+  });
 
   const THEMES = ["auto", "light", "dark"];
   function setTheme(t) {

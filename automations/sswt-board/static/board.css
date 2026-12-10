@@ -104,6 +104,8 @@ a { color: inherit; }
 .card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .card.needs { border-color: var(--red); }
 .card.manual { border-color: var(--purple); }
+.card.starred { box-shadow: inset 3px 0 0 var(--amber); }
+.card.starred.selected { box-shadow: 0 0 0 2px var(--accent), inset 3px 0 0 var(--amber); }
 .card.selected { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); }
 .card.stale { opacity: .7; }
 .card .l1 { min-width: 0; }
@@ -118,6 +120,7 @@ a { color: inherit; }
 .chip.g { background: var(--green-soft); color: var(--green); } .chip.r { background: var(--red-soft); color: var(--red); }
 .chip.a { background: var(--amber-soft); color: var(--amber); } .chip.b { background: var(--accent-soft); color: var(--accent); }
 .chip.p { background: var(--purple-soft); color: var(--purple); }
+.chip.star { background: var(--amber-soft); color: var(--amber); font-weight: 600; }
 .spacer { flex: 1 1 auto; }
 .btn { padding: 3px 9px; border-radius: var(--r-sm); font-size: 11px; font-weight: 600; border: 1px solid var(--line); background: transparent; color: var(--text); white-space: nowrap; text-decoration: none; display: inline-block; }
 .btn.reap { border-color: var(--purple); background: var(--purple-soft); color: var(--purple); }
@@ -172,9 +175,12 @@ a { color: inherit; }
 .reply-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sendbar { display: flex; align-items: center; gap: 6px; }
 .sendbar .hint { flex: 1 1 auto; font-size: 10.5px; color: var(--muted); }
-.acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; container-type: inline-size; }
+.acts { position: relative; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; container-type: inline-size; }
 .acts .btn { display: inline-flex; align-items: center; gap: 5px; }
 .acts .ico { font-size: 12px; line-height: 1; }
+.acts .btn.star.on .ico { color: var(--amber); }
+.acts .mark-wrap { position: static; } /* the star menu hangs from the row's right edge */
+.mark-menu { text-align: left; }
 @container (max-width: 270px) { .acts .lbl { display: none; } .acts .btn { padding: 3px 8px; } .acts .ico { font-size: 13px; } }
 .confirm { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line); }
 .gate { display: flex; gap: 6px; font-family: var(--mono); font-size: 11px; align-items: baseline; }

@@ -39,8 +39,9 @@ module.exports = async function (page) {
   await page.reload();
   await page.waitForFunction(() => SB.data && SB.filters.failed);
   assert.equal(await page.locator('.card').count(), 2);
-  assert(await page.evaluate(() => JSON.parse(localStorage.getItem('sswt-board-filters')).failed));
-  await page.evaluate(() => history.replaceState(null, '', location.pathname));
+  assert(await page.evaluate(() => SB.prefs.values.filters.failed));
+  await page.waitForTimeout(700); // the debounced POST to api/prefs lands
+  await page.evaluate(() => { history.replaceState(null, '', location.pathname); localStorage.clear(); }); // the server remembers, not the browser
   await page.reload();
   await page.waitForFunction(() => SB.data && SB.filters.failed);
   const remote = page.locator('#fchips').getByRole('button', { name: 'jake2', exact: true });

@@ -1,0 +1,77 @@
+// sswt board: priority stars (★). The pane's Priority button opens a menu of the keys this card
+// can be starred by (this session, its worktree, its PR, its ticket; marks.py keys_of). A starred
+// key stars every card carrying it: they lead their lane and the Priority sort (order.js,
+// priority.js), show a ★ chip, and count in the "N starred" header toggle. The page updates
+// at once and POSTs api/mark; the server clears a star once its work is merged or gone.
+(function () {
+  "use strict";
+  const SB = window.SB;
+  const h = SB.h;
+  const M = (SB.marks = { openFor: null, busy: false, error: null });
+
+  M.on = (c) => !!(c && c.starred && c.starred.length);
+
+  function everyCard() {
+    return SB.data ? SB.cards().concat(SB.data.worktrees || []) : [];
+  }
+
+  // Star or unstar `key` on every loaded card that carries it.
+  function paint(key, on) {
+    for (const c of everyCard()) {
+      if (!(c.mark_keys || []).some((k) => k.key === key)) continue;
+      const rest = (c.starred || []).filter((k) => k !== key);
+      c.starred = on ? rest.concat(key) : rest;
+    }
+  }
+
+  M.toggle = async function (key, on, label) {
+    if (M.busy || SB.data?.readOnly) return;
+    M.busy = true;
+    M.error = null;
+    paint(key, on);
+    SB.render();
+    try {
+      const r = await fetch("api/mark", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: SB.token, key, on, label }) });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error || r.status);
+    } catch (e) {
+      paint(key, !on);
+      M.error = "Star not saved: " + e.message;
+    } finally {
+      M.busy = false;
+      SB.render();
+    }
+  };
+
+  // The pane's Priority button and, while open, its menu of keys.
+  M.button = function (c) {
+    const keys = c.mark_keys || [];
+    if (!keys.length) return null;
+    const on = M.on(c);
+    const open = M.openFor === c.id;
+    const label = on ? "Priority (starred)" : "Mark as priority";
+    const btn = h("button", { type: "button", class: "btn star" + (on ? " on" : ""), title: label, "aria-label": label,
+      "aria-haspopup": "true", "aria-expanded": String(open), disabled: !!SB.data?.readOnly,
+      onclick: (e) => { e.stopPropagation(); M.openFor = open ? null : c.id; M.error = null; SB.pane.render(); } },
+      h("span", { class: "ico", "aria-hidden": "true" }, on ? "★" : "☆"), h("span", { class: "lbl" }, "Priority"));
+    const menu = open ? h("div", { class: "menu mark-menu", role: "group", "aria-label": "Star this card by" },
+      h("div", { class: "menu-title" }, "Star by"),
+      keys.map((k) => h("label", { class: "menu-row" },
+        h("input", { type: "checkbox", checked: (c.starred || []).includes(k.key), disabled: M.busy,
+          onchange: (e) => M.toggle(k.key, e.target.checked, k.label) }),
+        h("span", null, k.label))),
+      M.error ? h("div", { class: "note red" }, M.error) : null) : null;
+    return h("span", { class: "menu-wrap mark-wrap" }, btn, menu);
+  };
+
+  // The card's ★ chip.
+  M.chip = (c) => (M.on(c) ? h("span", { class: "chip star", title: "Priority: " + c.starred.join(", ") }, "★") : null);
+
+  document.addEventListener("click", (e) => {
+    if (M.openFor && !e.target.closest(".mark-wrap")) { M.openFor = null; SB.pane.render(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && M.openFor) { e.stopPropagation(); M.openFor = null; SB.pane.render(); }
+  }, true);
+})();

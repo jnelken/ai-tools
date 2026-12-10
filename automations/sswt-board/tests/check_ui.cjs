@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const checkFailedFilter = require('./check_failed_filter.cjs');
+const checkMarks = require('./check_marks.cjs');
 const checkOrder = require('./check_order.cjs');
 const checkRefresh = require('./check_refresh.cjs');
 (async () => {
@@ -13,6 +14,9 @@ const checkRefresh = require('./check_refresh.cjs');
     await page.goto(process.env.BOARD_URL || 'http://127.0.0.1:8426/');
     await page.waitForFunction(() => window.SB?.data);
     assert(await page.evaluate(() => SB.data.dryRun), 'refuse to test actions on a live server');
+    // Filters and pill order persist on the (dry-run) server between runs: start from none.
+    await page.evaluate(() => { SB.filters.clear(); SB.order.reset(); });
+    await page.waitForTimeout(700);
     await page.getByRole('button', { name: 'Rows', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.card').length > 0);
     const counts = await page.evaluate(() => ({ api: SB.base.length, dom: document.querySelectorAll('.card').length }));
@@ -178,6 +182,7 @@ const checkRefresh = require('./check_refresh.cjs');
     await checkOrder(page);
     await checkFailedFilter(page);
     await checkRefresh(page);
+    await checkMarks(page);
     assert.deepEqual(errors, []);
     console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows/Columns, failed-turn filters and wrapped cards');
   } finally { await browser.close(); }

@@ -1,7 +1,7 @@
-// Numbered filter pills: drag and keyboard reorder, persistence, and the card sort they drive.
+// Numbered filter pills: drag and keyboard reorder, server-side persistence, and the card sort they drive.
 const assert = require('node:assert/strict');
 module.exports = async function (page) {
-  await page.evaluate(() => { if (SB.selected) SB.pane.close(); SB.priority.set('stage'); localStorage.removeItem('sswt-board-order'); SB.order.load(); SB.render(); });
+  await page.evaluate(() => { if (SB.selected) SB.pane.close(); SB.priority.set('stage'); SB.order.reset(); });
   const pills = kind => page.evaluate(k => [...document.querySelectorAll(`#fchips .fchip[data-okind="${k}"]`)]
     .map(b => b.querySelector('.fnum').textContent + b.dataset.okey), kind);
   const hosts = await pills('host');
@@ -11,8 +11,10 @@ module.exports = async function (page) {
   await page.locator(`#fchips .fchip[data-okind="host"][data-okey="${second}"]`)
     .dragTo(page.locator(`#fchips .fchip[data-okind="host"][data-okey="${first}"]`), { targetPosition: { x: 2, y: 8 } });
   assert.deepEqual((await pills('host')).slice(0, 2), ['1' + second, '2' + first], 'drag moves the pill and renumbers');
-  const rank = await page.evaluate(() => JSON.parse(localStorage.getItem('sswt-board-order')).host);
+  const rank = await page.evaluate(() => SB.prefs.values.order.host);
   assert.equal(rank[0], second);
+  await page.waitForTimeout(700); // the debounced POST to api/prefs lands
+  await page.evaluate(() => localStorage.clear()); // the order comes back from the server
   await page.reload();
   await page.waitForFunction(() => SB.data);
   assert.equal((await pills('host'))[0], '1' + second, 'the order survives a reload');
