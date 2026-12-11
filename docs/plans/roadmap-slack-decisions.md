@@ -1,5 +1,7 @@
 # Roadmap Slack decisions and scheduling
 
+> **Machines:** personal — Slackagent lives in the personal code dir
+
 ## Status
 
  Implementation and focused verification complete; deployment is being coordinated with the live Slackagent session.

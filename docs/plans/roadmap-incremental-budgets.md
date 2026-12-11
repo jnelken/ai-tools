@@ -1,5 +1,7 @@
 # Incremental roadmap work and budget visibility
 
+> **Machines:** personal — advance-roadmap runs only on personal machines
+
 ## Status
 
 The bounded execution implementation was deployed November 11, 2026. Its first monitored run was paused after finding conflicting workspace-prompt wording; the two interrupted sessions and partial branches were retained. A prompt fix and the newly requested quota-driven scheduler are in development. Shared quota ceilings are unchanged. This is separate from the active shadow scheduler rollout, which remains observation-only while quota-driven scheduling is enabled.

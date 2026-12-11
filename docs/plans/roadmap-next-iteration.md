@@ -1,5 +1,7 @@
 # Next iteration of advance-roadmap
 
+> **Machines:** personal — advance-roadmap runs only on personal machines
+
 ## Status
 
 Durable recovery and the shadow controller are deployed. Automatic rollout and archival are enabled, with the required observation gates. The live 10:30 AM / 3:30 PM Eastern job retains authority until pilot promotion; its November 10 morning run was temporarily held at Jake's request during final verification.

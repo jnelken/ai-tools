@@ -8,3 +8,4 @@ Accepted decisions explain intent, alternatives, and consequences. Operational i
 | [0002: Machine layer for development instructions](0002-machine-layer.md) | Accepted | 2026-11-13 |
 | [0003: One `.in-progress/` folder per repository, one file per list](0003-in-progress-folder.md) | Accepted | 2026-12-10 |
 | [0004: sswt board keeps its page state on the server](0004-sswt-board-server-state.md) | Accepted | 2026-12-10 |
+| [0005: Plan docs declare which machines can act on them](0005-machine-scoped-plan-threads.md) | Accepted | 2026-12-11 |

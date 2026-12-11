@@ -68,18 +68,29 @@ If `open.md` is missing or has no open items, check for running plan docs before
 reconstruct a to-do list from `git log` either. If neither source has open items, say so plainly
 and offer to survey the repo instead, and let the user decide.
 
-Also inspect `docs/plans/*.md` (top-level Markdown files only; exclude `archive/`). Read each
-file's `## Open threads` section and collect its unchecked `- [ ]` items. Present these beside
-the `open.md` items, with the source plan path for each. If `open.md` has no items, these plan
-threads still form a valid pickup list. Keep the plan docs as their own source of truth;
-reconcile them when an item is answered or moved, rather than copying them into `open.md`.
+Then collect the running plan threads this machine can act on:
 
-Also inspect top-level `~/.claude/plans/*.md` files whose modification time is within the last
-7 days. Read their `## Open threads` sections and collect unchecked `- [ ]` items alongside
-the repo items, with each source path. Offer in the plan to copy a relevant harness plan into
-the target repo's `docs/plans/` so it survives outside the harness. If accepted, make that
-copy the first action after the user's reply, before resuming work. Do not include older
-harness plan files.
+```bash
+python3 ~/.ai-tools/skills/pick-up/scripts/plan_threads.py --workspace "$PWD"
+```
+
+It lists the unchecked `- [ ]` items under `## Open threads` in the repo's top-level
+`docs/plans/*.md` (never `archive/`) and in top-level `~/.claude/plans/*.md` files modified in
+the last 7 days, each with its plan path and line. It leaves out plans and threads scoped to
+other machines: a `**Machines:**` line in a plan's preamble, or a `[work]`, `[personal]` or
+`[on <host>]` tag on a thread (see `instructions/reference/plan-files.md`; ADR 0005). Plan docs
+are committed, so a scoped thread still surfaces on a machine that can act on it.
+
+**Its `threads` list is the complete set of plan threads.** Read a listed plan for context, but
+never mention, verify or edit a plan or thread the script left out, the same rule as
+`scheduled.md`. Present the listed threads beside the `open.md` items, each with its plan path.
+If `open.md` has no items, these plan threads still form a valid pickup list. Keep the plan docs
+as their own source of truth; reconcile them when an item is answered or moved, rather than
+copying them into `open.md`.
+
+For each harness plan in the list, offer to copy it into the target repo's `docs/plans/` so it
+survives outside the harness. If accepted, make that copy the first action after the user's
+reply, before resuming work.
 
 Both [[close-out]] and [[wrapup-repos]] write `open.md`. Items under `## Ticket candidates`
 are work to *file* in Linear, not to execute — offer to file them rather than planning
@@ -231,13 +242,11 @@ isn't in the current ISO week. The job is to keep `open.md` honest, not to resum
   urgent-pointer exception). Anything that takes judgment stays exactly as written. That includes
   every `## Decisions needed` item, unless the evidence shows the decision was made and acted on,
   because only the human resolves a decision. Leave `## Ticket candidates` for close-out to file.
-- **Plan threads are report-only.** Inspect unchecked items under `## Open threads` in top-level
-  `docs/plans/*.md` files, excluding `archive/`. Flag only threads with hard evidence that they
-  are done or tracked (for example, a merged commit or linked ticket/open PR); include the
-  evidence. Do not edit or remove plan threads and do not flag items based on inference.
-- **Recent harness plans:** inspect top-level `~/.claude/plans/*.md` files modified in the last
-  7 days for unchecked `## Open threads`. This unattended mode cannot offer or copy them; only
-  flag a thread when hard evidence shows it's done or tracked, and include that evidence.
+- **Plan threads are report-only.** Take them from step 2's `plan_threads.py` list (repo plans
+  and recent harness plans, minus those scoped to other machines). Flag only threads with hard
+  evidence that they are done or tracked (for example, a merged commit or linked ticket/open PR);
+  include the evidence. Do not edit or remove plan threads, do not flag items based on inference,
+  and do not offer or copy harness plans in this unattended mode.
 - **Write per step 5**, with one difference: set `_Last updated: <date +%F> (pick-up sweep)_` and
   append `- <date> — $CLAUDE_CODE_SESSION_ID (pick-up sweep)` to `## Close-out sessions` **even
   when nothing was removed**. That date is how the hook knows this week's sweep ran. Then run

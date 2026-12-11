@@ -2,6 +2,8 @@
 
 > **Suggested execution:** Sonnet with high reasoning — the Slack announcement and internal-tools merge queue must remain ordered and recoverable. Step up to Opus for unresolved concurrency or delivery semantics; step down to Haiku for mechanical documentation.
 
+> **Machines:** work — #pr-review posting and the internal-tools merge queue run on work Macs
+
 ## Status
 
 The work profile already authorized #pr-review announcements, but the former post-pr skill and batch flusher excluded Concentro-Inc/internal-tools. PR #189 is already merged and Slack search found no announcement; the review flusher accepts only open PRs.

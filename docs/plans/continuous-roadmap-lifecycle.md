@@ -1,5 +1,7 @@
 # Continuous roadmap lifecycle
 
+> **Machines:** personal — advance-roadmap runs only on personal machines
+
 ## Status
 Implementation and isolated validation complete; live observation follows deployment.
 

@@ -1,5 +1,7 @@
 # No-item reporting
 
+> **Machines:** personal — advance-roadmap and Slackagent run only on personal machines
+
 ## Status
 Reconciled with newer main: preserve its static redacted webhook fallback. The separate Slackagent checkout is unavailable on this machine, so its rendering was not exercised.
 
