@@ -39,7 +39,7 @@ Before telling me UI work is ready, done or ready to QA, whether you built it or
 
 ## Secrets and `.env` files
 
-Env-var secrets come from local, git-ignored `.env` files (the 1Password vault `ENV` is the source of truth). Never print values. **On an agent host (jake2, any Mac driven remotely), never run `op`**: it needs Touch ID at the keyboard and only times out; ask Jake to run `zsh-secrets scratch pull <NAME>` instead. Read `~/.ai-tools/instructions/reference/secrets-env.md` before pulling, rotating, moving or writing any secret.
+Worktrees and agent hosts use local, git-ignored `.env` files. 1Password Environments are authoritative for mapped names, and the `ENV` vault holds unmigrated entries. Never print values. **On an agent host (jake2, any Mac driven remotely), never run `op`**. Ask Jake to run `zsh-secrets scratch pull <NAME>` on his workstation, with `--environment` when the name has distinct sources. Read `~/.ai-tools/instructions/reference/secrets-env.md` before pulling, rotating, moving or writing any secret.
 
 ## Launching Claude from a script or another agent
 
