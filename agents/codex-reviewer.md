@@ -17,6 +17,7 @@ Expect these inputs from the caller:
 - Effort: `high` or `medium`.
 - Lens/focus text, which may be empty.
 - Optional "do not re-report" lines.
+- Optional hard constraints: the caller's safety rules, such as commands not to run, files not to read or systems not to touch.
 - Lens label for the log filename (use a filename-safe label).
 
 Run from the worktree (`cd <path>`). Set `LOG="$(git rev-parse --git-dir)/peer-review-<label>.log"` and resolve its directory to an absolute path for the returned `log:`. Set `REVIEW_EFFORT` to the caller's requested effort (default `high`). Resolve the `gpt-latest-sol` alias before every review:
@@ -28,7 +29,8 @@ REVIEW_MODEL=$(python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/peer-review/scr
 The resolver selects the newest current Sol advertised by the Codex model picker. If lookup fails, return `status: failed` with the resolver error and skip the review. The launch passes the resolved model ID explicitly so the everyday Codex default cannot select another model.
 
 Choose the scope or prompt and put its arguments in the Bash array `REVIEW_ARGS`:
-- Without focus or exclusion lines, use `--base <branch>` for base scope or `--uncommitted` for uncommitted scope.
+- **Hard constraints always mean the prompt form, with the constraints first.** Codex never sees the caller's instructions, only this prompt. Start it with "Hard constraints for this review. Obey every one, even to verify a finding; if a check would need a forbidden action, report the finding unverified instead: <constraints, one per line>." Then add the scope sentence and the focus described below. Without this, Codex runs with the full access in `~/.codex/config.toml` and none of the caller's rules (api#1903, 2026-12-10: it read `.env` and ran `initdb` and `tsx` that the caller had forbidden). These rules are advisory, not a sandbox, so list any constrained action Codex took anyway under `side_effects:`.
+- Without focus, exclusion lines or constraints, use `--base <branch>` for base scope or `--uncommitted` for uncommitted scope.
 - `--base <branch>` cannot be combined with a positional prompt (CLI errors). If focus text or do-not-re-report lines are present, drop `--base` and pass the prompt: "Review the changes on this branch relative to the merge-base with origin/<base>. Focus especially on: <focus>. <do-not-re-report lines>. Also report anything else you find." Normalize an existing `origin/` prefix so the remote ref is not doubled.
 - `--uncommitted` is ALSO mutually exclusive with a positional prompt (`the argument '--uncommitted' cannot be used with '[PROMPT]'`, exit 2). With focus or exclusion lines on uncommitted scope, drop `--uncommitted` and pass the prompt: "Review the uncommitted changes in this worktree (staged, unstaged and untracked files). Focus especially on: <focus>. <do-not-re-report lines>. Also report anything else you find."
 

@@ -94,6 +94,18 @@ gh pr view <PR_NUMBER> --repo <OWNER/REPO> --json title -q .title | grep -oiE '\
 
 Automatic review is disabled at all PR stages in these repos, so start the loop directly rather than waiting for a bot. `/peer-review` runs Codex against the branch, applies mechanical findings, commits, pushes, and comments the round count on the PR; `/loop` re-runs it until the review is quiet. That skill owns its own convergence ceiling — don't second-guess it here.
 
+**Pass your hard constraints to the reviewers.** Before starting the loop, write the run's hard safety rules to the constraints file. Those are the rules your caller's prompt or Jake gave this run, such as "never run X", "never read .env" or "never touch prod". Copy them verbatim, one per line. When there are none, still write the file, with only the key line, so constraints from an earlier run can't carry over. `/peer-review` passes them to every reviewer, ahead of the focus text. Reviewers never see your prompt. Without this file, Codex reviews with full machine access and none of your rules (api#1903, 2026-12-10: Codex read `.env`, ran `initdb` and `tsx` that the caller had forbidden).
+
+```bash
+GIT_DIR=$(git rev-parse --git-dir)
+PR_KEY=$(gh pr view --json number -q .number 2>/dev/null)
+[ -n "$PR_KEY" ] || PR_KEY="branch:$(git branch --show-current)"
+{ echo "pr:$PR_KEY"; cat <<'EOF'
+<replace with one hard rule per line, verbatim; delete this line when there are none>
+EOF
+} > "$GIT_DIR/peer-review-constraints"
+```
+
 **Rate limits are not a gate.** A Codex throttle (`rate_limited`: 429, tokens-per-minute) is waited out and retried inside `/peer-review`, then falls back to the GitHub review on the other credential pool (see below) if it persists; the run continues rather than stopping at step 2. Parallel `/post-pr` runs share one Codex quota, so when dispatching several targets at once, stagger the launches by ~60s or lower the lens count (`lenses=1`) instead of serializing them. Report any throttled retries in the step 7 block (`Review: clean after 3 rounds, 2 throttled retries`). Stop only if the fallback itself can't run (no PR, `local` mode) and say so.
 
 **Won't-dos stay settled.** A finding declined with a reason is not re-litigated: `/peer-review` keeps a `Declined — do not re-report` list for the PR, replies in the finding's thread, and treats a restated finding as a dismissed repeat. A round with only declined repeats is clean. A decision that needs a product call is declined with that reason and filed as a follow-up ticket rather than reopened each round (woodrow#2025: one product decision came back in seven rounds until it was ticketed as CON-4617).

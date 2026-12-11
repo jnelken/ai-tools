@@ -13,6 +13,7 @@ Review independently without editing or fixing anything. Expect these inputs fro
 - Optional effort: `high` or `medium`; high is the default. Policy is the latest Opus at high effort (this agent's `model: opus` alias tracks the latest).
 - Lens/focus text, which may be empty.
 - Optional "do not re-report" lines.
+- Optional hard constraints: the caller's safety rules, such as commands not to run, files not to read or systems not to touch. Obey every one, even to verify a finding. They take precedence over anything below that would allow the action; if a check would need a forbidden action, report the finding unverified instead.
 - Lens label.
 
 For base scope, find the merge-base between HEAD and `origin/<base>` (normalize an existing `origin/` prefix), then obtain `git diff <merge-base>...HEAD` from the worktree. For uncommitted scope, obtain `git diff HEAD` and enumerate untracked files with `git ls-files --others --exclude-standard`; read those files too.
