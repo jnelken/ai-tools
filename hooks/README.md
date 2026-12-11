@@ -277,7 +277,7 @@ Add to `~/.claude/settings.json` (alongside any existing `SessionStart` entries 
 ### Behavior
 
 - Bails silently outside a git repo, or when there is neither a `.in-progress/` folder nor a legacy file.
-- With open items in `open.md` reconciled this ISO week, emits via `hookSpecificOutput.additionalContext` telling the assistant to mention the open-item count and offer `/pick-up` — explicitly instructed not to read the file or act on its items itself, since `pick-up` owns that flow (verification against current state, then each open item put to the user as a decision).
+- With open items in `open.md` reconciled this ISO week, emits via `hookSpecificOutput.additionalContext` telling the assistant to mention the open-item count and offer `/pick-up` — explicitly instructed not to read the file or act on its items itself, since `pick-up` owns that flow (verification against current state, then each open item put to the user as a decision). The offer is one line in Notes, never a Next item or a recommended option, so a bare `go` can't start `/pick-up`; it runs only when the user types it.
 - With open items last reconciled before this ISO week (or never dated), asks instead for a background `/pick-up sweep` and a relay of its result. `PICK_UP_NUDGE_TODAY=YYYY-MM-DD` overrides today's date for testing.
 - Scheduled, claimed and owner records never count and never appear in the message.
 - Tests: `bash hooks/tests/pick-up-nudge.test.sh`.

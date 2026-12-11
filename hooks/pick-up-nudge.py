@@ -51,6 +51,9 @@ def main():
             emit(' '.join(notes))
         return
     items = f"{count} open item{'' if count == 1 else 's'}"
+    # Jake, 2026-12-11: a bare `go` (do all of Next) once started /pick-up because the offer sat in Next.
+    NO_GO = (' Make the offer one line in Notes, never a Next item or a recommended Decisions option: `go`, '
+             '`next` or a number must never start /pick-up. Run it only when the user types `/pick-up`.')
     today = inprogress.current_time().astimezone().date()
     last = report['last_updated']
     this_week = today.isocalendar()[:2]
@@ -60,12 +63,12 @@ def main():
                    f"whose prompt is to invoke the `pick-up` skill with args `sweep` for {report['root']}, then carry "
                    'on with the user\'s request. When it reports back, relay its result (each removed item with its '
                    "evidence, and how many are still open) and offer `/pick-up` for what's left. Don't read the "
-                   'file or act on its items yourself.')
+                   'file or act on its items yourself.' + NO_GO)
     else:
         message = (f'This repo has unresolved work recorded in `{rel}` ({items}). Mention this to the user and '
                    "offer to run `/pick-up` to resume it -- don't read the file or act on its items yourself; "
                    '/pick-up owns that flow (verification against current state, then each open item put to the '
-                   'user as a decision).')
+                   'user as a decision).' + NO_GO)
     emit(' '.join(notes + [message]))
 
 
