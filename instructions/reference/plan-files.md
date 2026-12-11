@@ -7,7 +7,7 @@ Loaded on demand from `instructions/development/shared.md` — read when startin
 - **Open it early.** After orientation, any planning or investigation session opens a running doc: `docs/plans/<slug>.md` in the target repo, or the harness plan file in plan mode, copied to `docs/plans/` on exit.
 - **Use these sections:** Status, Decisions, Findings (with evidence), Open threads (checkbox list), Approach.
 - **Keep it current:** update it after each finding or agent result.
-- **Scope it when only some machines can act on it.** ai-tools and dotfiles are checked out on work and personal machines, and `/pick-up` hides plan threads that this machine can't act on (ADR 0005). Two ways to scope:
+- **In ai-tools and dotfiles only, scope it when only some machines can act on it.** These two repos are checked out on both work and personal machines, and there `/pick-up` hides plan threads this machine can't act on (ADR 0005). Don't tag plans in any other repo: they live on one kind of machine, and `/pick-up` ignores tags there. Two ways to scope:
   - **A whole plan:** put a line in its preamble, after the Suggested execution block and before the first `## `, for example `> **Machines:** personal — advance-roadmap runs only on personal machines`.
   - **One thread:** start it with a tag, which overrides the plan's line: `- [ ] [work] …`, `- [ ] [personal] …` or `- [ ] [on jake2] …`.
   - **Values:** `work` means a work Mac (`work-mac`). `personal` means any `personal-*` machine. Anything else is matched against the short hostname or the ADR 0002 machine id (e.g. `jake2`, `personal-wsl`). Separate several values with commas.

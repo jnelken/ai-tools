@@ -76,7 +76,8 @@ python3 ~/.ai-tools/skills/pick-up/scripts/plan_threads.py --workspace "$PWD"
 
 It lists the unchecked `- [ ]` items under `## Open threads` in the repo's top-level
 `docs/plans/*.md` (never `archive/`) and in top-level `~/.claude/plans/*.md` files modified in
-the last 7 days, each with its plan path and line. It leaves out plans and threads scoped to
+the last 7 days, each with its plan path and line. In ai-tools and dotfiles only (the repos
+checked out on both work and personal machines), it leaves out plans and threads scoped to
 other machines: a `**Machines:**` line in a plan's preamble, or a `[work]`, `[personal]` or
 `[on <host>]` tag on a thread (see `instructions/reference/plan-files.md`; ADR 0005). Plan docs
 are committed, so a scoped thread still surfaces on a machine that can act on it.

@@ -3,8 +3,9 @@
 
 Collects unchecked `- [ ]` items under `## Open threads` in a repo's top-level
 `docs/plans/*.md` (never `archive/`) and in harness plans (`~/.claude/plans/*.md`)
-modified in the last N days. It then drops plans and threads scoped to other
-machines (ADR 0005):
+modified in the last N days. In ai-tools and dotfiles (by origin), the only repos checked
+out on both work and personal machines, it then drops plans and threads scoped to other
+machines (ADR 0005). Other repos and harness plans are listed whole, tags or not:
 
     > **Machines:** personal — <why>     plan-wide, in the preamble before the first `## `
     - [ ] [work] <thread>                one thread; overrides the plan's line
@@ -30,6 +31,7 @@ from pathlib import Path
 MACHINES_LINE = re.compile(r'^(?:>\s*)?\*\*Machines:\*\*\s*(?P<value>.+?)\s*$')
 THREAD = re.compile(r'^\s*- \[ \] (?P<text>.*)$')
 THREAD_TAG = re.compile(r'^\[(?P<tag>work|personal|on\s+[^\]]+)\]\s*', re.I)
+SCOPED_REPO = re.compile(r'[:/]jnelken/(?:ai-tools|dotfiles)(?:\.git)?/?$')
 IS_PERSONAL = os.environ.get('IS_PERSONAL_MACHINE_BIN', str(Path.home() / 'dotfiles/bin/is-personal-machine'))
 
 
@@ -106,18 +108,22 @@ def collect(workspace, harness_dir, days, show_all=False, ident=None):
     kind, names, reason = ident or identity()
     root = subprocess.run(['git', '-C', str(workspace), 'rev-parse', '--show-toplevel'],
                           capture_output=True, text=True).stdout.strip()
-    sources = sorted((Path(root) / 'docs' / 'plans').glob('*.md')) if root else []
+    origin = subprocess.run(['git', '-C', str(workspace), 'remote', 'get-url', 'origin'],
+                            capture_output=True, text=True).stdout.strip() if root else ''
+    scoped = bool(SCOPED_REPO.search(origin)) and not show_all
+    sources = [(p, scoped) for p in sorted((Path(root) / 'docs' / 'plans').glob('*.md'))] if root else []
     cutoff = time.time() - days * 86400
-    if harness_dir.is_dir():
-        sources += sorted(p for p in harness_dir.glob('*.md') if p.stat().st_mtime >= cutoff)
+    if harness_dir.is_dir():  # per-machine already: never filtered
+        sources += [(p, False) for p in sorted(harness_dir.glob('*.md')) if p.stat().st_mtime >= cutoff]
     listed = []
-    for path in sources:
+    for path, filtered in sources:
         plan_scope, found = threads(path)
         for number, text, scope in found:
-            if show_all or visible(scope if scope is not None else plan_scope, kind, names):
+            if not filtered or visible(scope if scope is not None else plan_scope, kind, names):
                 shown = os.path.relpath(path, root) if root and Path(root) in path.parents else str(path)
                 listed.append({'plan': shown, 'line': number, 'text': text})
-    return {'machine': {'kind': kind, 'names': sorted(names), 'reason': reason}, 'threads': listed}
+    return {'machine': {'kind': kind, 'names': sorted(names), 'reason': reason},
+            'machine_scoped_repo': scoped, 'threads': listed}
 
 
 def main():

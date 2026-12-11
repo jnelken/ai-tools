@@ -75,6 +75,7 @@ class Collect(unittest.TestCase):
         (self.repo / 'docs' / 'plans' / 'archive').mkdir(parents=True)
         self.harness.mkdir()
         subprocess.run(['git', 'init', '-q', str(self.repo)], check=True)
+        self.set_origin('git@github.com:jnelken/ai-tools.git')
         (self.repo / 'docs/plans/roadmap.md').write_text(PLAN)
         (self.repo / 'docs/plans/shared.md').write_text(UNSCOPED)
         (self.repo / 'docs/plans/archive/old.md').write_text(UNSCOPED.replace('Everyone', 'Archived'))
@@ -85,6 +86,26 @@ class Collect(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def set_origin(self, url):
+        subprocess.run(['git', '-C', str(self.repo), 'remote', 'remove', 'origin'], capture_output=True)
+        if url:
+            subprocess.run(['git', '-C', str(self.repo), 'remote', 'add', 'origin', url], check=True)
+
+    def test_only_ai_tools_and_dotfiles_are_filtered(self):
+        work = ['jake1', 'work-mac']
+        self.set_origin('https://github.com/jnelken/dotfiles')
+        self.assertNotIn('Restart Slackagent', texts(self.run_as('work', work)))
+        for url in ('git@github.com:Concentro-Inc/api.git', 'git@github.com:jnelken/mailcrush.git', None):
+            self.set_origin(url)
+            result = self.run_as('work', work)
+            self.assertFalse(result['machine_scoped_repo'])
+            self.assertIn('Restart Slackagent', texts(result))
+
+    def test_harness_plans_are_never_filtered(self):
+        (self.harness / 'scoped.md').write_text(PLAN)
+        self.assertIn('Restart Slackagent', [t['text'] for t in self.run_as('work', ['jake1'])['threads']
+                                             if t['plan'].endswith('scoped.md')])
 
     def run_as(self, kind, names, show_all=False):
         return pt.collect(self.repo, self.harness, 7, show_all, ident=(kind, set(names), 'test'))
