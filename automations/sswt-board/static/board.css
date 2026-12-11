@@ -52,9 +52,10 @@ a { color: inherit; }
 .pill.purple { background: var(--purple-soft); color: var(--purple); }
 .pill.amber { background: var(--amber-soft); color: var(--amber); }
 .pill.green { background: var(--green-soft); color: var(--green); font-weight: 600; }
-.pill.toggle { font: inherit; line-height: inherit; }
-.pill.toggle[aria-pressed="true"], .fchip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.pill.toggle[data-state="not"], .fchip[data-state="not"] { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+.pill.toggle { font: inherit; line-height: inherit; border-color: var(--line); }
+/* A filter's state shows only in its border: green keeps only these, red hides them, grey is off. */
+.pill.toggle[data-state="on"], .fchip[data-state="on"] { border-color: var(--green); }
+.pill.toggle[data-state="not"], .fchip[data-state="not"] { border-color: var(--red); }
 .controls { display: flex; gap: 6px; align-items: center; }
 .seg { display: flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; font-size: 11px; }
 .seg button { border: 0; background: transparent; color: var(--muted); padding: 4px 10px; }
@@ -132,8 +133,8 @@ a { color: inherit; }
 .btn.failed { border-color: var(--red); background: var(--red-soft); color: var(--red); }
 .btn:not(:disabled):not(.primary):not(.danger):hover, .opt:not(:disabled):not([aria-pressed="true"]):hover,
 .seg button:not([aria-pressed="true"]):hover, .icon-btn:hover, .pane .close:hover,
-.fchip:not([aria-pressed="true"]):hover, .fclear:hover { background: var(--chip); }
-.pill.toggle:not([aria-pressed="true"]):hover { border-color: currentColor; }
+.fchip:hover, .fclear:hover { background: var(--chip); }
+.pill.toggle:not([aria-pressed="true"]):hover { border-color: var(--muted); }
 .btn:focus-visible, .opt:focus-visible, .seg button:focus-visible, .icon-btn:focus-visible, #refresh:focus-visible,
 .pane .close:focus-visible, .fchip:focus-visible, .pill.toggle:focus-visible, .fclear:focus-visible, .search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .note { font-size: 11px; color: var(--muted); }
