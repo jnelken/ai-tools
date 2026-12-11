@@ -43,6 +43,49 @@ def posted_has(url):
 
 if a[:2] == ["auth", "status"]:
     sys.exit(0)
+if a[:2] == ["api", "graphql"]:
+    fields = dict(x.split("=", 1) for i, x in enumerate(a) if i and a[i-1] in ("-f", "-F"))
+    n = int(fields["n"])
+    event(f"api graphql {n}")
+    url = f"https://github.com/{fields['o']}/{fields['r']}/pull/{n}"
+    pr = prs.get(url, {})
+    if os.path.exists(os.path.join(d, "graphql_fails")) or pr.get("graphql_fails"):
+        sys.exit("fake gh: graphql network boom")
+    if os.path.exists(os.path.join(d, "graphql_schema_error")):
+        sys.exit("Field 'stack' doesn't exist on type 'PullRequest'")
+    if os.path.exists(os.path.join(d, "graphql_bad_json")):
+        print("bad JSON")
+        sys.exit(0)
+    if os.path.exists(os.path.join(d, "graphql_errors")):
+        print(json.dumps({"errors": [{"message": "backend unavailable"}]}))
+        sys.exit(0)
+    if "graphql_payload" in pr:
+        print(json.dumps(pr["graphql_payload"]))
+        sys.exit(0)
+    stack = pr.get("stack")
+    entry = None
+    if stack:
+        entry = {"position": stack["position"]}
+        nodes = [{"position": p["stack"]["position"],
+                  "pullRequest": {"number": int(u.rsplit("/", 1)[1]), "state": p["state"],
+                                  "headRefName": p.get("headRefName", "branch")}}
+                 for u, p in prs.items() if p.get("stack", {}).get("number") == stack["number"]
+                 and u.startswith(f"https://github.com/{fields['o']}/{fields['r']}/pull/")]
+        stack = {"number": stack["number"], "size": len(nodes), "entries": {"nodes": nodes}}
+    out = {"stackEntry": entry, "stack": stack}
+    print(json.dumps({"data": {"repository": {"pullRequest": out}}}))
+    sys.exit(0)
+if a[:2] == ["stack", "unstack"]:
+    repo = os.environ.get("GH_REPO")
+    event(f"unstack {a[2]} repo={repo}")
+    if os.path.exists(os.path.join(d, "unstack_fails")):
+        sys.exit("fake gh: unstack boom")
+    for u, p in prs.items():
+        if (p.get("stack", {}).get("number") == int(a[2]) and p["state"] == "OPEN"
+                and u.startswith(f"https://github.com/{repo}/pull/")):
+            del p["stack"]
+    json.dump(prs, open(prs_path, "w"))
+    sys.exit(0)
 if a[:1] == ["api"]:
     event("api")
     print("main")
@@ -110,6 +153,7 @@ elif a[:2] == ["pr", "view"]:
         sys.exit(0)
     out = {k: pr[k] for k in ("state", "baseRefName", "headRefOid", "isDraft")}
     out["headRefName"] = pr.get("headRefName", "branch-" + url.rsplit("/", 1)[1])
+    out["autoMergeRequest"] = pr.get("autoMergeRequest")
     if "title" in pr:
         out["title"] = pr["title"]
     print(json.dumps(out))
@@ -126,6 +170,11 @@ elif a[:2] == ["pr", "ready"]:
     event(f"ready {url}")
 elif a[:2] == ["pr", "merge"]:
     event(f"merge {url} {' '.join(a[3:])}")
+    if pr.get("stack"):
+        sys.exit("Auto-merge is not supported for stacked pull requests.")
+    if os.path.exists(os.path.join(d, "merge_fails")):
+        sys.exit("fake gh: merge boom")
+    pr["autoMergeRequest"] = {"mergeMethod": a[-1][2:].upper()}
 else:
     sys.exit(f"fake gh: unexpected {a}")
 json.dump(prs, open(prs_path, "w"))
@@ -182,6 +231,7 @@ class Harness(unittest.TestCase):
         self.queue = os.path.join(self.state, "pr-review-queue.jsonl")
         self.posted = os.path.join(self.state, "pr-review-posted.jsonl")
         self.handoff = os.path.join(self.state, "pr-review-merge-handoff.jsonl")
+        self.stack_holds = os.path.join(self.state, "pr-review-stack-holds.jsonl")
         self.flush_path = FLUSH
         self.config = os.path.join(self.state, "pr-review-batch.json")
         self.prs = {}
@@ -1328,6 +1378,333 @@ class DeferTest(Harness):
         self.assertTrue(p["self"])
         self.assertIsNone(p["bundle"])
         self.assertEqual(p["releaseAt"], iso(T0 - 7200))
+
+
+class StackTest(Harness):
+    def stack(self, *urls):
+        for position, url in enumerate(urls):
+            self.prs[url]["stack"] = {"number": 77, "position": position}
+
+    def sequel(self):
+        self.stack(B, A)
+        self.prs[B]["headRefName"] = "feature-parent-branch"
+        self.prs[A]["baseRefName"] = "feature-parent-branch"
+        return self.entry(A, autoMerge="squash")
+
+    def post_sequel(self):
+        entry = self.sequel()
+        self.enqueue(entry)
+        self.flush("--force")
+        return entry
+
+    def seed_hold(self, url=A, parent=2, method="squash"):
+        self.enqueue({"url": url, "repo": REPO, "pr": int(url.rsplit("/", 1)[1]),
+                      "stackHold": {"parent": parent, "autoMerge": method}}, path=self.posted)
+        self.last_flush(T0)
+
+    def flag(self, name):
+        path = os.path.join(self.fake, name)
+        open(path, "w").close()
+        return path
+
+    def merge_events(self):
+        return [e for e in self.events() if e.startswith(("merge ", "unstack "))]
+
+    def test_sequel_posts_badges_undrafts_and_durably_holds_auto_merge(self):
+        self.post_sequel()
+        self.assertEqual(self.posted_texts(), [self.entry(A)["text"]])
+        self.assertIn(f"badge {A} posted=True", self.events())
+        self.assertFalse(self.prs[A]["isDraft"])
+        self.assertEqual(self.merge_events(), [])
+        self.assertEqual(len(self.lines(self.posted)), 1)
+        self.assertEqual(self.lines(self.posted)[0]["stackHold"], {"parent": 2, "autoMerge": "squash"})
+        self.assertEqual(self.lines(self.queue), [])
+        self.assertIn("badge=appended draft=cleared automerge=held (stacked on #2)", self.out)
+
+    def test_reenqueued_sequel_after_restart_does_not_post_twice(self):
+        entry = self.post_sequel()
+        self.enqueue(entry)
+        self.flush("--force")
+        self.assertIn("already in pr-review-posted.jsonl", self.out)
+        self.assertEqual(len(self.posted_texts()), 1)
+        self.assertEqual(len(self.lines(self.posted)), 1)
+        self.assertEqual(self.lines(self.queue), [])
+        self.assertEqual(self.merge_events(), [])
+
+    def test_open_parent_hold_logs_once_on_ticks_without_boundary(self):
+        self.sequel()
+        self.seed_hold()
+        self.flush(now=T0 + 600)
+        self.assertIn("stack hold held acme/app#1: stacked on #2", self.out)
+        self.assertEqual(len(self.lines(self.stack_holds)), 1)
+        self.flush(now=T0 + 900)
+        self.assertNotIn("stack hold held", self.out)
+        self.assertEqual(len(self.lines(self.stack_holds)), 1)
+        self.assertEqual(self.merge_events(), [])
+
+    def test_parent_merged_unstacks_in_repo_before_auto_merge_exactly_once(self):
+        self.post_sequel()
+        self.last_flush(T0)
+        self.prs[B]["state"] = "MERGED"
+        self.prs[A]["baseRefName"] = "main"
+        self.flush(now=T0 + 600)
+        expected = ["unstack 77 repo=acme/app", f"merge {A} --auto --squash"]
+        self.assertEqual(self.merge_events(), expected)
+        self.assertEqual(self.lines(self.stack_holds)[-1], {"url": A, "state": "done"})
+        self.assertIn("stack hold released: acme/app#1 automerge=squash", self.out)
+        self.assertNotIn("stack", self.prs[A])
+        self.assertIn("stack", self.prs[B])  # merged members remain stacked
+        self.flush(now=T0 + 900)
+        self.assertEqual(self.merge_events(), expected)
+        self.assertEqual(len(self.posted_texts()), 1)
+
+    def test_crash_after_enabling_auto_merge_records_done_without_merge(self):
+        self.sequel()
+        self.seed_hold()
+        self.prs[A]["autoMergeRequest"] = {"mergeMethod": "SQUASH"}
+        self.flush(now=T0 + 600)
+        self.assertEqual(self.lines(self.stack_holds), [
+            {"url": A, "state": "done", "reason": "auto-merge already on"}])
+        self.assertEqual(self.merge_events(), [])
+        self.assertNotIn("api graphql 1", self.events())
+
+    def test_bottom_layer_posts_but_open_layers_above_prevent_unstack_and_merge(self):
+        self.stack(A, B)
+        self.enqueue(self.entry(A, autoMerge="squash"))
+        self.flush("--force")
+        self.assertEqual(len(self.posted_texts()), 1)
+        self.assertEqual(self.merge_events(), [])
+        self.assertEqual(self.lines(self.posted)[0]["stackHold"], {"parent": None, "autoMerge": "squash"})
+        self.assertIn("automerge=held (layers above still open", self.out)
+        self.assertIn("merge with gh stack merge", self.lines(self.stack_holds)[0]["reason"])
+
+    def test_unstack_failure_retries_next_tick_without_merging(self):
+        self.stack(A)
+        self.seed_hold(parent=None)
+        flag = self.flag("unstack_fails")
+        self.flush(now=T0 + 600)
+        self.assertEqual(self.merge_events(), ["unstack 77 repo=acme/app"])
+        self.assertEqual(self.lines(self.stack_holds), [])
+        self.assertIn("stack hold pending", self.out)
+        os.unlink(flag)
+        self.flush(now=T0 + 900)
+        self.assertEqual(self.merge_events(), ["unstack 77 repo=acme/app", "unstack 77 repo=acme/app",
+                                                f"merge {A} --auto --squash"])
+        self.assertEqual(self.lines(self.stack_holds)[-1]["state"], "done")
+
+    def test_merge_failure_after_unstack_retries_plain_merge(self):
+        self.stack(A)
+        self.seed_hold(parent=None, method="merge")
+        flag = self.flag("merge_fails")
+        self.flush(now=T0 + 600)
+        self.assertEqual(self.merge_events(), ["unstack 77 repo=acme/app", f"merge {A} --auto --merge"])
+        self.assertEqual(self.lines(self.stack_holds), [])
+        os.unlink(flag)
+        self.flush(now=T0 + 900)
+        expected = ["unstack 77 repo=acme/app", f"merge {A} --auto --merge", f"merge {A} --auto --merge"]
+        self.assertEqual(self.merge_events(), expected)
+        self.assertEqual(self.lines(self.stack_holds)[-1]["state"], "done")
+        self.flush(now=T0 + 1200)
+        self.assertEqual(self.merge_events(), expected)
+
+    def test_non_native_stack_drops_even_when_base_is_an_open_pr_branch(self):
+        entry = self.sequel()
+        del self.prs[A]["stack"]
+        self.enqueue(entry)
+        self.flush("--force")
+        self.assertIn("base feature-parent-branch is not the default branch main (not in a native stack", self.out)
+        self.assertEqual(self.lines(self.queue), [])
+        self.assertEqual(self.posted_texts(), [])
+
+    def test_feature_trunk_drops_with_exact_reason_without_graphql(self):
+        self.stack(B, A)
+        self.prs[A]["baseRefName"] = "feature/x"
+        self.enqueue(self.entry(A, autoMerge="squash"))
+        self.flush("--force")
+        self.assertTrue(self.out.rstrip().endswith("dropped acme/app#1: base feature/x is not the default branch main"))
+        self.assertFalse(any(e.startswith("api graphql") for e in self.events()))
+        self.assertEqual(self.posted_texts(), [])
+
+    def test_non_default_graphql_transient_failure_requeues(self):
+        entry = self.sequel()
+        self.flag("graphql_fails")
+        self.enqueue(entry)
+        self.flush("--force")
+        self.assertEqual(self.lines(self.queue), [entry])
+        self.assertEqual(self.posted_texts(), [])
+        self.assertIn("requeued acme/app#1: gh stack lookup", self.out)
+
+    def test_non_default_graphql_schema_error_drops_as_nonmember(self):
+        self.enqueue(self.sequel())
+        self.flag("graphql_schema_error")
+        self.flush("--force")
+        self.assertIn("not in a native stack", self.out)
+        self.assertEqual(self.lines(self.queue), [])
+        self.assertEqual(self.posted_texts(), [])
+
+    def test_schema_error_in_graphql_json_is_also_nonmember(self):
+        self.enqueue(self.sequel())
+        self.prs[A]["graphql_payload"] = {
+            "data": {"repository": {"pullRequest": None}},
+            "errors": [{"message": "Field 'stack' doesn't exist on type 'PullRequest'"}]}
+        self.flush("--force")
+        self.assertIn("not in a native stack", self.out)
+        self.assertEqual(self.lines(self.queue), [])
+        self.assertEqual(self.posted_texts(), [])
+
+    def test_schema_error_words_in_branch_names_do_not_hide_membership(self):
+        entry = self.sequel()
+        self.prs[B]["headRefName"] = "undefinedField"
+        self.prs[A]["baseRefName"] = "undefinedField"
+        self.enqueue(entry)
+        self.flush("--force")
+        self.assertEqual(len(self.posted_texts()), 1)
+        self.assertEqual(self.lines(self.posted)[0]["stackHold"]["parent"], 2)
+        self.assertEqual(self.merge_events(), [])
+
+    def test_missing_stack_entry_is_nonmember(self):
+        self.enqueue(self.sequel())
+        self.prs[A]["graphql_payload"] = {"data": {"repository": {"pullRequest": {"stack": {"number": 77}}}}}
+        self.flush("--force")
+        self.assertIn("not in a native stack", self.out)
+        self.assertEqual(self.lines(self.queue), [])
+        self.assertEqual(self.posted_texts(), [])
+
+    def test_incomplete_stack_entries_never_allow_unstack(self):
+        self.seed_hold(parent=None)
+        self.prs[A]["graphql_payload"] = {"data": {"repository": {"pullRequest": {
+            "stackEntry": {"position": 0}, "stack": {"number": 77, "size": 2, "entries": {"nodes": [
+                {"position": 0, "pullRequest": {"number": 1, "state": "OPEN", "headRefName": "a"}}
+            ]}}}}}}
+        self.flush(now=T0 + 600)
+        self.assertIn("stack hold pending", self.out)
+        self.assertEqual(self.merge_events(), [])
+        self.assertEqual(self.lines(self.stack_holds), [])
+
+    def test_ordinary_pr_graphql_failure_falls_back_to_plain_auto_merge(self):
+        self.flag("graphql_fails")
+        self.enqueue(self.entry(A, autoMerge="squash"))
+        self.flush("--force")
+        self.assertEqual(len(self.posted_texts()), 1)
+        self.assertEqual(self.merge_events(), [f"merge {A} --auto --squash"])
+        self.assertNotIn("stackHold", self.lines(self.posted)[0])
+        self.assertIn("trying plain auto-merge", self.out)
+
+    def test_sole_open_stack_member_already_on_main_is_unstacked_after_post(self):
+        self.stack(A)
+        self.enqueue(self.entry(A, autoMerge="squash"))
+        self.flush("--force")
+        self.assertEqual(self.merge_events(), ["unstack 77 repo=acme/app", f"merge {A} --auto --squash"])
+        self.assertEqual(self.lines(self.stack_holds), [{"url": A, "state": "done"}])
+        self.assertLess(self.events().index(f"ready {A}"), self.events().index("unstack 77 repo=acme/app"))
+
+    def test_sequel_without_auto_merge_posts_without_durable_hold(self):
+        self.enqueue(dict(self.sequel(), autoMerge=None))
+        self.flush("--force")
+        self.assertEqual(len(self.posted_texts()), 1)
+        self.assertNotIn("stackHold", self.lines(self.posted)[0])
+        self.assertEqual(self.lines(self.stack_holds), [])
+        self.assertEqual(self.merge_events(), [])
+
+    def test_hold_waits_for_base_retarget_and_logs_changed_reasons(self):
+        self.sequel()
+        self.seed_hold()
+        self.flush(now=T0 + 600)
+        self.prs[B]["state"] = "MERGED"
+        self.flush(now=T0 + 900)
+        self.assertIn("base not retargeted yet", self.out)
+        self.flush(now=T0 + 1200)
+        self.assertNotIn("stack hold held", self.out)
+        self.assertEqual(self.merge_events(), [])
+        self.assertEqual([r["reason"] for r in self.lines(self.stack_holds)],
+                         ["stacked on #2", "base not retargeted yet"])
+
+    def test_nearest_open_parent_ignores_merged_entries(self):
+        self.stack(B, C, A)
+        self.prs[C]["state"] = "MERGED"
+        self.prs[A]["baseRefName"] = "parent"
+        self.enqueue(self.entry(A, autoMerge="squash"))
+        self.flush("--force")
+        self.assertEqual(self.lines(self.posted)[0]["stackHold"]["parent"], 2)
+        self.assertEqual(self.merge_events(), [])
+
+    def test_reconcile_transient_graphql_failures_keep_hold_and_retry(self):
+        self.stack(A)
+        self.seed_hold(parent=None)
+        for failure in ("graphql_fails", "graphql_bad_json", "graphql_errors"):
+            with self.subTest(failure=failure):
+                flag = self.flag(failure)
+                self.flush(now=T0 + 600)
+                self.assertIn("stack hold pending", self.out)
+                self.assertEqual(self.merge_events(), [])
+                self.assertEqual(self.lines(self.stack_holds), [])
+                os.unlink(flag)
+        self.flush(now=T0 + 900)
+        self.assertEqual(self.lines(self.stack_holds)[-1]["state"], "done")
+
+    def test_reconcile_schema_error_releases_as_nonmember(self):
+        self.seed_hold()
+        self.flag("graphql_schema_error")
+        self.flush(now=T0 + 600)
+        self.assertEqual(self.merge_events(), [f"merge {A} --auto --squash"])
+        self.assertEqual(self.lines(self.stack_holds)[-1]["state"], "done")
+
+    def test_bad_pr_does_not_stop_other_stack_holds(self):
+        self.seed_hold(A)
+        self.seed_hold(B)
+        self.prs[A]["weird"] = True
+        self.flush(now=T0 + 600)
+        self.assertIn("stack hold pending acme/app#1", self.out)
+        self.assertEqual(self.merge_events(), [f"merge {B} --auto --squash"])
+        self.assertEqual(self.lines(self.stack_holds), [{"url": B, "state": "done"}])
+
+    def test_reconcile_view_failure_is_pending_until_recovered(self):
+        self.seed_hold()
+        self.prs[A]["fail"] = True
+        self.flush(now=T0 + 600)
+        self.assertIn("stack hold pending acme/app#1: gh pr view", self.out)
+        self.assertEqual(self.lines(self.stack_holds), [])
+        self.prs[A]["fail"] = False
+        self.flush(now=T0 + 900)
+        self.assertEqual(self.lines(self.stack_holds)[-1]["state"], "done")
+
+    def test_closed_or_merged_hold_is_dropped(self):
+        self.seed_hold(A)
+        self.seed_hold(B)
+        self.prs[A]["state"] = "CLOSED"
+        self.prs[B]["state"] = "MERGED"
+        self.flush(now=T0 + 600)
+        self.assertEqual(self.lines(self.stack_holds), [
+            {"url": A, "state": "dropped", "reason": "PR is CLOSED"},
+            {"url": B, "state": "dropped", "reason": "PR is MERGED"}])
+        self.assertEqual(self.merge_events(), [])
+
+    def test_only_reconciles_selected_hold(self):
+        self.seed_hold(A)
+        self.seed_hold(B)
+        self.flush("--only", A, expect=1)
+        self.assertEqual(self.merge_events(), [f"merge {A} --auto --squash"])
+        self.assertEqual(self.lines(self.stack_holds), [{"url": A, "state": "done"}])
+
+    def test_dry_run_shows_sequel_held_and_leaves_existing_holds_untouched(self):
+        entry = self.sequel()
+        self.enqueue(entry)
+        self.seed_hold(B)
+        self.flush("--dry-run")
+        self.assertIn("DRY would post acme/app#1", self.out)
+        self.assertIn("automerge=held (stacked on #2)", self.out)
+        self.assertEqual(self.lines(self.queue), [entry])
+        self.assertEqual(len(self.lines(self.posted)), 1)
+        self.assertEqual(self.lines(self.stack_holds), [])
+        self.assertEqual(self.merge_events(), [])
+
+    def test_sequel_with_moved_head_still_drops(self):
+        self.enqueue(self.sequel())
+        self.prs[A]["headRefOid"] = "moved"
+        self.flush("--force")
+        self.assertIn("head moved", self.out)
+        self.assertEqual(self.posted_texts(), [])
+        self.assertEqual(self.lines(self.queue), [])
 
 
 def iso(epoch):

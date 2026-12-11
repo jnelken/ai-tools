@@ -619,12 +619,21 @@ their commits are on `main`. The old path (`internalToolsMergeQueue: true` entri
 Unrequested Claudio drafts and non-default-branch PRs retain their existing treatment.
 
 Before posting it re-checks each entry and drops (with the reason in the log) any PR that is no
-longer OPEN, no longer targets the default branch, is already in `pr-review-posted.jsonl`, or
+longer OPEN, no longer targets the default branch (except a native-stack sequel with an open parent; never `feature/*`), is already in `pr-review-posted.jsonl`, or
 whose head moved past the queued `headSha` (that push's own `/post-pr` run re-enqueues it). A gh
 error or a failed post requeues the entry for the next window; a failed badge, undraft or
 auto-merge is logged and never undoes the post. The queue is claimed by renaming it under a
 `flock`, so concurrent `>>` appends land in a fresh file, and a leftover `.flushing.*` file
 from a crash is merged back on the next run.
+
+A sequel PR (base is another open PR's branch, linked into a native GitHub stack with `gh stack link`)
+posts like any other, but the flusher never calls `gh pr merge --auto` on a stack member (GitHub
+refuses it). The posted record carries `stackHold`, and every tick `reconcile_stack_holds` releases it:
+once the parent has merged and the PR is the only open member of its stack, it runs `gh stack unstack`
+and then enables the entry's auto-merge method, recording `done` in `pr-review-stack-holds.jsonl` (also
+holds the reason a PR is still held). A stack-lookup failure other than a missing schema field is
+retried next tick; a missing schema field means "not a stack member". A bottom layer with open sequels
+above it stays held (auto-merge is unsupported there; merge with `gh stack merge`).
 
 **The window is a runtime setting, not the plist schedule.** launchd ticks every 5 minutes;
 `flush.py` reads `windowMin` from `~/.claude/state/pr-review-batch.json` (default 30 when the

@@ -7,8 +7,9 @@ posting it. On a tick that crosses a window boundary (windowMin in
 ~/.claude/state/pr-review-batch.json, default 30, so :00 and :30), this posts
 every still-valid entry to #pr-review as its own message, then badges,
 undrafts and enables auto-merge on each posted PR. windowMin 0 flushes on
-every tick. A tick that crosses no boundary exits silently without calling gh,
-except in the grace period: an entry queued within graceMin minutes (default 5,
+every tick. Pending internal handoffs and native-stack holds reconcile on every
+tick, even without a boundary. Otherwise, except in the grace period, a tick
+that crosses no boundary exits silently: an entry queued within graceMin minutes (default 5,
 0 disables) after the latest boundary is flushed on the next tick, so a PR that
 narrowly missed the window posts within one tick instead of waiting a window.
 Deferred entries are exempt, and lastFlushAt is left alone.
@@ -18,7 +19,8 @@ Order, per run (all under one flock):
      .flushing.<ts> so concurrent `>>` appends land in a fresh file, and keep
      the newest entry (queuedAt, then line order) per URL.
   2. Revalidate with gh. Drop (and log) entries whose PR is not OPEN, whose
-     base is not the default branch, whose URL is already in
+     base is not the default branch (except a native-stack sequel with an
+     open parent, never feature/*), whose URL is already in
      pr-review-posted.jsonl, or whose head moved past headSha. Anything that
      merely failed (gh error, timeout) is requeued.
   2b. Pair cross-repo siblings: for an entry in api, woodrow or folio-platform
@@ -41,9 +43,14 @@ Order, per run (all under one flock):
   3. Post each survivor with chat.postMessage, in queued order, except that
      same-ticket entries post together, api before woodrow.
   4. On ok, append to pr-review-posted.jsonl immediately.
+     Native-stack entries carry a synced stackHold in that single record.
   5. Badge (and remove QUEUED_MARKER and DEFER_MARKER), 6. undraft, 7. auto-merge.
      For internal-tools, a durable handoff retries those steps and enqueues the
      reviewed head in its separate merge queue instead of enabling auto-merge.
+     Stack holds reconcile each tick: once the PR is the sole open stack member
+     and targets the default branch, unstack it, then enable its auto-merge method.
+     pr-review-stack-holds.jsonl records held reasons and durable done/dropped
+     completions; autoMergeRequest makes a release safe to retry after a crash.
   8. Failed posts go back into the live queue.
 
     flush.py [--dry-run] [--only URL] [--channel ID] [--force] [--siblings URL]
@@ -93,6 +100,7 @@ QUEUE = os.path.join(STATE, "pr-review-queue.jsonl")
 POSTED = os.path.join(STATE, "pr-review-posted.jsonl")
 HOLDS = os.path.join(STATE, "pr-review-holds.jsonl")
 MERGE_HANDOFF = os.path.join(STATE, "pr-review-merge-handoff.jsonl")
+STACK_HOLDS = os.path.join(STATE, "pr-review-stack-holds.jsonl")
 CONFIG = os.path.join(STATE, "pr-review-batch.json")
 LOCK = os.path.join(STATE, "pr-review-queue.lock")
 CHANNEL = "C0APAAD3PP0"  # #pr-review
@@ -137,10 +145,11 @@ def parse_iso(s):
         return None
 
 
-def run(*cmd, input=None):
+def run(*cmd, input=None, env=None):
     """CompletedProcess, or None on timeout / missing binary."""
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=GH_TIMEOUT, input=input)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=GH_TIMEOUT, input=input,
+                              env=None if env is None else {**os.environ, **env})
     except (subprocess.TimeoutExpired, OSError):
         return None
 
@@ -421,6 +430,96 @@ def default_branch(repo):
     return _default_branch[repo]
 
 
+def stack_status(url):
+    """Native membership and open neighbors, or RuntimeError for a retryable lookup.
+    Unsupported schema fields mean this repo has no native-stack support."""
+    match = re.fullmatch(r"https://github\.com/([^/]+)/([^/]+)/pull/([1-9]\d*)/?", url)
+    if not match:
+        raise RuntimeError("gh stack lookup: invalid PR URL")
+    owner, repo, number = match.groups()
+    query = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
+             "pullRequest(number:$n){state baseRefName headRefName stackEntry{position} "
+             "stack{number size entries(first:50){nodes{position "
+             "pullRequest{number state headRefName}}}}}}}")
+    res = run("gh", "api", "graphql", "-f", f"query={query}", "-f", f"o={owner}",
+              "-f", f"r={repo}", "-F", f"n={number}")
+    nonmember = {"member": False, "number": None, "parent": None, "open_above": []}
+    try:
+        data = json.loads(res.stdout) if res is not None else None
+    except json.JSONDecodeError:
+        data = None
+    # Inspect errors only, not successful PR data (e.g. branch names). Schema
+    # details may follow a partial response, beyond err()'s shortened diagnostic.
+    diagnostic = "" if res is None else res.stderr + (res.stdout if res.returncode else "")
+    if isinstance(data, dict) and data.get("errors"):
+        diagnostic += json.dumps(data["errors"])
+    if re.search(r"(?:doesn't exist on type|cannot query field|undefinedField|"
+                 r"field ['\"](?:stack|stackEntry)['\"] (?:is not defined|does not exist))", diagnostic, re.I):
+        return nonmember
+    if res is None or res.returncode != 0:
+        raise RuntimeError(f"gh stack lookup: {err(res)}")
+    try:
+        if data.get("errors"):
+            raise ValueError
+        pr = data["data"]["repository"]["pullRequest"]
+        entry, stack = pr.get("stackEntry"), pr.get("stack")
+        if entry is None or stack is None:
+            return nonmember
+        position = entry["position"]
+        nodes = stack["entries"]["nodes"]
+        if (type(position) is not int or type(stack["number"]) is not int
+                or stack["size"] > len(nodes)):
+            raise ValueError
+        below, above = [], []
+        found = False
+        for node in nodes:
+            pos, p = node["position"], node["pullRequest"]
+            if type(pos) is not int or type(p["number"]) is not int or p["state"] not in ("OPEN", "MERGED", "CLOSED"):
+                raise ValueError
+            found |= p["number"] == int(number) and pos == position
+            if p["state"] == "OPEN":
+                if pos < position:
+                    below.append((pos, p["number"]))
+                elif pos > position:
+                    above.append((pos, p["number"]))
+        if not found:
+            raise ValueError
+        return {"member": True, "number": stack["number"],
+                "parent": max(below)[1] if below else None,
+                "open_above": [n for _, n in sorted(above)]}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise RuntimeError("gh stack lookup: bad or incomplete JSON")
+
+
+def stack_hold_reason(stack, base, default):
+    if stack["parent"] is not None:
+        return f"stacked on #{stack['parent']}"
+    if stack["open_above"]:
+        return "layers above still open; auto-merge unsupported for stacked PRs, merge with gh stack merge"
+    if base != default:
+        return "base not retargeted yet"
+    return None
+
+
+def enable_auto_merge(e, method, base):
+    """('done', method) | ('held', reason) | ('retry', reason).
+    Only this path dissolves a stack, after proving it has one open member."""
+    try:
+        stack = stack_status(e["url"])
+        if stack["member"]:
+            reason = stack_hold_reason(stack, base, default_branch(e["repo"]))
+            if reason:
+                return "held", reason
+            repo = "/".join(e["url"].split("/")[3:5])
+            res = run("gh", "stack", "unstack", str(stack["number"]), env={"GH_REPO": repo})
+            if res is None or res.returncode != 0:
+                return "retry", f"gh stack unstack: {err(res)}"
+        result = auto_merge(e["url"], method)
+        return ("retry" if result.startswith("failed") else "done"), result
+    except RuntimeError as x:
+        return "retry", str(x)
+
+
 def is_internal_tools(e):
     return str(e.get("repo", "")).lower() == INTERNAL_TOOLS
 
@@ -454,7 +553,17 @@ def revalidate(e, posted):
     except RuntimeError as x:
         return "requeue", str(x)
     if pr.get("baseRefName") != base:
-        return "drop", f"base {pr.get('baseRefName')} is not the default branch {base}"
+        reason = f"base {pr.get('baseRefName')} is not the default branch {base}"
+        if str(pr.get("baseRefName", "")).startswith("feature/"):
+            return "drop", reason
+        try:
+            stack = stack_status(e["url"])
+        except RuntimeError as x:
+            return "requeue", str(x)
+        if not stack["member"] or stack["parent"] is None:
+            return "drop", reason + " (not in a native stack with an open parent)"
+        pr["stackParent"] = stack["parent"]
+        pr["stackStatus"] = stack
     # A deferred bundle's head moves every time a sub-PR merges in; the checks
     # gate on the current head replaces this drop for it.
     if e.get("headSha") and not e.get("defer") and pr.get("headRefOid") != e["headSha"]:
@@ -564,6 +673,54 @@ def json_records(path):
         if isinstance(value, dict):
             records.append(value)
     return records
+
+
+def reconcile_stack_holds(only=None):
+    """Release durable posted holds without posting the PR again."""
+    try:
+        records = [r for r in json_records(STACK_HOLDS) if isinstance(r.get("url"), str)]
+        complete = {r["url"] for r in records if r.get("state") in ("done", "dropped")}
+        held = {r["url"]: r.get("reason") for r in records if r.get("state") == "held"}
+        pending = {e["url"]: e for e in json_records(POSTED)
+                   if isinstance(e.get("url"), str) and e.get("stackHold") and e["url"] not in complete
+                   and (not only or e["url"] == only)}
+    except Exception as x:
+        log(f"stack holds pending: {type(x).__name__}: {x}")
+        return
+    for url, e in pending.items():
+        try:
+            res = run("gh", "pr", "view", url, "--json", "state,baseRefName,autoMergeRequest")
+            if res is None or res.returncode != 0:
+                log(f"stack hold pending {label(e)}: gh pr view: {err(res)}")
+                continue
+            pr = json.loads(res.stdout)
+            state = pr["state"]
+            if state not in ("OPEN", "MERGED", "CLOSED"):
+                raise ValueError("unknown PR state")
+            if state != "OPEN":
+                reason = f"PR is {state}"
+                append_lines(STACK_HOLDS, [{"url": url, "state": "dropped", "reason": reason}], sync=True)
+                log(f"stack hold dropped {label(e)}: {reason}")
+                continue
+            if pr["autoMergeRequest"] is not None:
+                append_lines(STACK_HOLDS, [{"url": url, "state": "done",
+                                            "reason": "auto-merge already on"}], sync=True)
+                log(f"stack hold released: {label(e)} auto-merge already on")
+                continue
+            method = e["stackHold"]["autoMerge"]
+            verdict, reason = enable_auto_merge(e, method, base=pr["baseRefName"])
+            if verdict == "held":
+                if held.get(url) != reason:
+                    append_lines(STACK_HOLDS, [{"url": url, "state": "held", "reason": reason}], sync=True)
+                    log(f"stack hold held {label(e)}: {reason}")
+            elif verdict == "retry":
+                log(f"stack hold pending {label(e)}: {reason}")
+            else:
+                append_lines(STACK_HOLDS, [{"url": url, "state": "done"}], sync=True)
+                log(f"stack hold released: {label(e)} automerge={method}")
+        except Exception as x:
+            # Including malformed gh JSON and one bad record: keep the rest moving.
+            log(f"stack hold pending {label(e)}: {type(x).__name__}: {x}")
 
 
 def reconcile_internal_handoffs(only=None, channel=CHANNEL):
@@ -886,13 +1043,16 @@ def dry_run(only, channel):
         entries = [e for e in entries if e["url"] == only]
     ready = []
     for e in entries:
-        verdict, _, why = decide(e, posted, pair)
+        verdict, pr, why = decide(e, posted, pair)
         if verdict == "post":
-            ready.append((e, why))
+            method = e.get("autoMerge") or "off"
+            if pr.get("stackParent") is not None and method != "off":
+                method = f"held (stacked on #{pr['stackParent']})"
+            ready.append((e, why, method))
         else:
             log(f"DRY would {verdict} {label(e)}: {why}")
-    for e, text in post_order(ready):
-        log(f"DRY would post {label(e)} to {channel}: {text!r} automerge={e.get('autoMerge') or 'off'}")
+    for e, text, method in post_order(ready):
+        log(f"DRY would post {label(e)} to {channel}: {text!r} automerge={method}")
     return 0
 
 
@@ -1060,6 +1220,15 @@ def flush(only, channel):
                 if not first:
                     time.sleep(POST_SPACING_S)
                 first = False
+                stack, hold_reason = None, None
+                if e.get("autoMerge"):
+                    try:
+                        stack = pr.get("stackStatus") or stack_status(e["url"])
+                        if stack["member"]:
+                            hold_reason = stack_hold_reason(stack, pr.get("baseRefName"), default_branch(e["repo"]))
+                    except RuntimeError as x:
+                        # Preserve ordinary PR behavior when this optional lookup fails.
+                        log(f"stack lookup pending {label(e)}: {x}; trying plain auto-merge")
                 perr = post(token, channel, text)
                 if perr:
                     log(f"requeued {label(e)}: post failed ({perr})")
@@ -1070,7 +1239,9 @@ def flush(only, channel):
                 if is_internal_tools(e):
                     posted_record.update({"internalToolsMergeQueue": True, "headSha": e["headSha"],
                                           "channel": CHANNEL})
-                append_lines(POSTED, [posted_record], sync=is_internal_tools(e))
+                if stack and stack["member"]:
+                    posted_record["stackHold"] = {"parent": stack["parent"], "autoMerge": e["autoMerge"]}
+                append_lines(POSTED, [posted_record], sync=is_internal_tools(e) or "stackHold" in posted_record)
                 posted.add(e["url"])
                 ok_urls.add(e["url"])
                 if is_internal_tools(e):
@@ -1078,7 +1249,15 @@ def flush(only, channel):
                 else:
                     b = badge(e["url"])
                     d = undraft(e["url"], pr.get("isDraft"))
-                    m = auto_merge(e["url"], e.get("autoMerge"))
+                    if "stackHold" in posted_record:
+                        # Reconciliation owns unstack + auto-merge, including retries
+                        # if this process stops after the single synced posted record.
+                        if hold_reason:
+                            append_lines(STACK_HOLDS, [{"url": e["url"], "state": "held",
+                                                       "reason": hold_reason}], sync=True)
+                        m = f"held ({hold_reason or 'pending unstack'})"
+                    else:
+                        m = auto_merge(e["url"], e.get("autoMerge"))
                     log(f"posted {label(e)}: badge={b} draft={d} automerge={m}")
             except Exception as x:  # one bad entry must not cost the rest of the batch
                 if e["url"] in ok_urls:
@@ -1089,6 +1268,7 @@ def flush(only, channel):
             finally:
                 pending.remove(e)
         reconcile_internal_handoffs(only, channel)
+        reconcile_stack_holds(only)
         return only in ok_urls if only else True
     finally:
         append_lines(QUEUE, keep + pending)
@@ -1131,6 +1311,7 @@ def main():
     with open(LOCK, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # blocking: --only must not silently no-op
         reconcile_internal_handoffs(args.only, args.channel)
+        reconcile_stack_holds(args.only)
         if not (args.only or args.force):
             cfg = read_config()
             now = now_epoch()
