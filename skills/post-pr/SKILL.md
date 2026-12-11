@@ -69,6 +69,16 @@ For each target, establish: worktree path, repo (`owner/name`), PR number, branc
 gh pr view --json number,url,title,isDraft,headRefName -q '.'
 ```
 
+**Make sure the repo's git hooks exist in the worktree before anything pushes.** A worktree made with a plain `git worktree add` skips the workspace setup. A relative `core.hooksPath` (husky's `.husky/_`) then points at nothing, and pushes skip the repo's hooks: api#1898 pushed docs-only past api's pre-push hook that way. Subagents and `/subtask` forks still make these worktrees; the main session can't, because `plain-worktree-guard` blocks it. Check it, and install the hooks with the repo's install when the check fails:
+
+```bash
+HP=$(git config core.hooksPath)
+if [ -n "$HP" ]; then
+  case "$HP" in /*) ;; *) HP="$(git rev-parse --show-toplevel)/$HP" ;; esac
+  [ -d "$HP" ] || just install   # api and woodrow: pnpm install, whose prepare step installs husky
+fi
+```
+
 Stamp the run's start for the metrics ledger, from the target's worktree: `~/.ai-tools/bin/review-metrics mark started`. Also stamp `review_done` when step 2 passes its gate and `ci_done` when step 3 does, and finish every run (announced, merged, or stopped at a gate) with the ledger line in step 7. Ledger writes are best-effort: ignore a nonzero exit.
 
 If several targets were given, run them **in parallel**. Targets in different worktrees (and especially different repos) are independent: dispatch each into its own sswt with its own agent (`superset workspaces create --local --project <id> --branch <branch> --agent claude --prompt "/post-pr <n>"`, or one Agent call per target in a single message) rather than finishing one before starting the next. Each run owns its worktree, so reviews, CI watches and merges don't interact. Append to `pr-review-queue.jsonl` with a single `>>` line write so concurrent runs can't clobber each other, and have each run report its own block (step 7) rather than interleaving output.

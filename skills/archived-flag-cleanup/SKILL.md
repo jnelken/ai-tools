@@ -289,7 +289,7 @@ Individually-green PRs are not a green `main`. Merge them all onto `main` in a
 throwaway worktree and run the real checks:
 
 ```sh
-git worktree add -f -b _integration_check /tmp/integ origin/main
+git worktree add -f -b _integration_check /tmp/integ origin/main # plain-worktree-ok: throwaway, never pushed
 cd /tmp/integ
 for B in <branches in merge order>; do git merge --no-ff -m "merge $B" "$B"; done
 # resolve: regenerate api's manifest; delete BOTH sides of an adjacent-entry conflict

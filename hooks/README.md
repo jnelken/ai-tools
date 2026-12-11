@@ -473,6 +473,16 @@ Wiring (dotfiles `claude/settings.base.json`, a `PreToolUse` entry with matcher 
 { "type": "command", "command": "bash \"$HOME/.claude/hooks/sswt-host-guard.sh\"" }
 ```
 
+## plain-worktree-guard.sh
+
+A **PreToolUse hook on Bash** that blocks (exit 2) `git worktree add` in the main session, including `git -C <repo> worktree add`. The main session creates a Paradev workspace instead. Workspace setup installs the repo's git hooks. A plain worktree skips that, so husky's relative `core.hooksPath=.husky/_` points at nothing and pushes skip the repo's hooks. api#1898 went out docs-only past api's pre-push hook that way. Calls from subagents are allowed: their hook input carries `agent_id`, which covers Agent-tool subagents and `/subtask` forks. `/post-pr` step 1 installs the hooks in those worktrees before anything pushes. `list`, `remove` and `prune` pass, and quoted text is ignored. Append `# plain-worktree-ok` to bypass, but only for a throwaway worktree that never commits or pushes. Decision: [ADR 0007](../adr/0007-no-plain-worktrees-in-the-main-session.md). Tests: `bash hooks/tests/plain-worktree-guard.test.sh`.
+
+Wiring (dotfiles `claude/settings.base.json`, a `PreToolUse` entry with matcher `Bash`):
+
+```json
+{ "type": "command", "command": "bash \"$HOME/.claude/hooks/plain-worktree-guard.sh\"" }
+```
+
 ## Claude quota snapshots
 
 `install.sh` wires `claude-quota.sh` into SessionStart and SessionEnd. The shared
