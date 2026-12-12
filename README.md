@@ -12,6 +12,10 @@ working, waiting, and open sessions; local updates run every 5 seconds and remot
 host updates every 30 seconds. Install with `python3 ~/.ai-tools/apps/agent-count/install.py`
 after installing SwiftBar (`brew install --cask swiftbar`).
 
+### CSS tricks (`css-tricks/`)
+
+A small book of modern CSS tricks, one folder per trick with a live `demo.html` and a write-up. See [`css-tricks/`](css-tricks).
+
 ### Skills (`skills/`)
 
 | Skill | Purpose |
