@@ -17,16 +17,19 @@ module.exports = async function (page) {
   const url = new URL(page.url());
   url.search = '?q=&group=0';
   await page.evaluate(() => localStorage.setItem('sswt-board-filters-open', '0'));  // folded, the default at 460
-  for (const width of [1440, 460]) {
+  // Earlier loads in this browser have seen the hosts and repos, so the unfolded 460 row already has them.
+  for (const [width, open] of [[1440, '0'], [460, '0'], [460, '1']]) {
     await page.setViewportSize({ width, height: 900 });
+    await page.evaluate((o) => localStorage.setItem('sswt-board-filters-open', o), open);
     delay = 1200;
     await page.goto(url.toString());
     const before = await page.evaluate(() => document.querySelector('.top').getBoundingClientRect().height);
     await page.waitForFunction(() => window.SB?.data);
     const after = await page.evaluate(() => document.querySelector('.top').getBoundingClientRect().height);
-    assert.equal(before, after, `header height at ${width} is final before data lands`);
+    assert.equal(before, after, `header height at ${width}${open === '1' ? ' unfolded' : ''} is final before data lands`);
     delay = 0;
   }
+  await page.evaluate(() => localStorage.setItem('sswt-board-filters-open', '0'));
   // A pill is the same width off, included and excluded; the state is in its accessible name.
   await page.setViewportSize({ width: 1440, height: 900 });
   const widths = await page.evaluate(() => {

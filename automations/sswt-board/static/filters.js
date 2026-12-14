@@ -155,15 +155,18 @@
     return btn;
   }
 
-  // Before the first data lands the row is built from the saved prefs (the hosts and repos a filter
-  // or the pill order names, and every type), so the header already has its height on first paint.
-  // Below 720px wide the pills fold behind a Filters toggle that says how many are set.
+  // Before the first data lands the row is built from what this browser saw last time, the saved
+  // prefs (the hosts and repos a filter or the pill order names) and every type, so the header
+  // already has its height on first paint. Below 720px wide the pills fold behind a Filters toggle.
   F.open = SB.store.get("sswt-board-filters-open") === "1";
+  const seen = (kind) => { try { return JSON.parse(SB.store.get("sswt-board-seen-" + kind) || "[]"); } catch { return []; } };
+  const remember = (kind, keys) => { if (JSON.stringify(keys) !== JSON.stringify(seen(kind))) SB.store.set("sswt-board-seen-" + kind, JSON.stringify(keys)); };
   F.renderChips = function () {
     const d = SB.data;
-    const known = (kind) => [...new Set([...SB.order.saved[kind], ...F[SETS[kind][0]], ...F[SETS[kind][1]]])];
+    const known = (kind) => [...new Set([...seen(kind), ...SB.order.saved[kind], ...F[SETS[kind][0]], ...F[SETS[kind][1]]])];
     const hosts = d ? (d.hosts || []).map((x) => x.name) : known("host");
     const repos = d ? [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort() : known("repo").sort();
+    if (d) { remember("host", hosts); remember("repo", repos); }
     const types = Object.keys(TYPES);
     const group = (kind, keys, label) => SB.order.sorted(kind, keys).map((k, i) => chip(kind, k, label(k), i + 1, keys));
     const groups = [group("host", hosts, (k) => k), group("repo", repos, (k) => k), group("type", types, (k) => TYPES[k])].filter((g) => g.length);
