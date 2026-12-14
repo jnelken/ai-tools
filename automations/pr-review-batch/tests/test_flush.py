@@ -358,6 +358,38 @@ class FlushTest(Harness):
         self.assertEqual(glob.glob(self.queue + ".flushing.*"), [])
         self.assertIn(f"posted {REPO}#1: badge=appended draft=cleared automerge=squash", self.out)
 
+    def trunk_entry(self, head, **kw):
+        self.prs[A]["headRefName"] = head
+        return self.entry(A, autoMerge="squash", **kw)
+
+    def assert_withheld(self):
+        self.assertEqual(self.posted_texts(), [self.entry(A)["text"]])
+        self.assertIn(f"badge {A} posted=True", self.events())
+        self.assertIn(f"ready {A}", self.events())
+        self.assertFalse([e for e in self.events() if e.startswith("merge ")])
+        self.assertEqual(self.lines(self.posted)[0]["autoMergeWithheld"], "trunk PR: ask Jake")
+        self.assertIn("automerge=withheld (trunk PR: ask Jake)", self.out)
+
+    def test_feature_trunk_pr_posts_but_withholds_auto_merge(self):
+        self.last_flush(T0 - 60)
+        self.enqueue(self.trunk_entry("feature/x"))
+        self.flush()
+        self.assert_withheld()
+
+    def test_deferral_bundle_pr_withholds_auto_merge(self):
+        self.last_flush(T0 - 60)
+        self.prs[A]["body"] = "## Summary\nb\n<!-- pr-review-deferred -->"
+        self.enqueue(self.trunk_entry("bundle-branch", defer=True, releaseAt=iso(T0 - 600)))
+        self.flush()
+        self.assert_withheld()
+
+    def test_ordinary_pr_still_auto_merges_and_records_nothing_withheld(self):
+        self.last_flush(T0 - 60)
+        self.enqueue(self.trunk_entry("fix-branch"))
+        self.flush()
+        self.assertIn(f"merge {A} --auto --squash", self.events())
+        self.assertNotIn("autoMergeWithheld", self.lines(self.posted)[0])
+
     def test_posts_in_queued_order_one_message_each(self):
         self.last_flush(T0 - 60)
         self.enqueue(self.entry(B, queued_min=2), self.entry(A, queued_min=1), self.entry(C, queued_min=3))
@@ -1230,7 +1262,7 @@ class DeferTest(Harness):
         self.assertNotIn(DEFER, body)
         self.assertNotIn(MARKER, body)
         self.assertTrue(body.endswith("PR 1\n\n---\n📣 **Posted to Slack**\n"), body)
-        self.assertIn(f"posted {REPO}#1: badge=appended draft=cleared automerge=squash", self.out)
+        self.assertIn(f"posted {REPO}#1: badge=appended draft=cleared automerge=withheld (trunk PR: ask Jake)", self.out)
         self.assertEqual(self.lines(self.queue), [])
 
     def test_skipped_checks_and_no_checks_count_as_green(self):

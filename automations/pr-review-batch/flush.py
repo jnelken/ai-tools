@@ -504,6 +504,23 @@ def is_bundle(repo, number):
     return DEFER_MARKER in (res.stdout or "")
 
 
+TRUNK_WITHHELD = "trunk PR: ask Jake"
+
+
+def is_trunk_pr(e, pr):
+    """True for a trunk's own PR (head `feature/*`, or a deferral bundle's head). Its
+    auto-merge is withheld: Claude asks Jake in chat, then merges. A failed bundle
+    lookup withholds too (the safe side)."""
+    if str(pr.get("headRefName", "")).startswith("feature/"):
+        return True
+    if not e.get("defer"):
+        return False
+    try:
+        return is_bundle(e["repo"], e["pr"])
+    except (RuntimeError, KeyError):
+        return True
+
+
 def stack_hold_reason(stack, base, default):
     if stack["parent"] is not None:
         return f"stacked on #{stack['parent']}"
@@ -1239,7 +1256,8 @@ def flush(only, channel):
                     time.sleep(POST_SPACING_S)
                 first = False
                 stack, hold_reason = None, None
-                if e.get("autoMerge"):
+                withheld = bool(e.get("autoMerge")) and is_trunk_pr(e, pr)
+                if e.get("autoMerge") and not withheld:
                     try:
                         stack = pr.get("stackStatus") or stack_status(e["url"])
                         if stack["member"]:
@@ -1259,6 +1277,8 @@ def flush(only, channel):
                 if is_internal_tools(e):
                     posted_record.update({"internalToolsMergeQueue": True, "headSha": e["headSha"],
                                           "channel": CHANNEL})
+                if withheld:
+                    posted_record["autoMergeWithheld"] = TRUNK_WITHHELD
                 if stack and stack["member"]:
                     posted_record["stackHold"] = {"parent": stack["parent"], "autoMerge": e["autoMerge"]}
                 append_lines(POSTED, [posted_record], sync=is_internal_tools(e) or "stackHold" in posted_record)
@@ -1276,6 +1296,8 @@ def flush(only, channel):
                             append_lines(STACK_HOLDS, [{"url": e["url"], "state": "held",
                                                        "reason": hold_reason}], sync=True)
                         m = f"held ({hold_reason or 'pending unstack'})"
+                    elif withheld:
+                        m = f"withheld ({TRUNK_WITHHELD})"
                     else:
                         m = auto_merge(e["url"], e.get("autoMerge"))
                     log(f"posted {label(e)}: badge={b} draft={d} automerge={m}")
