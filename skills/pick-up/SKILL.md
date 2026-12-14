@@ -150,6 +150,16 @@ One reply, in the Zen layout and order, with no table and no plan:
 
 `Drop it` on an `[in-progress]` item deletes its entry in step 5, as the Zen rules say.
 
+**Fold three or more open items into one decision** (Jake, 2026-12-14, session audit SA-09). With
+two or fewer still-open items, use the per-item decisions above. With three or more, put all of them
+in a single decision instead: a numbered list under one question ("Resume these N open items?"), each
+line tagged and ordered as above with its first action, then three options: **Yes: resume all**
+`(recommended)`, **Yes: resume only the numbers Jake names** (`1 3` after the letter), and `Drop it`
+(drop the whole set). A number list after `Drop it` (`Drop 2 4`) deletes only those entries and
+resumes the rest. Items the file left to the human (`## Decisions needed`) are never folded: each
+keeps its own decision with the file's options. The completion criterion still holds, since every
+item stays on the numbered list.
+
 Completion criterion: every unchecked `open.md` item and every collected repo or recent harness
 plan thread appears in the reply — as a decision, as a Next removal with evidence, or in
 Notes as "no longer applies" with evidence. An item that exists in either source and nowhere
