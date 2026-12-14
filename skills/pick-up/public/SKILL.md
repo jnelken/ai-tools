@@ -12,7 +12,8 @@ handoff is available. Do not fabricate the previous session from commit subjects
 Read only `open.md`. The folder's other files are out of scope: `scheduled.md` holds items
 whose `[not before …]` time hasn't come (move one back to `open.md` once it has),
 `claimed.md` holds items a live session has leased, and `owners.md` holds punch-in
-records. Never surface, verify or edit their items.
+records. Never surface, verify or edit their items. New items are scheduled by default, so an
+empty `open.md` is normal; give any item you add a `[not before …]` time too.
 
 Read the whole note and follow its relevant evidence pointers. Inspect repository
 instructions and current Git state. A handoff is a snapshot, not fresh authority: do not

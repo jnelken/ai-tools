@@ -30,7 +30,8 @@ context, `scheduled.md` holds items tagged `[not before YYYY-MM-DD]` or
 `[not before YYYY-MM-DDTHH:MMZ]` (UTC) that aren't due, `claimed.md` holds items another
 session has leased, and `owners.md` holds punch-in records. If a legacy
 `.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` exists, fold it into `open.md` first.
-Write to `open.md` (dated items to `scheduled.md`); leave `scheduled.md`, `claimed.md` and
+Schedule every item you add with a `[not before …]` time you choose (even 30 minutes out;
+untagged only when it is actionable right now). Write to `open.md` (dated items to `scheduled.md`); leave `scheduled.md`, `claimed.md` and
 `owners.md` items alone. Read before editing and merge with existing open items; never
 replace another session's work wholesale. Keep the folder out of commits: verify ignore
 rules and, if needed, add `/.in-progress/` to the repository's local Git exclude file

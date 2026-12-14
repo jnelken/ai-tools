@@ -43,7 +43,7 @@ linked worktree), and it files each item by state, one file per list:
 | File | Holds | Pick-up |
 |---|---|---|
 | `open.md` | actionable items, the context prose, close-out history | reads and reconciles it |
-| `scheduled.md` | items tagged `[not before …]` whose time hasn't come | ignores it |
+| `scheduled.md` | items tagged `[not before …]` whose time hasn't come (new items are scheduled by default, so an empty `open.md` is normal; any item you add here gets a time too) | ignores it |
 | `claimed.md` | items a session has leased (`- Lease:` sub-bullet) | ignores it |
 | `owners.md` | punch-in ownership records | ignores it |
 
