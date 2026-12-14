@@ -18,10 +18,10 @@
     <header class="top">
       <div class="row">
         <div class="title">sswt board</div>
-        <div class="hosts" id="hosts"><button type="button" id="refresh" title="Refresh board" aria-label="Refresh board"><span id="ago"></span><span id="refresh-label" aria-live="polite"></span><span class="refresh-icon" aria-hidden="true">↻</span></button></div>
+        <div class="hosts" id="hosts"><button type="button" id="refresh" title="Refresh board" aria-label="Refresh board"><span id="ago"></span><span id="refresh-label" class="sr" aria-live="polite"></span><span class="refresh-icon" aria-hidden="true">↻</span></button></div>
       </div>
       <div class="row">
-        <div class="counts" id="counts"></div>
+        <div class="counts" id="counts"><span class="pill">… cards</span></div>
         <input type="search" id="search" class="search" placeholder="Search  /" aria-label="Search cards" autocomplete="off" spellcheck="false">
         <div class="controls">
           <nav class="seg" aria-label="Sort" id="sort" hidden>
@@ -48,6 +48,7 @@
 </div>
 <script src="board.js"></script>
 <script src="header.js"></script>
+<script src="text.js"></script>
 <script src="prefs.js"></script>
 <script src="marks.js"></script>
 <script src="snooze.js"></script>
@@ -62,5 +63,6 @@
 <script src="pane.js"></script>
 <script src="focus.js"></script>
 <script src="keys.js"></script>
+<script src="keep.js"></script>
 </body>
 </html>

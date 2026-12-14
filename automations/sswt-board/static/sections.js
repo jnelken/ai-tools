@@ -12,7 +12,7 @@
   // First line of a section without its list marker.
   S.snippet = (text) => {
     const first = String(text || "").split("\n").map((l) => l.trim()).find(Boolean) || "";
-    return first.replace(/^(?:[-*•]|\d+[.)])\s+/, "");
+    return first.replace(/^(?:[-*•]|\d+[.)])\s+/, "").replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, "$1");  // a markdown link shows its label
   };
 
   // The card's sections in display order. The server sends Notes / Verdict / Next; the Decisions

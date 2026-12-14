@@ -1,6 +1,11 @@
 // Numbered filter pills: drag and keyboard reorder, server-side persistence, and the card sort they drive.
 const assert = require('node:assert/strict');
 module.exports = async function (page) {
+  await page.unroute('**/api/board'); // the real (dry-run) board: an earlier check's one-card fixture has too few pills to reorder
+  await page.evaluate(() => SB.settings.set('group', false)); // ungrouped, so cards sort by the pills alone
+  await page.waitForTimeout(700); // the debounced POST to api/prefs lands
+  await page.reload();
+  await page.waitForFunction(() => SB.data);
   await page.evaluate(() => { if (SB.selected) SB.pane.close(); SB.priority.set('stage'); SB.order.reset(); });
   const pills = kind => page.evaluate(k => [...document.querySelectorAll(`#fchips .fchip[data-okind="${k}"]`)]
     .map(b => b.querySelector('.fnum').textContent + b.dataset.okey), kind);

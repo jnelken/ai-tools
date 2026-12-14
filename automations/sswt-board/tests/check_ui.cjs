@@ -5,6 +5,7 @@ const checkFailedFilter = require('./check_failed_filter.cjs');
 const checkMarks = require('./check_marks.cjs');
 const checkOrder = require('./check_order.cjs');
 const checkRefresh = require('./check_refresh.cjs');
+const checkHygiene = require('./check_hygiene.cjs');
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -16,6 +17,7 @@ const checkRefresh = require('./check_refresh.cjs');
     assert(await page.evaluate(() => SB.data.dryRun), 'refuse to test actions on a live server');
     // Filters, pill order and display prefs persist on the (dry-run) server between runs: start from defaults.
     await page.evaluate(() => {
+      localStorage.setItem('sswt-board-filters-open', '1'); SB.filters.open = true;  // pills unfolded at 460
       SB.filters.clear(); SB.order.reset(); SB.priority.set('stage'); SB.prefs.setDisplay('theme', 'auto');
       for (const [k, v] of Object.entries({ agentwt: false, vacant: true, group: false, snoozed: false })) SB.settings.set(k, v);
     });
@@ -138,7 +140,7 @@ const checkRefresh = require('./check_refresh.cjs');
       await page.locator('#fchips button[data-state="on"]').click();
       assert(await page.evaluate(() => SB.view.flatMap(c => c.cards).every(c => !SB.filters.typesOf(c).includes('root'))), 'second click hides root');
       await page.locator('#fchips button[data-state="not"]').click();
-      assert.equal(await page.locator('#fchips button:not([data-state="off"])').count(), 0);
+      assert.equal(await page.locator('#fchips button[data-state]:not([data-state="off"])').count(), 0);
       await page.getByRole('button', { name: 'Columns', exact: true }).click();
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.screenshot({ path: '/tmp/sswt-columns-grouped.png', fullPage: true });
@@ -153,7 +155,7 @@ const checkRefresh = require('./check_refresh.cjs');
       const fixture = await page.evaluate(() => {
         const data = structuredClone(SB.data);
         const c = structuredClone(SB.cards().find(c => c.kind === "session"));
-        Object.assign(c, { id: '00000000-0000-4000-8000-000000000095', name: 'folio-platform#95',
+        Object.assign(c, { id: '00000000-0000-4000-8000-000000000095', name: 'folio-platform#95', project: 'folio-platform', host: 'jake2',
           role: 'worker', column: 'pr_open', agent_hidden: false, agent_worktree: false, worktree_id: '00000000-0000-4000-8000-000000000096',
           pr: { number: 95, state: 'OPEN', url: 'https://github.com/acme/folio-platform/pull/95' },
           link: { source: 'transcript', confidence: 'high', evidence: ['command (+3): acme/folio-platform updates'] } });
@@ -167,6 +169,7 @@ const checkRefresh = require('./check_refresh.cjs');
         return data;
       });
       await page.route('**/api/board', route => route.fulfill({ json: fixture }));
+      await page.waitForTimeout(700); // the debounced POST that turned Group by worktree off lands first
       await page.reload();
       await page.waitForFunction(() => SB.data && SB.card('00000000-0000-4000-8000-000000000095'));
       const pr95 = page.locator('.card').filter({ hasText: 'folio-platform#95' });
@@ -185,8 +188,9 @@ const checkRefresh = require('./check_refresh.cjs');
     await checkOrder(page);
     await checkFailedFilter(page);
     await checkRefresh(page);
+    await checkHygiene(page);
     await checkMarks(page);
     assert.deepEqual(errors, []);
-    console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows/Columns, failed-turn filters and wrapped cards');
+    console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows/Columns, failed-turn filters, wrapped cards and UI hygiene');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

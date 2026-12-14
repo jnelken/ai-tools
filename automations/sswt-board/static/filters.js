@@ -34,6 +34,8 @@
     if (next === "on") inc.add(key); else if (next === "not") exc.add(key);
     F.set({ [SETS[kind][0]]: inc, [SETS[kind][1]]: exc });
   };
+  // State shows only as the pill's border colour, so the accessible name carries it too.
+  F.named = (label, st) => st === "on" ? label + ", included" : st === "not" ? label + ", excluded" : null;
   F.hint = (what, st) => st === "on" ? `Showing only ${what}. Click again to hide them` : st === "not" ? `Hiding ${what}. Click to clear` : `Show only ${what}. Click twice to hide them`;
 
   function haystack(c, label) {
@@ -146,30 +148,34 @@
   // n is the pill's number within its group; keys the group's keys, for drag-to-reorder (order.js).
   function chip(kind, key, label, n, keys) {
     const st = F.state(kind, key);
-    const btn = h("button", { type: "button", class: "fchip", "aria-pressed": String(st !== "off"), "data-state": st,
+    const btn = h("button", { type: "button", class: "fchip", "aria-pressed": String(st !== "off"), "data-state": st, "aria-label": F.named(label, st), "data-k": kind + ":" + key,
       title: F.hint(label, st) + ". Drag to reorder, or Alt+←/→", onclick: () => F.cycle(kind, key) },
-      h("span", { class: "fnum", "aria-hidden": "true" }, String(n)), (st === "not" ? "not " : "") + label);
+      h("span", { class: "fnum", "aria-hidden": "true" }, String(n)), label);
     SB.order.attach(btn, kind, key, keys);
     return btn;
   }
 
+  // Before the first data lands the row is built from the saved prefs (the hosts and repos a filter
+  // or the pill order names, and every type), so the header already has its height on first paint.
+  // Below 720px wide the pills fold behind a Filters toggle that says how many are set.
+  F.open = SB.store.get("sswt-board-filters-open") === "1";
   F.renderChips = function () {
     const d = SB.data;
-    if (!d) return;
-    const hosts = (d.hosts || []).map((x) => x.name);
-    const repos = [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort();
+    const known = (kind) => [...new Set([...SB.order.saved[kind], ...F[SETS[kind][0]], ...F[SETS[kind][1]]])];
+    const hosts = d ? (d.hosts || []).map((x) => x.name) : known("host");
+    const repos = d ? [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort() : known("repo").sort();
     const types = Object.keys(TYPES);
     const group = (kind, keys, label) => SB.order.sorted(kind, keys).map((k, i) => chip(kind, k, label(k), i + 1, keys));
-    const kids = [
-      ...group("host", hosts, (k) => k),
-      h("span", { class: "fsep" }),
-      ...group("repo", repos, (k) => k),
-      h("span", { class: "fsep" }),
-      ...group("type", types, (k) => TYPES[k]),
-    ];
+    const groups = [group("host", hosts, (k) => k), group("repo", repos, (k) => k), group("type", types, (k) => TYPES[k])].filter((g) => g.length);
+    const set = Object.values(SETS).reduce((n, [inc, exc]) => n + F[inc].size + F[exc].size, 0);
+    const kids = [h("button", { type: "button", class: "fchip ftoggle", "aria-expanded": String(F.open), "data-k": "ftoggle",
+      onclick: () => { F.open = !F.open; SB.store.set("sswt-board-filters-open", F.open ? "1" : "0"); F.renderChips(); } },
+      "Filters", set ? ` · ${set} on` : "", F.open ? " ▴" : " ▾"), ...groups.flatMap((g, i) => i ? [h("span", { class: "fsep" }), ...g] : g)];
     if (SB.order.any()) kids.push(h("button", { type: "button", class: "fclear", title: "Back to the usual pill and card order", onclick: SB.order.reset }, "Reset order"));
     if (F.active()) kids.push(h("button", { type: "button", class: "fclear", onclick: F.clear }, "Clear"));
-    document.getElementById("fchips").replaceChildren(...kids);
+    const row = document.getElementById("fchips");
+    row.classList.toggle("collapsed", !F.open);
+    row.replaceChildren(...kids);
   };
 
   F.clear = function () {

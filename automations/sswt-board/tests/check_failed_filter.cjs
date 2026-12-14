@@ -24,13 +24,16 @@ module.exports = async function (page) {
     data.worktrees = [t1, t2].map(t => Object.assign({}, t, { kind: 'worktree' }));
     return data;
   });
+  // An earlier check leaves Group by worktree on in the server's prefs; this one starts ungrouped.
+  await page.evaluate(() => SB.settings.set('group', false));
+  await page.waitForTimeout(700); // the debounced POST to api/prefs lands
   await page.unroute('**/api/board');
   await page.route('**/api/board', route => route.fulfill({ json: fixture }));
   const url = new URL(page.url());
   url.search = '?group=0&q=';
   await page.goto(url.toString());
   await page.waitForFunction(() => SB.data && SB.cards().length === 3);
-  const failed = page.getByRole('button', { name: /^\d+ failed turns?$/ });
+  const failed = page.getByRole('button', { name: /^\d+ failed turns?(, (in|ex)cluded)?$/ });
   assert.equal(await failed.innerText(), '2 failed turns');
   await failed.click();
   assert.equal(await page.locator('.card').count(), 2);
@@ -41,10 +44,10 @@ module.exports = async function (page) {
   assert.equal(await page.locator('.card').count(), 2);
   assert(await page.evaluate(() => SB.prefs.values.filters.failed));
   await page.waitForTimeout(700); // the debounced POST to api/prefs lands
-  await page.evaluate(() => { history.replaceState(null, '', location.pathname); localStorage.clear(); }); // the server remembers, not the browser
+  await page.evaluate(() => { history.replaceState(null, '', location.pathname); localStorage.clear(); localStorage.setItem('sswt-board-filters-open', '1'); }); // the server remembers, not the browser (the pills stay unfolded at 460)
   await page.reload();
   await page.waitForFunction(() => SB.data && SB.filters.failed);
-  const remote = page.locator('#fchips').getByRole('button', { name: 'jake2', exact: true });
+  const remote = page.locator('#fchips .fchip', { hasText: 'jake2' });
   await remote.click();
   assert.equal(await page.locator('.card').count(), 0, 'failed turns compose with host filtering');
   await remote.click();
@@ -97,7 +100,7 @@ module.exports = async function (page) {
   assert.equal(await failed.getAttribute('aria-pressed'), 'true');
   await failed.click();
   assert(await page.locator('.card').count() > 0, 'excluding failed turns shows everything once none fail');
-  await page.getByRole('button', { name: /^not 0 failed turns$/ }).click();
+  await page.getByRole('button', { name: '0 failed turns, excluded', exact: true }).click();
   assert(await page.locator('.card').count() > 0, 'can leave the filter after all failures clear');
   assert.equal(await failed.count(), 0);
 };

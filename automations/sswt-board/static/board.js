@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const SB = (window.SB = {
-    data: null, fetchedAt: 0, selected: null, picks: {}, layout: null,
+    data: null, fetchedAt: 0, selected: null, picks: {}, submitted: {}, layout: null,
     token: (document.querySelector('meta[name="sswt-token"]') || {}).content || "",
   });
   SB.store = {
@@ -83,8 +83,8 @@
     const [status, scls] = statusOf(c);
     const needs = (c.needs_jake || []).length > 0;
     const qs = (c.decisions && c.decisions.questions) || [];
-    const cls = ["card", needs ? "needs" : c.manual ? "manual" : "", SB.marks.on(c) ? "starred" : "", SB.selected === c.id ? "selected" : "", c.stale ? "stale" : ""].join(" ");
-    const note = needs && !qs.length ? h("div", { class: "note red" }, c.ask_user ? "Question: " + c.ask_user : c.needs_jake.join(" · "))
+    const cls = ["card", needs ? "needs" : c.manual ? "manual" : "", SB.marks.on(c) ? "starred" : "", SB.selected === c.id ? "selected" : "", c.stale ? "stale" : "", SB.submitted[c.id] ? "submitted" : ""].join(" ");
+    const note = needs && !qs.length ? h("div", { class: "note red" }, c.ask_user ? ["Question: ", ...SB.inline(c.ask_user)] : c.needs_jake.join(" · "))
       : c.manual ? h("div", { class: "note purple" }, "✋ held in " + (c.column_label || c.column) + (c.manual.reason ? ": " + c.manual.reason : ""))
       : null;
     return h("article", {
@@ -93,17 +93,17 @@
     },
       h("div", { class: "l1" },
         h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name)),
-      h("div", { class: "chips" }, SB.marks.chip(c), SB.snooze.chip(c), (SB.priority.on() || SB.groups?.on()) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
+      h("div", { class: "chips" }, SB.marks.chip(c), SB.snooze.chip(c), (SB.priority.on() || (SB.groups?.on() && SB.layout === "rows")) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
         (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
         h("span", { class: "spacer" }), cardButtons(c, placement)),
       SB.groups?.on() && c.role === "orchestrator" ? h("div", { class: "note" }, "Shared session") : null,
       SB.evidence ? SB.evidence.targets(c) : null,
-      note,
-      qs.length ? h("div", { class: "q" }, h("span", { class: "qmark" }, "?"), h("span", { class: "qt" }, qs[0].text),
+      note, SB.focusBtn.note(c.id),
+      qs.length ? h("div", { class: "q" }, h("span", { class: "qmark" }, "?"), h("span", { class: "qt" }, SB.inline(qs[0].text)),
         qs.length > 1 ? h("span", { class: "more" }, "+" + (qs.length - 1)) : null) : null,
       h("footer", { class: "card-meta" },
         h("span", { class: "status " + scls }, h("span", { class: "dot" }), status),
-        h("span", { class: "age", title: "Last activity" }, SB.ago(c.last_activity))));
+        h("span", { class: "age", title: "Last activity", "data-t": c.last_activity || null }, SB.ago(c.last_activity))));
   }
 
   function renderBoard() {
@@ -111,6 +111,9 @@
     const F = SB.filters;
     const board = document.getElementById("board");
     board.className = "board " + SB.layout + (F.active() ? " filtered" : "") + (SB.priority.on() ? " flat" : "");
+    const none = !SB.base.length ? "No sessions or worktrees." : SB.view.some((c) => c.cards.length) ? null
+      : F.q.trim() ? "No cards match. Esc clears the search." : "No cards match these filters.";
+    if (none) return board.replaceChildren(h("div", { class: "empty" }, none));  // in place of the lanes, so Columns can't push it off-screen
     if (SB.groups.on()) SB.groups.render(board, renderCard);
     else if (SB.priority.on()) {
       board.replaceChildren(h("section", { class: "lane", "data-col": "priority" }, SB.view[0].cards.map(c => renderCard(c))));
@@ -120,8 +123,8 @@
         h("h2", null, col.label, " ", h("span", { class: "n" }, n)),
         col.cards.map(c => renderCard(c)));
     }));
-    if (!SB.base.length) board.append(h("div", { class: "empty" }, "No sessions or worktrees."));
-    else if (!SB.view.some((c) => c.cards.length)) board.append(h("div", { class: "empty" }, F.q.trim() ? "No cards match. Esc clears the search." : "No cards match these filters."));
+    const stop = board.querySelector(".card.selected") || board.querySelector(".card");  // the board's one Tab stop; arrows move within it
+    if (stop) stop.tabIndex = 0;
   }
 
   // Keep the selection on a visible card: if a filter hides it, take the nearest visible
@@ -165,22 +168,54 @@
     if (el) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); if (!opts || !opts.noFocus) el.focus({ preventScroll: true }); }
   };
 
+  // A card whose prompt was just submitted is likely stale until the next snapshot, so it stays
+  // greyed out until a fetch that started after the submission lands.
+  function settle(startedAt) {
+    let settled = false;
+    for (const id of Object.keys(SB.submitted)) if (SB.submitted[id] <= startedAt) { delete SB.submitted[id]; settled = true; }
+    return settled;
+  }
+
+  // Apply a board payload. One that matches the last (bar its timestamps) only moves the clocks,
+  // so a poll keeps focus, text selection and open menus; keep.js restores focus after a real render.
+  // A failure banner from an earlier fetch forces the render that clears it.
+  let lastSig = "", failed = false;
+  function land(d, startedAt) {
+    const settled = settle(startedAt);
+    const sig = JSON.stringify(Object.assign({}, d, { generatedAt: 0, now: 0 }));
+    SB.fetchedAt = Date.now();
+    if (SB.data && sig === lastSig && !settled && !failed) { SB.data.generatedAt = d.generatedAt; SB.data.now = d.now; return tick(); }
+    lastSig = sig;
+    failed = false;
+    SB.data = d;
+    SB.filters.prune();
+    SB.render();
+  }
+
+  // The relative times: the header's "ago" and each card's age.
+  function tick() {
+    if (!SB.data) return;
+    const a = document.getElementById("ago");
+    if (a) a.textContent = SB.ago(SB.data.generatedAt) === "now" ? "just now" : SB.ago(SB.data.generatedAt) + " ago";
+    document.querySelectorAll(".age[data-t]").forEach((e) => { e.textContent = SB.ago(+e.dataset.t); });
+  }
+
   let fetchVersion = 0;
   SB.refresh = async function () {
     if (document.getElementById("refresh")?.disabled) return;
     const version = ++fetchVersion;
+    const startedAt = Date.now();
     try {
       const r = await fetch("api/board", { cache: "no-store" });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || r.status);
       if (version !== fetchVersion) return;
-      SB.data = d;
-      SB.fetchedAt = Date.now();
-      SB.filters.prune();
-      SB.render();
+      land(d, startedAt);
     } catch (e) {
       if (version !== fetchVersion) return;
+      failed = true;
       document.getElementById("banners").replaceChildren(h("div", { class: "banner" }, "Board unreachable: " + e.message));
+      if (!SB.data) document.getElementById("board").replaceChildren(h("div", { class: "empty" }, "Can't reach the board server. Trying again every 15 seconds."));
     }
   };
 
@@ -200,6 +235,7 @@
     button.title = "Refreshing board";
     document.getElementById("refresh-label").textContent = "Refreshing…";
     const version = ++fetchVersion;
+    const startedAt = Date.now();
     try {
       const r = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: SB.token }) });
@@ -207,11 +243,9 @@
       if (r.status === 403 && /bad token/.test(d.error || "") && reloadForToken()) return;
       if (!r.ok) throw new Error(d.error || r.status);
       if (version !== fetchVersion) return;
-      SB.data = d;
-      SB.fetchedAt = Date.now();
-      SB.filters.prune();
-      SB.render();
+      land(d, startedAt);
     } catch (e) {
+      failed = true;
       document.getElementById("banners").replaceChildren(h("div", { class: "banner" }, "Refresh failed: " + e.message));
     } finally {
       button.removeAttribute("aria-busy");
@@ -252,11 +286,12 @@
     SB.filters.load();
     SB.priority.load();
     SB.settings.load();
+    SB.filters.renderChips();  // from the saved prefs, so the header has its final height before data lands
     SB.refresh();
     // A hidden tab stops polling, and the server pauses its own refresh once nothing has asked
     // for the board for a while; coming back refreshes at once, and again as the new data lands.
     setInterval(() => { if (!document.hidden) SB.refresh(); }, 15000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) { SB.refresh(); setTimeout(SB.refresh, 4000); } });
-    setInterval(() => { const a = document.getElementById("ago"); if (a && SB.data) a.textContent = SB.ago(SB.data.generatedAt) === "now" ? "just now" : SB.ago(SB.data.generatedAt) + " ago"; }, 5000);
+    setInterval(tick, 5000);
   });
 })();

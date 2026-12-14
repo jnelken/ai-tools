@@ -10,8 +10,9 @@
   function toggle(key, count, label, tone, title) {
     const st = SB.filters.state("flag", key);
     if (!count && st === "off") return null;
-    return h("button", { type: "button", class: "pill toggle " + tone, "aria-pressed": String(st !== "off"), "data-state": st,
-      title: SB.filters.hint(title, st), onclick: () => SB.filters.cycle("flag", key) }, (st === "not" ? "not " : "") + (count || 0) + label);
+    const text = (count || 0) + label;
+    return h("button", { type: "button", class: "pill toggle " + tone, "aria-pressed": String(st !== "off"), "data-state": st, "data-k": "flag:" + key,
+      "aria-label": SB.filters.named(text, st), title: SB.filters.hint(title, st), onclick: () => SB.filters.cycle("flag", key) }, text);
   }
 
   function counts(cards) {
@@ -25,10 +26,10 @@
     refresh.disabled = !!d.readOnly || refresh.hasAttribute("aria-busy");
     refresh.title = d.readOnly ? "Refresh is available from this Mac" : refresh.hasAttribute("aria-busy") ? "Refreshing board" : "Refresh board";
     document.getElementById("ago").textContent = SB.ago(d.generatedAt) === "now" ? "just now" : SB.ago(d.generatedAt) + " ago";
-    document.getElementById("hosts").replaceChildren(
-      ...(d.hosts || []).map((x) => h("span", { title: x.online ? (x.ok ? "online" : "stale data") : "offline" },
-        h("span", { class: "dot " + (x.ok ? "ok" : x.online ? "stale" : "down") }), x.name)),
-      refresh);
+    // Host dots go in before Refresh, which stays put so it keeps focus. The status is in the name too.
+    document.querySelectorAll("#hosts > span").forEach((s) => s.remove());
+    refresh.before(...(d.hosts || []).map((x) => { const status = x.online ? (x.ok ? "online" : "stale data") : "offline";
+      return h("span", { title: status }, h("span", { class: "dot " + (x.ok ? "ok" : x.online ? "stale" : "down") }), x.name, h("span", { class: "sr" }, " " + status)); }));
     const n = counts(SB.base);
     document.getElementById("counts").replaceChildren(...[
       toggle("star", n.starred, " starred", "amber", "the starred (priority) cards"),
@@ -36,7 +37,7 @@
       toggle("failed", n.failed, n.failed === 1 ? " failed turn" : " failed turns", "red", "sessions whose last turn failed"),
       toggle("reap", n.reapable, " reapable", "green", "the cards offering Reap"),
       n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
-      SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, new Set(SB.view.flatMap((c) => c.cards.map(c => c.id))).size + " of " + (n.total || 0))
+      SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, new Set(SB.view.flatMap((c) => c.cards.map(c => c.id))).size + " of " + (n.total || 0) + " shown")
         : h("span", { class: "pill" }, (n.total || 0) + " cards"),
       d.dryRun ? h("span", { class: "pill amber", title: "SSWT_BOARD_DRY_RUN=1: actions log their commands only" }, "dry run") : null,
       d.readOnly ? h("span", { class: "pill", title: "Actions only run from this Mac's page" }, "read-only") : null].filter(Boolean));
@@ -44,6 +45,7 @@
       b.kind === "github-rate" ? `GitHub rate limit reached (${b.repos} repos): PR data is stale until ${b.until ? new Date(b.until * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "the quota resets"}`
       : b.kind === "host" ? `Host ${b.host}: ${b.error} (showing its last known cards)` : `GitHub ${b.repo}: ${b.error} (PR data may be stale)`));
     if (d.error) banners.push(h("div", { class: "banner" }, "Last refresh failed: " + d.error));
+    if (d.readOnly) banners.unshift(h("div", { class: "banner info" }, "Read-only: this page was opened over the tailnet. Actions, replies and Refresh run only from the board on the Mac that serves it."));
     document.getElementById("banners").replaceChildren(...banners);
   }
 

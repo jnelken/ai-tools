@@ -10,6 +10,8 @@
   const M = (SB.marks = { openFor: null, busy: false, error: null });
 
   M.on = (c) => !!(c && c.starred && c.starred.length);
+  // Keyboard focus moves into the menu when it opens and back to its button when Esc closes it.
+  const refocus = (sel) => document.querySelector(sel)?.focus();
 
   function everyCard() {
     return SB.data ? SB.cards().concat(SB.data.worktrees || []) : [];
@@ -54,12 +56,12 @@
     const label = on ? "Priority (starred)" : "Mark as priority";
     const btn = h("button", { type: "button", class: "btn star" + (on ? " on" : ""), title: label, "aria-label": label,
       "aria-haspopup": "true", "aria-expanded": String(open), disabled: !!SB.data?.readOnly,
-      onclick: (e) => { e.stopPropagation(); M.openFor = open ? null : c.id; M.error = null; SB.pane.render(); } },
+      onclick: (e) => { e.stopPropagation(); M.openFor = open ? null : c.id; M.error = null; SB.pane.render(); if (!open) refocus(".mark-menu input"); } },
       h("span", { class: "ico", "aria-hidden": "true" }, on ? "★" : "☆"), h("span", { class: "lbl" }, "Priority"));
     const menu = open ? h("div", { class: "menu mark-menu", role: "group", "aria-label": "Star this card by" },
       h("div", { class: "menu-title" }, "Star by"),
       keys.map((k) => h("label", { class: "menu-row" },
-        h("input", { type: "checkbox", checked: (c.starred || []).includes(k.key), disabled: M.busy,
+        h("input", { type: "checkbox", checked: (c.starred || []).includes(k.key), "data-k": "star:" + k.key,  // not disabled while saving, so it keeps focus (toggle ignores clicks meanwhile)
           onchange: (e) => M.toggle(k.key, e.target.checked, k.label) }),
         h("span", null, k.label))),
       M.error ? h("div", { class: "note red" }, M.error) : null) : null;
@@ -73,6 +75,6 @@
     if (M.openFor && !e.target.closest(".mark-wrap")) { M.openFor = null; SB.pane.render(); }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && M.openFor) { e.stopPropagation(); M.openFor = null; SB.pane.render(); }
+    if (e.key === "Escape" && M.openFor) { e.stopPropagation(); M.openFor = null; SB.pane.render(); refocus("#pane .btn.star"); }
   }, true);
 })();

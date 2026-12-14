@@ -72,12 +72,14 @@
   P.run = async function (id, action, extra) {
     if (P.busy) return;
     P.busy = true;
-    let sent = null;
+    let sent = null, submitted = false;
     P.result = { id, ok: true, running: true, text: "Running " + (SB.ACTION_LABEL[action] || action) + "…" };
     P.render();
     try {
       const res = await post(Object.assign({ workspaceId: id, action }, extra || {}));
       P.result = { id, ok: !!res.ok, text: describe(res) };
+      if (res.ok) SB.focusBtn.clear(id);
+      submitted = !!res.ok && !res.dryRun && (action === "send" || action === "reply");
       if (res.ok && action === "send" && !res.dryRun) { delete SB.picks[id]; sent = { hash: extra.hash, letters: extra.letters }; }
       if (res.ok && action === "reply" && !res.dryRun) { delete P.drafts[id]; if (extra.tail) sent = { hash: extra.tail, go: true }; }
       P.confirm = null;
@@ -85,6 +87,7 @@
       P.result = { id, ok: false, text: e.message };
     }
     P.busy = false;
+    if (submitted) { SB.submitted[id] = Date.now(); SB.render(); }
     if (sent) {  // answered: mark it stale at once and close the pane, which has nothing left to ask
       P.answered[id] = sent;
       if (SB.selected === id) { P.close(); setTimeout(SB.refresh, 1500); return; }
@@ -209,11 +212,11 @@
     const chosen = (qi, letter) => done ? (done.letters || []).includes(letter) : (sel[qi] || []).includes(letter);
     return h("div", { class: done ? "answered" : null },
       qs.map((q, qi) => h("div", { class: "question" },
-        h("div", { class: "qtext" }, q.text),
+        h("div", { class: "qtext" }, SB.inline(q.text, true)),
         q.opts.map((o) => h("button", {
           type: "button", class: "opt", "data-enter": "send", "aria-pressed": String(chosen(qi, o.letter)),
           disabled: ro || !!done, onclick: () => P.toggle(c, qi, o.letter),
-        }, h("span", { class: "key" }, o.letter), h("span", { class: "ot" }, o.text),
+        }, h("span", { class: "key" }, o.letter), h("span", { class: "ot" }, SB.inline(o.text)),
           o.recommended ? h("span", { class: "rec" }, "recommended") : null)))),
       done ? h("div", { class: "sendbar" },
         h("span", { class: "hint" }, `Sent ${(done.letters || []).join(" ")} · stale until the session replies`), answeredReset(c))
@@ -224,8 +227,16 @@
           "Send ", h("span", { class: "mono" }, reply.join(" ") || "…"))));
   }
 
-  // Glyph per action; the label hides (CSS container query on .acts) when the row gets narrow.
-  const ACTION_ICON = { focus: "\u25ce", reap: "\ud83d\uddd1", release: "\u25b6", post_pr: "\u21ea", open_pr: "\u2197", clear_hold: "\u21ba" };
+  // One monochrome glyph per action (\ufe0e keeps a glyph that has an emoji form as text). The
+  // labels hide when the row would wrap: Priority's and Snooze's first, then all (fitActs).
+  const ACTION_ICON = { focus: "\u25ce", reap: "\u232b", release: "\u25b6\ufe0e", post_pr: "\u21ea", open_pr: "\u2197", clear_hold: "\u21ba" };
+
+  function fitActs(acts) {
+    if (!acts) return;
+    const over = () => [...acts.children].reduce((w, el) => w + el.getBoundingClientRect().width, 0) + 6 * (acts.children.length - 1) > acts.clientWidth;
+    if (over()) acts.classList.add("tight");
+    if (over()) acts.classList.add("tighter");
+  }
 
   function actionsRow(c) {
     const ro = SB.data.readOnly;
@@ -253,7 +264,7 @@
         h("button", { type: "button", class: "close", "aria-label": "Close", onclick: P.close }, "×")),
       actionsRow(c),
       needs.length ? h("div", { class: "note red" }, "Needs you: " + needs.join(" · ")) : null,
-      c.ask_user ? h("section", null, h("h3", null, "Question dialog"), h("div", { class: "question" }, h("div", { class: "qtext" }, c.ask_user)),
+      c.ask_user ? h("section", null, h("h3", null, "Question dialog"), h("div", { class: "question" }, h("div", { class: "qtext" }, SB.inline(c.ask_user, true))),
         h("div", { class: "note" }, "Answer it in the tab: Focus brings it forward.")) : null,
       SB.sections.block(c, { decisions: decisionsBody, tail: tailBody }),
       res && (res.running || !res.ok) ? h("div", { class: "note" + (res.ok ? "" : " red") }, res.ok ? res.text : res.text.split("\n")[0]) : null,
@@ -263,6 +274,7 @@
       SB.evidence ? SB.evidence.block(c) : h("section", null, h("h3", null, "Attribution"),
         h("div", { class: "note" }, "Attribution unavailable. Reload the page to try again.")),
       debugBlock(res)].filter(Boolean));
+    fitActs(pane.querySelector(".ph + .acts"));
     const field = typing && document.getElementById("reply-text");
     if (field) { field.focus(); field.setSelectionRange(typing[0], typing[1]); }  // a board refresh must not drop the cursor
   };
