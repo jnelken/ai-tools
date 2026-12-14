@@ -40,6 +40,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 import agent_tree as AT  # noqa: E402
 
 HOME = os.path.expanduser("~")
+# launchd and `skill-automation` give a bare PATH; the Paradev CLI wrappers live here.
+os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + os.path.join(HOME, ".paradev", "bin")
 SELF_TAG = "weekly-standup"
 STATE_DIR = os.path.join(HOME, ".claude", "automations", "weekly-standup", "state")
 
