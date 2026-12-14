@@ -23,7 +23,9 @@ Classify every open item as still open, verified done, or stale/invalid. Verify 
 the actual code, commits, or linked issues when accessible. Missing local evidence is
 uncertainty, not proof of completion. Surface unresolved user choices explicitly.
 
-For normal resumption, state the concrete next action in the note's intended order and
+Sort open items by inferred urgency, most urgent first, and offer first to defer the least
+urgent ones with a `[not before …]` time you choose (even 30 minutes out).
+For normal resumption, state the concrete next action in that order and
 continue work already authorized by the user. Ask only where a new decision or permission
 is necessary. A host-specific Plan mode tool is not required. Do not let stale prose
 cause an unapproved external action.

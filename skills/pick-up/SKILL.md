@@ -137,13 +137,24 @@ One reply, in the Zen layout and order, with no table and no plan:
     applied;
   - the offer to copy a recent harness plan into `docs/plans/`;
   - `## Ticket candidates` items as "File X in Linear" (never plan their implementation).
-- **Decisions**: **every still-open item, each as its own decision**, tagged
-  `[in-progress]` for `open.md` items and with the source path for plan threads. Use the
+- **Decisions**: **first, a defer offer**, then **every still-open item, each as its own decision**,
+  tagged `[in-progress]` for `open.md` items and with the source path for plan threads. Use the
   Zen option rules: letters continue across the conversation, one option `(recommended)`,
   last option exactly `Drop it`. The first option names the concrete first action ("Yes:
-  Claude re-runs the migration check on stage"), not a category of action. Order the
-  decisions by the file's own ordering — its "Next step" section is the previous session's
-  considered judgment about what comes first. Flag anything with real-world side effects
+  Claude re-runs the migration check on stage"), not a category of action.
+  **Sort the items by inferred urgency, most urgent first** (Jake, 2026-12-14). Infer it from
+  what the evidence shows: a blocked teammate or open PR, a deadline, a live or prod
+  problem, a time-boxed window closing, a dependency others wait on, and the file's own
+  "Next step" section, which is the previous session's judgment about what comes first.
+  Items with no clock on them sort last. Say nothing about the scoring beyond the order.
+  **The defer offer is the first decision**, ahead of the resume decisions: "Defer some of
+  these?", listing the least urgent items (those nothing is waiting on) each with the
+  `[not before …]` time you chose per the shared scheduling rule (a UTC time from `date -u`,
+  even if only 30 minutes out). Options: **Yes: defer these to the times shown**
+  `(recommended)`, **Yes: defer only the numbers Jake names**, and `Drop it` (defer nothing).
+  Skip the offer only when every open item is urgent. Deferred items still appear, tagged
+  "(defer proposed)", in the resume decisions below, so the completion criterion holds; a
+  Yes to the defer offer overrides their resume answer. Flag anything with real-world side effects
   (live account mutations, prod changes, outbound messages) in the option that causes it.
   Items the file left to the human (`## Decisions needed`) are decisions here too, with the
   options the file names; never pick one for them.
@@ -171,7 +182,7 @@ When the user replies, first copy any accepted recent harness plan into `docs/pl
 this even if no handoff reconciliation is needed. Apply only the Next numbers they
 selected (`go` selects all) and delete the entries they `Drop it`-ed.
 
-If step 3 found nothing stale, skip this — rewriting a file that was already accurate is
+If step 3 found nothing stale and the user deferred nothing, skip this — rewriting a file that was already accurate is
 churn, and it costs the `_Last updated:_` date its meaning.
 
 Otherwise, edit `open.md` **before starting the work**, with targeted edits to the lines that
@@ -192,6 +203,9 @@ is the one that goes in the file.
   no longer true is worse than a stale checkbox, because nothing signals it as stale —
   if the file says "we decided not to build X" and X shipped, that sentence has to go.
   Keep the context to a few orienting sentences; investigation detail belongs in tickets.
+- **Defer** items the user accepted deferring: prefix the line with the proposed `[not before …]`
+  tag (`- [ ] [not before 2026-12-14T21:30Z] …`) as a targeted edit, then `sync` files it in
+  `scheduled.md`. Do this even when nothing was stale, and never claim or start a deferred item.
 - Leave still-open, untracked items, and the reasoning behind them, exactly as they are.
 - Update `_Last updated:_`, and append a `_Picked up:_` line with the date and session id
   so the provenance of the edit is visible next to close-out's own record.
