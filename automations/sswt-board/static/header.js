@@ -10,8 +10,9 @@
   function toggle(key, count, label, tone, title) {
     const st = SB.filters.state("flag", key);
     if (!count && st === "off") return null;
+    const text = (count || 0) + label;
     return h("button", { type: "button", class: "pill toggle " + tone, "aria-pressed": String(st !== "off"), "data-state": st,
-      title: SB.filters.hint(title, st), onclick: () => SB.filters.cycle("flag", key) }, (st === "not" ? "not " : "") + (count || 0) + label);
+      "aria-label": SB.filters.named(text, st), title: SB.filters.hint(title, st), onclick: () => SB.filters.cycle("flag", key) }, text);
   }
 
   function counts(cards) {

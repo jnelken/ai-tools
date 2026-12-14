@@ -34,6 +34,8 @@
     if (next === "on") inc.add(key); else if (next === "not") exc.add(key);
     F.set({ [SETS[kind][0]]: inc, [SETS[kind][1]]: exc });
   };
+  // State shows only as the pill's border colour, so the accessible name carries it too.
+  F.named = (label, st) => st === "on" ? label + ", included" : st === "not" ? label + ", excluded" : null;
   F.hint = (what, st) => st === "on" ? `Showing only ${what}. Click again to hide them` : st === "not" ? `Hiding ${what}. Click to clear` : `Show only ${what}. Click twice to hide them`;
 
   function haystack(c, label) {
@@ -146,9 +148,9 @@
   // n is the pill's number within its group; keys the group's keys, for drag-to-reorder (order.js).
   function chip(kind, key, label, n, keys) {
     const st = F.state(kind, key);
-    const btn = h("button", { type: "button", class: "fchip", "aria-pressed": String(st !== "off"), "data-state": st,
+    const btn = h("button", { type: "button", class: "fchip", "aria-pressed": String(st !== "off"), "data-state": st, "aria-label": F.named(label, st),
       title: F.hint(label, st) + ". Drag to reorder, or Alt+←/→", onclick: () => F.cycle(kind, key) },
-      h("span", { class: "fnum", "aria-hidden": "true" }, String(n)), (st === "not" ? "not " : "") + label);
+      h("span", { class: "fnum", "aria-hidden": "true" }, String(n)), label);
     SB.order.attach(btn, kind, key, keys);
     return btn;
   }

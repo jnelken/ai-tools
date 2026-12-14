@@ -30,7 +30,7 @@ module.exports = async function (page) {
   url.search = '?group=0&q=';
   await page.goto(url.toString());
   await page.waitForFunction(() => SB.data && SB.cards().length === 3);
-  const failed = page.getByRole('button', { name: /^\d+ failed turns?$/ });
+  const failed = page.getByRole('button', { name: /^\d+ failed turns?(, (in|ex)cluded)?$/ });
   assert.equal(await failed.innerText(), '2 failed turns');
   await failed.click();
   assert.equal(await page.locator('.card').count(), 2);
@@ -44,7 +44,7 @@ module.exports = async function (page) {
   await page.evaluate(() => { history.replaceState(null, '', location.pathname); localStorage.clear(); }); // the server remembers, not the browser
   await page.reload();
   await page.waitForFunction(() => SB.data && SB.filters.failed);
-  const remote = page.locator('#fchips').getByRole('button', { name: 'jake2', exact: true });
+  const remote = page.locator('#fchips .fchip', { hasText: 'jake2' });
   await remote.click();
   assert.equal(await page.locator('.card').count(), 0, 'failed turns compose with host filtering');
   await remote.click();
@@ -97,7 +97,7 @@ module.exports = async function (page) {
   assert.equal(await failed.getAttribute('aria-pressed'), 'true');
   await failed.click();
   assert(await page.locator('.card').count() > 0, 'excluding failed turns shows everything once none fail');
-  await page.getByRole('button', { name: /^not 0 failed turns$/ }).click();
+  await page.getByRole('button', { name: '0 failed turns, excluded', exact: true }).click();
   assert(await page.locator('.card').count() > 0, 'can leave the filter after all failures clear');
   assert.equal(await failed.count(), 0);
 };
