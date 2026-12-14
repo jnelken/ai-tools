@@ -39,7 +39,8 @@ activity, next week from open PRs, in-flight Linear issues and what Jake said he
 
 Same voice and read-aloud rules as section 3 (first person, plain English, no ticket IDs,
 module paths or repo names, behavior not defects, no roadmap promises). It is a skim aid,
-so it is cheap: no browser source, no time weighting, no `Numbers`, no file, no Slack post.
+so it is cheap: no browser source, no time weighting, no `Numbers`, no file, no Slack post (the
+scheduled run posts; see "Unattended contract").
 
 **Window.** Short mode looks at the trailing 7 days ending now for "last week" (`--since`
 the date 7 days ago, `--until` today) and the next 7 days for "this week", so a Monday and a
@@ -63,6 +64,15 @@ Monday-Sunday week instead.
   Jake said he would do in his Monday or Wednesday #engineering standup post. Do not use
   `paradev:standup`: it digests agent terminals, not Jake's plans.
 
+- *Open sessions* (replaces the retired `session-report`): two commands, each run alone.
+  `python3 -I ~/.claude/skills/weekly-standup/scripts/sessions.py --out
+  ~/.claude/automations/weekly-standup/cwd/sessions.json` (allow up to 10 minutes; it
+  re-indexes memex and snapshots every online Paradev host, about 75 s), then the same
+  script with `--summary` and that file. It prints the open-session count, how many are
+  working, and each session waiting on Jake. Use the waiting titles as extra evidence for
+  *This week*, and add one line below the lists. If the collector fails, skip the line and
+  say so; it never blocks the standup.
+
 **Write.** Pick the 2-3 themes with the most real effort per list, merge related work into
 one bullet, and drop the rest. Each list is about 35-45 words total, which is 15 seconds
 spoken. Count the words before sending.
@@ -76,7 +86,11 @@ Last week
 This week
 - <focus item, framed as focus, never a promise>
 - <focus item>
+
+Open sessions: <N> open, <W> waiting on me (<2-3 titles, plain English>)
 ```
+
+The open-sessions line sits outside the 15-second word budget.
 
 State the weight honestly: "merged" or "behind a flag" for work not yet on for users,
 "started" for trunk work, "landing" for this week's open PRs.
@@ -101,7 +115,7 @@ matching the `allowed-tools` list. **One command per Bash call: no pipes, loops,
 
 1. Compose the message in Slack mrkdwn (`*bold*`, `•` bullets, no `#` headers, no links
    needed): a bold first line `*Standup · <Mon D>*`, then `*Last week*` with its bullets,
-   then `*This week*` with its bullets. Write it with no apostrophes or contractions ("I am",
+   then `*This week*` with its bullets, then the open-sessions line. Write it with no apostrophes or contractions ("I am",
    "I will") so it can be single-quoted.
 2. Post it with `~/.ai-tools/bin/slack-post --channel C0BAK0N631R --text '<message>'`.
    `C0BAK0N631R` is `#sandbox-jake`, Jake's private test channel; no Slack connector is loaded

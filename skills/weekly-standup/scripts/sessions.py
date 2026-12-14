@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collector for the session-report skill.
+"""Open-sessions collector for the weekly-standup skill (moved from the retired session-report skill).
 
 Prints one JSON object: every open agent session (a Paradev terminal with a
 Claude or Codex agent) on Jake's online hosts, with the facts the model needs
@@ -14,12 +14,12 @@ to say what each one is doing.
 - A remote host's disk and memex index are out of reach, so its rows carry a
   tail of `agents read --host` and `memex: null`.
 
-Skips the terminal running this script, workspaces tagged `session-report`, and
+Skips the terminal running this script, workspaces tagged `weekly-standup`, and
 the dedicated workspace the scheduled runs use (id in
-~/.claude/automations/session-report/state/workspace-id).
+~/.claude/automations/weekly-standup/state/workspace-id).
 
-Usage: collect.py [--no-index] [--host NAME_OR_ID ...] [--out FILE]
-       collect.py --digest FILE
+Usage: sessions.py [--no-index] [--host NAME_OR_ID ...] [--out FILE]
+       sessions.py --digest FILE
 """
 
 import argparse
@@ -33,15 +33,15 @@ from contextlib import closing
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), "unblock-sessions"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "unblock-sessions"))
 import unblock as U  # noqa: E402
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "hooks"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "hooks"))
 import agent_tree as AT  # noqa: E402
 
 HOME = os.path.expanduser("~")
-SELF_TAG = "session-report"
-STATE_DIR = os.path.join(HOME, ".claude", "automations", "session-report", "state")
+SELF_TAG = "weekly-standup"
+STATE_DIR = os.path.join(HOME, ".claude", "automations", "weekly-standup", "state")
 
 
 def own_workspace():
@@ -374,15 +374,31 @@ def digest(path):
             print("tail:", " ".join(s["transcript_tail"][-900:].split()))
 
 
+def summary(path):
+    """A few lines for the standup: counts plus each session waiting on Jake (title glyph 🙏 or 🤷,
+    or a pending tool call). Far smaller than the digest."""
+    data = json.load(open(path))
+    rows = data["sessions"]
+    waiting = [s for s in rows if (s.get("glyph") in ("🙏", "🤷")) or s.get("pending_tool_use")]
+    working = [s for s in rows if s.get("state") == "working"]
+    print(f"open sessions {len(rows)}  working {len(working)}  waiting on Jake {len(waiting)}")
+    for s in waiting:
+        print("-", " | ".join(str(x) for x in (s.get("title"), s.get("project"), s.get("branch"), s.get("host"))))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-index", action="store_true", help="skip refreshing the memex index first")
     ap.add_argument("--host", action="append", help="only this host (name, id or 'local'); repeatable")
     ap.add_argument("--digest", metavar="FILE", help="print a compact text view of a collected FILE and exit")
+    ap.add_argument("--summary", metavar="FILE", help="print counts and who is waiting on Jake from a collected FILE and exit")
     ap.add_argument("--out", metavar="FILE", help="write the JSON here instead of stdout")
     args = ap.parse_args()
     if args.digest:
         digest(args.digest)
+        return
+    if args.summary:
+        summary(args.summary)
         return
     data = collect(args.host, not args.no_index)
     if args.out:
