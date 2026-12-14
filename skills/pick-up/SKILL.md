@@ -150,8 +150,8 @@ One reply, in the Zen layout and order, with no table and no plan:
 
 `Drop it` on an `[in-progress]` item deletes its entry in step 5, as the Zen rules say.
 
-**Fold three or more open items into one decision** (Jake, 2026-12-14, session audit SA-09). With
-two or fewer still-open items, use the per-item decisions above. With three or more, put all of them
+**Fold four or more open items into one decision** (Jake, 2026-12-14, session audit SA-09). With
+three or fewer still-open items, use the per-item decisions above. With four or more, put all of them
 in a single decision instead: a numbered list under one question ("Resume these N open items?"), each
 line tagged and ordered as above with its first action, then three options: **Yes: resume all**
 `(recommended)`, **Yes: resume only the numbers Jake names** (`1 3` after the letter), and `Drop it`
