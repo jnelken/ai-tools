@@ -19,6 +19,11 @@ name without an explicit Environment still uses the original ENV vault lookup.
 The workstation reads the full requested batch before writing it. Agent hosts
 continue to consume the encrypted scratch entry through the existing commands.
 
+For API onboarding, the workstation can place the mapped local API values in
+one short-lived scratch entry. The agent host injects the complete entry into a
+single command over the normal API `.env` baseline. The entry carries its
+Environment identity and expected names so a changed map fails before launch.
+
 ## Alternatives considered
 
 - Switch every name at once after the remaining imports. This would delay
