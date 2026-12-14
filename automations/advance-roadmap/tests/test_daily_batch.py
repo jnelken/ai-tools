@@ -664,10 +664,14 @@ PYTHON
             budget.incremental = True
             budget.workers = ['claude']
             budget.review_strategy = {'strategy': 'cross-provider', 'reason': None}
-            budget.gates = {'codex': {'state': 'over'}, 'cursor': {'state': 'over'}}
+            budget.gates = {'codex': {'state': 'over'}, 'cursor': {'state': 'over'}, 'claude': {'state': 'over'}}
             with patch.object(daily_batch.agent_budget, 'reserve_bundle', return_value=[]):
                 self.assertIsNotNone(budget.choose(item={'repo': 'a', 'stamp': 'one', 'work_phase': 'implementing'}, commit=False))
                 self.assertIsNone(budget.choose(item={'repo': 'a', 'stamp': 'one', 'work_phase': 'reviewing'}, commit=False))
+                # With Codex out, a Claude-built unit falls back to a Claude self-review.
+                budget.gates['claude'] = {'state': 'ok'}
+                allocation = budget.choose(item={'repo': 'a', 'stamp': 'one', 'work_phase': 'reviewing'}, commit=False)
+                self.assertEqual(allocation['reviewers'], ['claude'])
 
     def test_continuous_mode_never_admits_on_stale_or_unknown_usage(self):
         with self.budget_context(), patch.object(daily_batch, 'ROOT', self.root), patch.dict(
@@ -840,6 +844,7 @@ PYTHON
             before = set(admitted[0]['budget_leases'])
             budget.readings['codex']['windows']['five_hour']['live'] = 100
             budget.readings['cursor']['windows']['auto']['live'] = 100
+            budget.readings['claude']['windows']['five_hour']['live'] = 100  # no Claude self-review either
             self.assertIsNone(budget.choose(item=admitted[0]))
             with b.lock():
                 self.assertTrue(before <= {l['id'] for l in b.reap()})

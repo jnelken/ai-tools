@@ -15,6 +15,11 @@
         <key>ADVANCE_ROADMAP_CONTINUOUS</key><string>1</string>
         <key>ADVANCE_ROADMAP_BATCH_SUMMARY</key><string>0</string>
         <key>ADVANCE_ROADMAP_NO_MESSAGES</key><string>1</string>
+		<!-- Claude builds first through 2027-01-04 to use its weekly allowance; Cursor and Codex stay fallbacks. -->
+		<key>ADVANCE_ROADMAP_WORKER_ORDER</key>
+		<string>claude</string>
+		<key>ADVANCE_ROADMAP_WORKER_ORDER_UNTIL</key>
+		<string>2027-01-05</string>
     </dict>
     <key>RunAtLoad</key><false/>
     <key>StartInterval</key><integer>60</integer>

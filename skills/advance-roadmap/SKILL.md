@@ -73,7 +73,10 @@ findings. Repair and Linear tickets land when enabled. Details: `automations/REA
 
 **Use Cursor, Codex and Claude.** Codex is the first planner, with Claude as fallback. Workers run
 Cursor → Codex → Claude and require review from a different provider (Codex or Claude). Cursor
-never plans or reviews, so a review waits when no other reviewer is available.
+never plans or reviews, so a review waits when no other reviewer is available. Two exceptions:
+`ADVANCE_ROADMAP_WORKER_ORDER` (with `..._UNTIL`, an exclusive local date) moves providers to the
+front of the worker order for a while, keeping the rest as fallbacks; and a Claude-built unit falls
+back to a fresh Claude self-review when Codex cannot review it.
 
 **Keep going while there's time (lone runs).** A `run.sh` outside a batch — a manual run — that
 ships a feature cleanly (`shipped`, deploy green) starts another run — fresh orchestrator pass,
