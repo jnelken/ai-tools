@@ -69,7 +69,9 @@ Monday-Sunday week instead.
   ~/.claude/automations/weekly-standup/cwd/sessions.json` (allow up to 10 minutes; it
   re-indexes memex and snapshots every online Paradev host, about 75 s), then the same
   script with `--summary` and that file. It prints the open-session count, how many are
-  working, and each session waiting on Jake. Use the waiting titles as extra evidence for
+  working, how many are dormant (this machine's tabs a Paradev restart left detached; they
+  resume when Jake opens their pane, so they still count as open), and each session waiting
+  on Jake. Use the waiting titles as extra evidence for
   *This week*, and add one line below the lists. If the collector fails, skip the line and
   say so; it never blocks the standup.
 

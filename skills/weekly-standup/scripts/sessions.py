@@ -11,6 +11,11 @@ to say what each one is doing.
   Paradev's host.db `terminal_agent_bindings` (opened read-only). Claude and
   Codex transcripts are parsed from their local JSONL; memex supplies the
   session label and last activity.
+- Dormant tabs count as open: after a GUI restart Paradev reattaches only some
+  tabs and leaves the rest detached (in host.db, absent from `snapshot`) until
+  Jake opens their pane, which resumes the session. Local agent tabs in that
+  state get rows with `state: dormant`. jake2's host.db is out of reach, so its
+  dormant tabs are not listed.
 - A remote host's disk and memex index are out of reach, so its rows carry a
   tail of `agents read --host` and `memex: null`.
 
@@ -88,6 +93,32 @@ def bindings():
             out[term] = {"agent": agent, "session_id": sid, "transcript": path, "last_event": event,
                          "last_event_at": at or 0, "started_at": started,
                          "ended": bool(ended or t_ended or disposing)}
+    return out
+
+
+def dormant_terminals(seen):
+    """Local tabs Paradev keeps open but detached: after a GUI restart only some tabs
+    reattach, and the rest stay `status='active'` in host.db, absent from `snapshot`,
+    until Jake opens their pane (which runs `--resume`). Returns
+    {terminal id: (workspace id, custom title, resumed-into id)} for tabs not in `seen`."""
+    out = {}
+    dbs = set()
+    for root in (".paradev", ".superset"):
+        dbs.update(os.path.realpath(p) for p in glob.glob(os.path.join(HOME, root, "host", "*", "host.db")))
+    for db in dbs:
+        try:
+            with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+                rows = conn.execute(
+                    "select t.id, t.origin_workspace_id, t.custom_title, "
+                    "(select b.resumed_into_terminal_id from terminal_agent_bindings b where b.terminal_id = t.id "
+                    " order by coalesce(b.last_event_at, 0) desc limit 1) "
+                    "from terminal_sessions t where t.status = 'active' and t.dispose_requested_at is null"
+                ).fetchall()
+        except sqlite3.Error:
+            continue
+        for tid, ws_id, title, resumed in rows:
+            if tid not in seen and resumed not in seen:
+                out[tid] = (ws_id, title, resumed)
     return out
 
 
@@ -269,6 +300,48 @@ def workspace_meta(host):
     return {r["id"]: r for r in rows}
 
 
+def dormant_rows(host, snap, meta, binds, me, own_ws):
+    """Rows for this machine's detached agent tabs (see dormant_terminals). A tab with
+    no agent binding is a plain shell and is skipped."""
+    seen = {t["id"] for ws in snap.get("workspaces", []) for t in ws.get("terminals", [])}
+    rows = []
+    for tid, (ws_id, title, _) in sorted(dormant_terminals(seen).items()):
+        wmeta = meta.get(ws_id)
+        b = binds.get(tid) or {}
+        tags = [t for t in ((wmeta or {}).get("tags") or "").split(",") if t]
+        if (not wmeta or wmeta.get("archivedAt") or tid == me or ws_id == own_ws or SELF_TAG in tags
+                or b.get("agent") not in ("claude", "codex")):
+            continue
+        row = {
+            "host": host.name,
+            "local": True,
+            "workspace_id": ws_id,
+            "workspace": wmeta.get("name"),
+            "project": wmeta.get("projectName"),
+            "branch": wmeta.get("branch"),
+            "worktree": wmeta.get("worktreePath"),
+            "workspace_tags": tags,
+            "terminal_id": tid,
+            "title": title,
+            "glyph": U.glyph_of(title),
+            "agent": b["agent"],
+            "state": "dormant",
+            "dormant": True,
+            "session_id": b.get("session_id"),
+            "bound_event": b.get("last_event"),
+            "bound_last_event_at": iso(b.get("last_event_at")),
+            "workspace_type": wmeta.get("type"),
+            "role": role_of(wmeta.get("type"), wmeta.get("branch"), title),
+            "link": f"paradev://v2-workspace/{ws_id}?terminalId={tid}",
+            "web_url": (wmeta.get("webUrl") or f"https://app.paradev.com/workspaces/{ws_id}") + f"?terminalId={tid}",
+        }
+        summary, path = local_summary(b["agent"], b)
+        row["transcript"] = path
+        row.update(summary)
+        rows.append(row)
+    return rows
+
+
 def collect(selectors, do_index):
     me = os.environ.get("PARADEV_TERMINAL_ID") or os.environ.get("SUPERSET_TERMINAL_ID")
     own_ws = own_workspace()
@@ -330,7 +403,9 @@ def collect(selectors, do_index):
                 else:
                     row.update(remote_summary(host, ws["id"], t["id"]))
                 rows.append(row)
-    mx = memex_sessions(sorted({r["session_id"] for r in rows if r.get("session_id")}))
+        if host.local:
+            rows += dormant_rows(host, json.loads(snap.stdout), meta, binds, me, own_ws)
+    mx =memex_sessions(sorted({r["session_id"] for r in rows if r.get("session_id")}))
     for r in rows:
         r["memex"] = mx.get(r.get("session_id")) if r["local"] else None
     link_parents(rows)
@@ -381,11 +456,15 @@ def summary(path):
     or a pending tool call). Far smaller than the digest."""
     data = json.load(open(path))
     rows = data["sessions"]
-    waiting = [s for s in rows if (s.get("glyph") in ("🙏", "🤷")) or s.get("pending_tool_use")]
+    # A dormant tab's pending tool call died with the GUI, not a prompt for Jake; its glyph still counts.
+    waiting = [s for s in rows if (s.get("glyph") in ("🙏", "🤷"))
+               or (s.get("pending_tool_use") and not s.get("dormant"))]
     working = [s for s in rows if s.get("state") == "working"]
-    print(f"open sessions {len(rows)}  working {len(working)}  waiting on Jake {len(waiting)}")
+    dormant = [s for s in rows if s.get("dormant")]
+    print(f"open sessions {len(rows)}  working {len(working)}  dormant {len(dormant)}  waiting on Jake {len(waiting)}")
     for s in waiting:
-        print("-", " | ".join(str(x) for x in (s.get("title"), s.get("project"), s.get("branch"), s.get("host"))))
+        print("-", " | ".join(str(x) for x in (s.get("title"), s.get("project"), s.get("branch"), s.get("host"),
+                                               "dormant" if s.get("dormant") else None) if x))
 
 
 def main():
