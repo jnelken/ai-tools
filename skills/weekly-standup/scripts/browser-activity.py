@@ -60,7 +60,12 @@ def aw_available():
 def aw_events(start, end):
     with urllib.request.urlopen(f"{AW}/buckets/", timeout=5) as r:
         buckets = json.load(r)
-    web_ids = sorted(b for b in buckets if b.startswith("aw-watcher-web-chrome"))
+    with urllib.request.urlopen(f"{AW}/info", timeout=5) as r:
+        host = json.load(r)["hostname"]
+    # Only this machine's work-profile buckets. The personal Chrome profile reports a custom
+    # hostname (jake1-personal) so its bucket can be synced to the personal Mac; skip it.
+    web_ids = sorted(b for b, v in buckets.items()
+                     if b.startswith("aw-watcher-web-chrome") and v.get("hostname") in (host, "unknown"))
     if not web_ids:
         sys.exit("browser-activity: ActivityWatch is running but has no aw-watcher-web-chrome bucket "
                  "(install the Web Watcher extension in the Jake@Concentro Chrome profile)")

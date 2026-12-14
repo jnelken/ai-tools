@@ -306,15 +306,21 @@ Slack, not Markdown: `*bold*`, `•` bullets, links as `<url|label>`, no `#` hea
 
 ## Setup: ActivityWatch
 
-Measured browser time needs ActivityWatch plus its **Web Watcher** Chrome extension,
-installed in the Jake@Concentro profile only on the work Mac. Install it with
+Measured browser time needs ActivityWatch plus its **Web Watcher** Chrome extension in the
+Jake@Concentro profile on the work Mac. Install it with
 `~/dotfiles/install.sh --optional` (it is in `Brewfile.optional`), or
 `brew install --cask activitywatch`, and add it to Login Items.
 
-- **Modules:** keep the defaults (aw-server, aw-watcher-afk, aw-watcher-window). aw-watcher-input
-  and aw-sync stay off on purpose.
-- **Per machine:** data never leaves the machine; each bucket ends in the hostname
+- **Modules:** aw-server, aw-watcher-afk and aw-watcher-window in `aw-qt.toml`.
+  aw-watcher-input stays off, and aw-sync stays out of aw-qt because it would push every bucket.
+- **Per machine:** work data never leaves the machine; each bucket ends in the hostname
   (`aw-watcher-window_jake1`), which is what separates work time from personal time.
+- **Personal profile on jake1:** its Web Watcher reports the custom hostname `jake1-personal`
+  (extension options), so it writes `aw-watcher-web-chrome_jake1-personal`. The script skips
+  web buckets whose hostname isn't the machine's. Only that bucket syncs to the personal Mac,
+  through Syncthing and the `net.activitywatch.aw-sync` LaunchAgent. aw-sync 0.14.3 panics on
+  `--buckets`, so the agent runs `~/Library/Application Support/aw-sync-web-only/push-web-only.sh`,
+  which pushes to a private staging folder and publishes a copy filtered to that one bucket.
 - **Paradev** shows up at app level only: its window title is always the org name, so AW
   cannot split it by workspace. That is accepted; don't build a watcher for it.
 
