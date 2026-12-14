@@ -41,7 +41,8 @@
       d.dryRun ? h("span", { class: "pill amber", title: "SSWT_BOARD_DRY_RUN=1: actions log their commands only" }, "dry run") : null,
       d.readOnly ? h("span", { class: "pill", title: "Actions only run from this Mac's page" }, "read-only") : null].filter(Boolean));
     const banners = (d.banners || []).map((b) => h("div", { class: "banner" },
-      b.kind === "host" ? `Host ${b.host}: ${b.error} (showing its last known cards)` : `GitHub ${b.repo}: ${b.error} (PR data may be stale)`));
+      b.kind === "github-rate" ? `GitHub rate limit reached (${b.repos} repos): PR data is stale until ${b.until ? new Date(b.until * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "the quota resets"}`
+      : b.kind === "host" ? `Host ${b.host}: ${b.error} (showing its last known cards)` : `GitHub ${b.repo}: ${b.error} (PR data may be stale)`));
     if (d.error) banners.push(h("div", { class: "banner" }, "Last refresh failed: " + d.error));
     document.getElementById("banners").replaceChildren(...banners);
   }

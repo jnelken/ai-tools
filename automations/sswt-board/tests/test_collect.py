@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -132,3 +133,34 @@ class Guards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrBackoffTest(unittest.TestCase):
+    def setUp(self):
+        collect._pr_cache.clear(); collect._retry_at.clear(); collect._rate_until = 0
+
+    def test_rate_limit_is_not_retried_until_reset(self):
+        calls = []
+        def boom(slug):
+            calls.append(slug)
+            raise RuntimeError("GraphQL: API rate limit already exceeded")
+        with mock.patch.object(collect, "bulk_prs_by_branch", boom), mock.patch.object(collect, "rate_reset_at", lambda now: now + 1000):
+            for slug in ("a/x", "a/y"):
+                collect.prs_for(slug, 0)
+            n = len(calls)
+            for now in (15, 30, 999):
+                self.assertTrue(collect.is_rate_limited(collect.prs_for("a/x", now)[1]))
+            self.assertEqual(len(calls), n)  # held off until the reset
+            collect.prs_for("a/x", 1001)
+            self.assertEqual(len(calls), n + 1)
+
+    def test_plain_failure_backs_off_per_repo(self):
+        calls = []
+        def boom(slug):
+            calls.append(slug)
+            raise RuntimeError("502")
+        with mock.patch.object(collect, "bulk_prs_by_branch", boom):
+            collect.prs_for("a/x", 0); collect.prs_for("a/x", 15)
+            self.assertEqual(len(calls), 1)
+            collect.prs_for("a/x", collect.ERROR_BACKOFF_S + 1)
+            self.assertEqual(len(calls), 2)

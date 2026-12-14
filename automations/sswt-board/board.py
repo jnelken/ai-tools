@@ -18,7 +18,8 @@ import worktrees as W
 import workitems as WI
 
 INTERVAL_S = 15
-_state = {"board": None, "at": 0.0, "error": None, "requested": 0, "completed": 0}
+IDLE_S = 45  # no page has asked for the board this long: pause refreshing until one does
+_state = {"board": None, "at": 0.0, "error": None, "requested": 0, "completed": 0, "seen": 0.0}
 _cond = threading.Condition()
 _kick = threading.Event()
 
@@ -157,13 +158,18 @@ def collect_cards(now):
                     datas[h.id] = dict(C._host_cache[h.id], stale=True)
             hosts_info.append({"name": h.name, "local": h.local, "online": h.online, "ok": h.id in datas and not datas[h.id].get("stale")})
     slugs = {C.repo_slug(p.get("repo")) for d in datas.values() for p in d["projects"]} - {None}
-    prs, errors = {}, {}
+    prs, errors, limited = {}, {}, []
     with ThreadPoolExecutor(max(1, min(8, len(slugs)))) as pool:
         for slug, (data, err) in zip(sorted(slugs), pool.map(lambda s: C.prs_for(s, now), sorted(slugs))):
             prs[slug] = data
             if err:
                 errors[slug] = err
-                banners.append({"kind": "github", "repo": slug, "error": err})
+                if C.is_rate_limited(err):
+                    limited.append(slug)
+                else:
+                    banners.append({"kind": "github", "repo": slug, "error": err})
+    if limited:  # one banner for the whole rate limit, not one per repo
+        banners.append({"kind": "github-rate", "repos": len(limited), "until": C._rate_until})
     binds, registry = C.bindings(), SS.registry()
     by_host = {h.id: h for h in hosts}
     catalogs = {hid: skeletons(by_host[hid], d, prs, errors, binds) for hid, d in datas.items()}
@@ -237,7 +243,7 @@ def compute(now=None):
                 latest[key] = ov
         S.save_overrides(latest)
     fresh = [h["name"] for h in hosts if h["ok"]]
-    M.sync(board, now, fresh, not any(b["kind"] == "github" for b in banners))
+    M.sync(board, now, fresh, not any(b["kind"].startswith("github") for b in banners))
     Z.sync(board, now, fresh)
     N.check(board)
     board.update(generatedAt=now, banners=banners, hosts=hosts)
@@ -255,6 +261,9 @@ def find_card(workspace_id):
 
 def get(wait_s=90):
     with _cond:
+        _state["seen"] = time.time()
+        if _state["board"] is not None and _state["seen"] - _state["at"] > 2 * INTERVAL_S:
+            _kick.set()  # a page is back after a pause: refresh now
         if _state["board"] is None:
             _kick.set()
             _cond.wait_for(lambda: _state["board"] is not None or _state["error"], timeout=wait_s)
@@ -293,6 +302,8 @@ def loop():
                 _state.update(error=str(e)[:300], completed=ticket)
                 _cond.notify_all()
         _kick.wait(INTERVAL_S)
+        while not _kick.is_set() and time.time() - _state["seen"] > IDLE_S:
+            _kick.wait(INTERVAL_S)  # nothing is looking (tab hidden): spend no GitHub quota
 
 
 def start():

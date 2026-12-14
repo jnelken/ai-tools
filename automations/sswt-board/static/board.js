@@ -253,7 +253,10 @@
     SB.priority.load();
     SB.settings.load();
     SB.refresh();
-    setInterval(SB.refresh, 15000);
+    // A hidden tab stops polling, and the server pauses its own refresh once nothing has asked
+    // for the board for a while; coming back refreshes at once, and again as the new data lands.
+    setInterval(() => { if (!document.hidden) SB.refresh(); }, 15000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { SB.refresh(); setTimeout(SB.refresh, 4000); } });
     setInterval(() => { const a = document.getElementById("ago"); if (a && SB.data) a.textContent = SB.ago(SB.data.generatedAt) === "now" ? "just now" : SB.ago(SB.data.generatedAt) + " ago"; }, 5000);
   });
 })();
