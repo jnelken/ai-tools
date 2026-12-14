@@ -49,6 +49,8 @@ class FakeCommands:
         self.intent_before_push = None
         self.posts = []  # (PR URL, --note text) per flush.py --post-merged call
         self.post_codes = []  # exit codes for the next calls; empty means 0
+        self.stacked = set()  # PR numbers that are native-stack members
+        self.graphql = None  # None: normal; else (stdout, stderr, code) for every graphql call
 
     def add(self, number, *, queued_at=None, **overrides):
         sha = f"sha{number}"
@@ -139,6 +141,11 @@ class FakeCommands:
             self.clones.append(cmd[-1])
             Path(cmd[-1]).mkdir()
             return result()
+        if cmd[:3] == ("gh", "api", "graphql"):
+            if self.graphql:
+                return result(*self.graphql)
+            entry = {"position": 1} if int(arg("-F").split("=")[1]) in self.stacked else None
+            return result(json.dumps({"data": {"repository": {"pullRequest": {"stackEntry": entry}}}}))
         if cmd[:2] == ("gh", "api"):
             if cmd[2].startswith(f"repos/{mb.REPO}/compare/"):
                 assert cmd[2].startswith(f"repos/{mb.REPO}/compare/main...")
@@ -257,6 +264,8 @@ class MergeBatchTests(unittest.TestCase):
     def assert_only_reads(self):
         self.assertTrue(self.fake.calls)
         for cmd, _ in self.fake.calls:
+            if cmd[:3] == ("gh", "api", "graphql"):
+                continue  # read-only native-stack lookup
             if cmd[:2] == ("gh", "api"):
                 self.assertTrue(cmd[2].startswith(f"repos/{mb.REPO}/compare/main..."), cmd)
                 self.assertEqual(cmd[3:], ("--jq", ".status"))
@@ -531,6 +540,27 @@ class MergeBatchTests(unittest.TestCase):
         self.assert_labeled(1, False)
         self.assertEqual(mb.read_config()["notified"], {"2:sha2": "conflict"})
         self.assertEqual(mb.read_config()["custom"], {"kept": True})
+
+    def test_native_stack_member_is_skipped_not_merged(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.stacked.add(1)
+        self.invoke()
+        self.assertEqual(self.calls("gh", "pr", "merge"), [])
+        self.assertEqual(self.fake.prs[1]["comments"], [])
+        self.assert_labeled(1, True)
+
+    def test_stack_lookup_transient_error_holds_and_schema_error_means_not_member(self):
+        self.due()
+        self.fake.add(1)
+        self.fake.graphql = ("", "HTTP 502", 1)
+        self.invoke()
+        self.assertEqual(self.calls("gh", "pr", "merge"), [])
+        self.assert_labeled(1, True)
+        self.fake.graphql = ("", "Field 'stackEntry' doesn't exist on type 'PullRequest'", 1)
+        self.due()
+        self.invoke()
+        self.assertEqual(len(self.calls("gh", "pr", "merge")), 1)
 
     def test_direct_merge_posts_the_merged_pr_to_pr_review_once(self):
         self.due()
@@ -810,7 +840,7 @@ class MergeBatchTests(unittest.TestCase):
         self.fake.failures[("gh", "pr", "create")] = self.fake.result((), stderr="boom", code=1)
         self.invoke()
         self.assertEqual(len(self.git_calls("push")), 1)
-        deletes = self.calls("gh", "api")
+        deletes = self.calls("gh", "api", "-X")
         self.assertEqual(len(deletes), 1)
         self.assertTrue(deletes[0][-1].startswith(f"repos/{mb.REPO}/git/refs/heads/rollup/"))
         self.assertNotIn("pending", mb.read_config())

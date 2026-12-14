@@ -491,6 +491,19 @@ def stack_status(url):
         raise RuntimeError("gh stack lookup: bad or incomplete JSON")
 
 
+def is_bundle(repo, number):
+    """True when PR `number` is a deferral bundle: its body still carries DEFER_MARKER,
+    or it was posted as a deferred entry (posting removes the marker). RuntimeError
+    when gh fails."""
+    url = f"https://github.com/{repo}/pull/{number}"
+    if any(r.get("url") == url and r.get("defer") for r in json_records(POSTED)):
+        return True
+    res = run("gh", "pr", "view", url, "--json", "body", "-q", ".body")
+    if res is None or res.returncode != 0:
+        raise RuntimeError(f"gh pr view {url}: {err(res)}")
+    return DEFER_MARKER in (res.stdout or "")
+
+
 def stack_hold_reason(stack, base, default):
     if stack["parent"] is not None:
         return f"stacked on #{stack['parent']}"
@@ -562,6 +575,11 @@ def revalidate(e, posted):
             return "requeue", str(x)
         if not stack["member"] or stack["parent"] is None:
             return "drop", reason + " (not in a native stack with an open parent)"
+        try:
+            if is_bundle(e["repo"], stack["parent"]):
+                return "drop", reason + " (deferral bundle: sub-PRs merge internally)"
+        except RuntimeError as x:
+            return "requeue", str(x)
         pr["stackParent"] = stack["parent"]
         pr["stackStatus"] = stack
     # A deferred bundle's head moves every time a sub-PR merges in; the checks
@@ -1236,6 +1254,8 @@ def flush(only, channel):
                     continue
                 posted_record = {"url": e["url"], "repo": e.get("repo"), "pr": e.get("pr"),
                                  "postedAt": iso(time.time())}
+                if e.get("defer"):
+                    posted_record["defer"] = True  # a bundle's marker is removed by the badge; keep the fact
                 if is_internal_tools(e):
                     posted_record.update({"internalToolsMergeQueue": True, "headSha": e["headSha"],
                                           "channel": CHANNEL})

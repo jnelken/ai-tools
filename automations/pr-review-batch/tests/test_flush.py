@@ -133,6 +133,8 @@ if a[:2] == ["pr", "view"] and "url,number,body" in a:
     print(json.dumps({"url": url, "number": int(url.rsplit("/", 1)[1]), "body": pr["body"]}))
     sys.exit(0)
 if a[:2] == ["pr", "view"] and "body" in a:
+    if pr.get("fail"):
+        sys.exit("fake gh: boom")
     print(pr["body"])
 elif a[:2] == ["pr", "view"]:
     event("view " + url)
@@ -1420,6 +1422,31 @@ class StackTest(Harness):
         self.assertEqual(self.lines(self.posted)[0]["stackHold"], {"parent": 2, "autoMerge": "squash"})
         self.assertEqual(self.lines(self.queue), [])
         self.assertIn("badge=appended draft=cleared automerge=held (stacked on #2)", self.out)
+
+    def test_bundle_sub_pr_in_native_stack_is_dropped_not_posted(self):
+        entry = self.sequel()
+        self.prs[B]["body"] = "## Summary\nbundle\n<!-- pr-review-deferred -->"
+        self.enqueue(entry)
+        self.flush("--force")
+        self.assertEqual(self.posted_texts(), [])
+        self.assertEqual(self.lines(self.queue), [])
+        self.assertIn("deferral bundle", self.out)
+
+    def test_posted_bundle_without_marker_still_blocks_sub_pr_posting(self):
+        entry = self.sequel()
+        self.enqueue({"url": B, "repo": REPO, "pr": 2, "postedAt": iso(T0), "defer": True}, path=self.posted)
+        self.enqueue(entry)
+        self.flush("--force")
+        self.assertEqual(self.posted_texts(), [])
+        self.assertIn("deferral bundle", self.out)
+
+    def test_bundle_body_lookup_failure_requeues(self):
+        entry = self.sequel()
+        self.prs[B]["fail"] = True
+        self.enqueue(entry)
+        self.flush("--force")
+        self.assertEqual(self.posted_texts(), [])
+        self.assertEqual([e["url"] for e in self.lines(self.queue)], [A])
 
     def test_reenqueued_sequel_after_restart_does_not_post_twice(self):
         entry = self.post_sequel()

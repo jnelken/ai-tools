@@ -244,6 +244,27 @@ def view(number, fields):
     return None
 
 
+def stack_member(number):
+    """True/False for native-stack membership; None when the lookup failed transiently.
+    gh pr merge (all this script's merges) is refused for stack members, so they are skipped.
+    A repo without the native-stack schema fields has no members."""
+    owner, name = REPO.split("/")
+    query = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
+             "pullRequest(number:$n){stackEntry{position}}}}")
+    res = run("gh", "api", "graphql", "-f", f"query={query}", "-f", f"o={owner}", "-f", f"r={name}",
+              "-F", f"n={number}")
+    text = "" if res is None else (res.stderr or "") + (res.stdout or "")
+    if re.search(r"doesn't exist on type|cannot query field|undefinedField", text, re.I):
+        return False
+    if not ok(res):
+        return None
+    try:
+        pr = json.loads(res.stdout)["data"]["repository"]["pullRequest"]
+        return pr["stackEntry"] is not None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def marker(body):
     match = MARKER_RE.search(body or "")
     if match and parse_iso(match[2]) is not None:
@@ -428,6 +449,11 @@ def revalidate(candidate, cfg, now):
         return "dequeue", "base is not main", pr
     if pr["headRefOid"] != candidate["marker"]["sha"]:
         return "dequeue", "head moved; re-run enqueue after CI is green on the new head", pr
+    member = stack_member(number)
+    if member is None:
+        return "hold", "transient native-stack lookup error", pr
+    if member:
+        return "hold", "native-stack member: gh pr merge is unsupported; skipped (merge with gh stack merge or unstack it)", pr
     if pr["reviewDecision"] == "CHANGES_REQUESTED":
         return "dequeue", "review has CHANGES_REQUESTED", pr
     gate, reason = checks_gate(number, parse_iso(candidate["marker"]["queuedAt"]), now, settle_min(cfg) * 60)
