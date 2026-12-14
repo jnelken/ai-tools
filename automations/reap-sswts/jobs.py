@@ -23,7 +23,14 @@ MAX_AGE_SECONDS = 30 * 86400
 SIGNOFF_SECONDS = 5
 RECEIPT_SECONDS = 15
 PENDING = {"queued", "waiting"}
+# A forwarded job is still open: the owning host decides the outcome, so keep asking it.
+POLLED = PENDING | {"forwarded"}
 RECEIPT = "REAP_JOB_ACCEPTED"
+STATUS_LINE = "REAP_JOB_STATUS"
+# An agent that has not signed off yet, or an unfinished turn, settles by itself or after a
+# nudge, so these blocks are rechecked (slowly) instead of ending the job.
+SETTLING_BLOCKS = ("active follow-up or pending decision", "incomplete turn or pending input")
+SETTLING_RETRY_SECONDS = 1800
 
 
 def run(*args, timeout=30):
@@ -138,7 +145,50 @@ def submission_args(job):
     return argv
 
 
+def remote_status(job, target, terminal):
+    """The owning host's own verdict for a forwarded job, from its terminal output."""
+    expected = identity(dict(job, host="local"))
+    proc = run("superset", "terminals", "create", *target, "--cwd", "/", "--command",
+               'exec python3 "$HOME/.ai-tools/automations/reap-sswts/jobs.py" status --brief ' + expected,
+               "--json")
+    if proc.returncode:
+        return None
+    poll = json.loads(proc.stdout).get("terminalId")
+    if not poll:
+        return None
+    verdict = None
+    for _ in range(5):
+        text = run("superset", "terminals", "read", *target, "--terminal", poll,
+                   "--max-lines", "24", "--json")
+        if text.returncode == 0:
+            for line in json.loads(text.stdout).get("text", "").splitlines():
+                parts = line.strip().split(" ", 3)
+                if len(parts) >= 3 and parts[0] == STATUS_LINE and parts[1] == expected:
+                    verdict = (parts[2], parts[3] if len(parts) > 3 else "")
+        if verdict:
+            break
+        time.sleep(1)
+    run("superset", "terminals", "close", *target, "--terminal", poll)
+    return verdict
+
+
+def poll_remote(job):
+    target = ["--host", job["host"], "--workspace", job["workspace"]]
+    verdict = remote_status(job, target, job.get("transport"))
+    if verdict is None:
+        return result("forwarded", "owning host status unavailable, will ask again")
+    status, reason = verdict
+    if status == "missing":
+        job.pop("transport", None)
+        return result("waiting", "owning host lost the job; resubmitting", True)
+    if status in {"reaped", "blocked", "failed"}:
+        return result(status, f"owning host: {reason}".strip(": "))
+    return result("forwarded", f"owning host job is {status}: {reason}".strip(": "))
+
+
 def forward(job):
+    if job["status"] == "forwarded":
+        return poll_remote(job)
     target = ["--host", job["host"], "--workspace", job["workspace"]]
     terminal = job.get("transport")
     if not terminal:
@@ -182,7 +232,7 @@ def run_job(job_id):
             return
         job = load(job_id)
         now = time.time()
-        if job["status"] not in PENDING or job["next"] > now:
+        if job["status"] not in POLLED or job["next"] > now:
             return
         if now - job["created"] >= MAX_AGE_SECONDS:
             verdict = result("blocked", f"reap request expired. Last result was {job['reason']}")
@@ -191,9 +241,13 @@ def run_job(job_id):
                 verdict = run_local(job) if job["host"] == "local" else forward(job)
             except (ValueError, OSError, subprocess.TimeoutExpired) as error:
                 verdict = result("waiting", f"reap check unavailable ({type(error).__name__})", True)
+        settling = (verdict["status"] == "blocked" and not verdict.get("retryable")
+                    and any(text in verdict.get("reason", "") for text in SETTLING_BLOCKS))
+        if settling:
+            verdict = dict(verdict, retryable=True)
         job.update(status="waiting" if verdict.get("retryable") else verdict["status"],
                    reason=verdict.get("reason") or verdict["status"],
-                   next=now + RETRY_SECONDS)
+                   next=now + (SETTLING_RETRY_SECONDS if settling else RETRY_SECONDS))
         for field in ("branch", "recovery_ref", "recovery_log"):
             if verdict.get(field):
                 job[field] = verdict[field]
@@ -308,6 +362,7 @@ def main():
     command.add_argument("--delay", type=int, choices=(0, SIGNOFF_SECONDS, RECEIPT_SECONDS), default=0)
     command = commands.add_parser("status")
     command.add_argument("id")
+    command.add_argument("--brief", action="store_true")
     commands.add_parser("run-due")
     args = parser.parse_args()
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -325,13 +380,20 @@ def main():
             except (OSError, ValueError) as error:
                 print(f"{path.stem} failed reading reap job ({type(error).__name__})", file=sys.stderr)
                 continue
-            if job["status"] in PENDING and job["next"] <= time.time():
+            if job["status"] in POLLED and job["next"] <= time.time():
                 due.append((job["next"], path.stem))
         for _, job_id in sorted(due)[:20]:
             run_job(job_id)
         return 0
     if not re.fullmatch(r"[0-9a-f]{24}", args.id):
         parser.error("an exact job ID is required")
+    if args.action == "status" and args.brief:
+        try:
+            job = load(args.id)
+            print(f"{STATUS_LINE} {args.id} {job['status']} {job['reason'][:60]}", flush=True)
+        except (OSError, ValueError):
+            print(f"{STATUS_LINE} {args.id} missing", flush=True)
+        return 0
     if args.action == "status":
         try:
             print(json.dumps(load(args.id)))

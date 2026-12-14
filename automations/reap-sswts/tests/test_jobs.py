@@ -135,6 +135,57 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(run.call_args.args[1:3], ("terminals", "close"))
         self.assertIn("transport", run.call_args.args)
 
+    def test_unsigned_agent_block_is_rechecked_slowly_until_it_signs_off(self):
+        job_id = self.enqueue()
+        settling = jobs.result("blocked", "terminal t has an active follow-up or pending decision; settle it first")
+        reaped = dict(jobs.result("reaped", "workspace and branch verified absent"), ok=True)
+        with mock.patch.object(jobs, "run", side_effect=[output(settling, 1), output(reaped)]):
+            before = time.time()
+            jobs.run_job(job_id)
+            saved = jobs.load(job_id)
+            self.assertEqual(saved["status"], "waiting")
+            self.assertGreaterEqual(saved["next"], before + jobs.SETTLING_RETRY_SECONDS)
+            self.retry_now(job_id)
+            jobs.run_job(job_id)
+        self.assertEqual(jobs.load(job_id)["status"], "reaped")
+
+    def forwarded_job(self):
+        job_id = self.enqueue(host="b" * 32, repo="Acme/Example", pr=7)
+        saved = jobs.load(job_id)
+        saved.update(status="forwarded", next=0, transport="old")
+        jobs.save(saved)
+        return job_id, jobs.identity(dict(self.job, host="local"))
+
+    def poll(self, job_id, expected, line):
+        text = {"text": line.format(id=expected) if line else ""}
+        def fake(*args, **kwargs):
+            return output({"terminalId": "poll"} if args[1:3] == ("terminals", "create") else text)
+        with mock.patch.object(jobs, "run", side_effect=fake), mock.patch.object(jobs.time, "sleep"):
+            jobs.run_job(job_id)
+        return jobs.load(job_id)
+
+    def test_forwarded_job_adopts_the_owning_hosts_final_verdict(self):
+        job_id, expected = self.forwarded_job()
+        saved = self.poll(job_id, expected, "{id} ignored\nREAP_JOB_STATUS {id} reaped workspace removed\n")
+        self.assertEqual((saved["status"], saved["reason"]), ("reaped", "owning host: workspace removed"))
+
+    def test_forwarded_job_keeps_polling_while_the_owning_host_waits(self):
+        job_id, expected = self.forwarded_job()
+        saved = self.poll(job_id, expected, "REAP_JOB_STATUS {id} waiting another reap holds the lock\n")
+        self.assertEqual(saved["status"], "forwarded")
+        self.assertIn("waiting", saved["reason"])
+        self.assertGreater(saved["next"], time.time())
+        self.retry_now(job_id)
+        saved = self.poll(job_id, expected, "")
+        self.assertEqual(saved["status"], "forwarded")
+        self.assertIn("unavailable", saved["reason"])
+
+    def test_forwarded_job_the_owning_host_lost_is_resubmitted(self):
+        job_id, expected = self.forwarded_job()
+        saved = self.poll(job_id, expected, "REAP_JOB_STATUS {id} missing\n")
+        self.assertEqual(saved["status"], "waiting")
+        self.assertNotIn("transport", saved)
+
     def test_present_but_unverified_reap_result_is_failure(self):
         job_id = self.enqueue()
         with mock.patch.object(jobs, "run", return_value=output({"status": "reaped"}, 1)):
