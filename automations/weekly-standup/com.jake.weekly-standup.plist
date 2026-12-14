@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.jake.weekly-standup</string>
+
+	<!-- A schedule plus a skill name: the work lives in skills/weekly-standup. --once-per day lets
+	     the Monday and Wednesday triggers each post once, and a failed run retry at the next
+	     trigger that day. Runs on Sonnet (the skill's recommended floor). Posts to #sandbox-jake.
+	     Logs: ~/.claude/automations/weekly-standup/logs/. Install on ONE Mac only, or it posts twice. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>exec "$HOME/.ai-tools/bin/skill-automation" weekly-standup --once-per day</string>
+	</array>
+
+	<!-- Mondays 9:28 AM and Wednesdays 2:58 PM local (ET). A sleeping Mac runs the missed job on wake. -->
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>28</integer></dict>
+		<dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>14</integer><key>Minute</key><integer>58</integer></dict>
+	</array>
+
+	<key>RunAtLoad</key>
+	<false/>
+
+	<key>ProcessType</key>
+	<string>Background</string>
+</dict>
+</plist>

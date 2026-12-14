@@ -2,7 +2,7 @@
 name: weekly-standup
 description: Jake's weekly standup: a first-person look a week back and a week forward for Slack and the Monday all-hands, covering only his own work. It draws on his commits and PRs across woodrow, api, folio-platform and internal-tools, his own Slack messages, and his work-profile browser activity, so untracked work (consoles, vendor setup, investigations) shows up and every theme is weighted by time spent. Use for "standup", "weekly standup", "weekly update", "my week in review", "Monday all-hands update", "/weekly-standup [week-start]". For the team-wide monthly email use monthly-email-update; for the per-engineer Friday changelog use weekly-product-changelog-and-announcement. Default mode is `short`: two skimmable bullet lists (last week, this week), about 15 seconds spoken each, in chat only. `/weekly-standup full` writes the full Slack update below.
 argument-hint: "[short|full] [week-start]"
-allowed-tools: Bash(fp weekly:commits *), Bash(fp retro:commits *), Bash(gh pr list *), Bash(gh pr view *), Bash(linear issue query *), Bash(git -C *), Bash(python3 -I ~/.claude/skills/weekly-standup/scripts/*), Bash(python3 -I /Users/jake/.claude/skills/weekly-standup/scripts/*), Bash(~/.ai-tools/bin/slack-post *), Bash(mkdir -p /Users/jake/code/folio-platform/docs/weekly-email-updates), Read, Write
+allowed-tools: Bash(fp weekly:commits *), Bash(fp retro:commits *), Bash(gh pr list *), Bash(gh pr view *), Bash(linear issue query *), Bash(git -C *), Bash(date *), Bash(python3 -I ~/.claude/skills/weekly-standup/scripts/*), Bash(python3 -I /Users/jake/.claude/skills/weekly-standup/scripts/*), Bash(~/.ai-tools/bin/slack-post *), Bash(mkdir -p /Users/jake/code/folio-platform/docs/weekly-email-updates), Read, Write
 ---
 
 # Weekly Standup
@@ -40,6 +40,11 @@ activity, next week from open PRs, in-flight Linear issues and what Jake said he
 Same voice and read-aloud rules as section 3 (first person, plain English, no ticket IDs,
 module paths or repo names, behavior not defects, no roadmap promises). It is a skim aid,
 so it is cheap: no browser source, no time weighting, no `Numbers`, no file, no Slack post.
+
+**Window.** Short mode looks at the trailing 7 days ending now for "last week" (`--since`
+the date 7 days ago, `--until` today) and the next 7 days for "this week", so a Monday and a
+Wednesday run both read as a rolling week. An explicit week-start argument pins it to that
+Monday-Sunday week instead.
 
 **Collect** (use the section 1 commands, with these changes):
 - *Last week*: git from `origin/main` (fetch, never fast-forward a checkout), merged PRs
@@ -79,6 +84,25 @@ State the weight honestly: "merged" or "behind a flag" for work not yet on for u
 **Model.** Run short mode on Sonnet or above. Collection is mechanical, but the trunk rule,
 attribution of Claude-written work to Jake and choosing what mattered are judgment calls
 that a smaller model gets wrong; Haiku is not recommended.
+
+## Unattended contract
+
+`$ARGUMENTS` of `unattended` means the scheduled run (`automations/weekly-standup`, Mondays
+9:28 AM and Wednesdays 2:58 PM ET through `bin/skill-automation weekly-standup --once-per
+day`). Run short mode, then post it and print one result line. Never ask a question, and
+never run `full` or write the folio-platform draft.
+
+1. Write the message to `~/.claude/automations/weekly-standup/cwd/standup.md` in Slack
+   mrkdwn (`*bold*`, `•` bullets, no `#` headers, no links needed): a bold first line
+   `*Standup · <Mon D>*`, then `*Last week*` with its bullets, then `*This week*` with its
+   bullets.
+2. Post it with `~/.ai-tools/bin/slack-post --channel C0BAK0N631R --text-file
+   ~/.claude/automations/weekly-standup/cwd/standup.md`. `C0BAK0N631R` is `#sandbox-jake`,
+   Jake's private test channel; no Slack connector is loaded in a headless run. Retry the
+   post once on failure.
+3. Only when the output shows `"ok": true`, end with exactly
+   `AUTOMATION_RESULT: ok weekly-standup posted to #sandbox-jake`. Otherwise print what
+   failed and no result line, so the next trigger retries.
 
 ## 1. Collect (full mode)
 

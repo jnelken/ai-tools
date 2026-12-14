@@ -31,7 +31,7 @@ runner: it runs `claude -p "/<skill> unattended" --permission-mode dontAsk` from
 - **Success** is a line `AUTOMATION_RESULT: ok ...` in the skill's output, written under its
   "Unattended contract" section. Anything else leaves no marker, so the next trigger retries.
 - **Runtime files** live in `~/.claude/automations/<skill>/{logs,state,cwd}`, outside the deploy clone.
-- **Skill-backed so far:** `instruction-audit`, `wrapup-repos`.
+- **Skill-backed so far:** `instruction-audit`, `wrapup-repos`, `weekly-standup` (Mondays 9:28 AM and Wednesdays 2:58 PM ET, `--once-per day`, posts the two 15-second bullet lists to `#sandbox-jake`; install the plist on one Mac only: `ln -sf ~/.ai-tools/automations/weekly-standup/com.jake.weekly-standup.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.weekly-standup.plist`).
 - **Skill run in a Paradev tab:** `session-report` publishes a Claude Artifact, and headless `claude -p` has no Artifact tool (checked 2026-12-07), so its plist runs `launch.py` through `script-automation`. That opens `/session-report unattended` as an interactive Claude agent in a dedicated Paradev workspace. Paradev's own automations would fit, but they need the Pro plan.
 - **Prompt-backed, no skill:** `decisions-audit` (weekly audit of Jake's replies to Decisions blocks, run per Mac because memex only sees local sessions). Its `run.sh` runs `claude -p` with an explicit `dontAsk` allowlist, sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` so the Workflow can outlast headless's 10-minute background cap, and saves stdout as the report (headless `Write`/`Edit` rules did not apply).
 - **Script-backed (no model), for work that is not a skill:** the code stays in `automations/<name>/` and
