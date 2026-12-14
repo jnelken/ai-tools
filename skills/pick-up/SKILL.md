@@ -16,7 +16,7 @@ the repo's current state, and puts every open item in front of the user as a dec
 before anything runs.
 
 Its only automatic writes are reconciling `open.md` (step 5), and only after the user has
-answered, and the mechanical `sync` in step 2. It touches
+answered, the mechanical `sync` in step 2, and leasing items a live session owns (step 3). It touches
 no other state before that. Copy a harness
 plan into the repo only if the user accepts the offer in step 2.
 
@@ -116,6 +116,8 @@ moves a plan thread, update that thread in its source doc with the answer or des
 Classify every item as **still open**, **already done**, or **stale/invalid**, with the
 evidence for anything not still open. Don't silently drop an item — an item you
 believe is done is a claim the user gets to see and correct.
+
+**A live session may already own an item** (Jake, 2026-12-14): its text names an owner session, or a dispatched agent or PR that a named session is driving, and that session shows in `~/.claude/sessions/*.json` (match by `sessionId` or `name`). Such an item is not a pick-up item. Lease it to that session's exact id right now, like `sync` a mechanical write that needs no answer (`lease.py claim --workspace "$PWD" --session <that session's id> --provider claude --match '<text>'`), leave it out of the decisions, and say in Notes which session owns it. If you can't tie it to a live session, it stays a normal item.
 
 Note the exact edits this implies for the file, but don't make them yet — a verdict the
 user is about to correct must not already be on disk. Step 5 applies them once the user
