@@ -92,14 +92,20 @@ that a smaller model gets wrong; Haiku is not recommended.
 day`). Run short mode, then post it and print one result line. Never ask a question, and
 never run `full` or write the folio-platform draft.
 
-1. Write the message to `~/.claude/automations/weekly-standup/cwd/standup.md` in Slack
-   mrkdwn (`*bold*`, `•` bullets, no `#` headers, no links needed): a bold first line
-   `*Standup · <Mon D>*`, then `*Last week*` with its bullets, then `*This week*` with its
-   bullets.
-2. Post it with `~/.ai-tools/bin/slack-post --channel C0BAK0N631R --text-file
-   ~/.claude/automations/weekly-standup/cwd/standup.md`. `C0BAK0N631R` is `#sandbox-jake`,
-   Jake's private test channel; no Slack connector is loaded in a headless run. Retry the
-   post once on failure.
+Headless runs use `dontAsk`, which denies any Bash command that is not one plain command
+matching the `allowed-tools` list. **One command per Bash call: no pipes, loops, `&&`, `;`,
+`cd`, redirects, `$(...)` or heredocs, and no `python3 -c`.** Filter with the tool's own flags
+(`gh --jq`, `git log --pretty`, `-n`, `--since`). Run the four repos as separate calls with
+`git -C /Users/jake/code/<repo>` and `gh ... --repo Concentro-Inc/<repo>`. Do not use the
+`Write` tool: a headless run cannot write under `~/.claude`.
+
+1. Compose the message in Slack mrkdwn (`*bold*`, `•` bullets, no `#` headers, no links
+   needed): a bold first line `*Standup · <Mon D>*`, then `*Last week*` with its bullets,
+   then `*This week*` with its bullets. Write it with no apostrophes or contractions ("I am",
+   "I will") so it can be single-quoted.
+2. Post it with `~/.ai-tools/bin/slack-post --channel C0BAK0N631R --text '<message>'`.
+   `C0BAK0N631R` is `#sandbox-jake`, Jake's private test channel; no Slack connector is loaded
+   in a headless run. Retry the post once on failure.
 3. Only when the output shows `"ok": true`, end with exactly
    `AUTOMATION_RESULT: ok weekly-standup posted to #sandbox-jake`. Otherwise print what
    failed and no result line, so the next trigger retries.
