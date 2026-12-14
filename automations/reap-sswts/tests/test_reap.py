@@ -124,6 +124,9 @@ class ReapTest(unittest.TestCase):
         self.pr_commits, self.dependents = self.head, []
         self.omit_snapshot = False
         self.extra_env = {}
+        # host.db terminal_sessions rows: (id, workspace, status, custom_title, dispose_requested_at)
+        self.session_rows, self.no_sessions_table, self.last_activity = [], False, None
+        self.resumed_into = {}
         self.signoff(TERM, '⛏️ Reapable', 120)
 
     def tearDown(self):
@@ -169,7 +172,8 @@ class ReapTest(unittest.TestCase):
         if self.omit_snapshot:
             snap = [s for s in snap if s['id'] != WS]
         self.write('snapshot.json', dict(workspaces=snap))
-        self.write('workspaces.json', [dict(id=WS, name='#7 feat', type='worktree', worktreePath=str(self.wt), branch='feat', projectId='p'),
+        self.write('workspaces.json', [dict(id=WS, name='#7 feat', type='worktree', worktreePath=str(self.wt), branch='feat', projectId='p',
+                                            **({'lastActivityAt': self.last_activity} if self.last_activity else {})),
                                        dict(id=ROOT_WS, name='local', type='local', worktreePath=str(self.root), branch='main', projectId='p')])
         self.write('projects.json', [dict(id='p', path=str(self.root))])
         listed = {}
@@ -182,9 +186,14 @@ class ReapTest(unittest.TestCase):
             self.write(name,obj)
         dbdir=self.home / '.paradev/host/org'; dbdir.mkdir(parents=True,exist_ok=True)
         with sqlite3.connect(dbdir / 'host.db') as conn:
-            conn.execute('create table if not exists terminal_agent_bindings (terminal_id text primary key, transcript_path text, agent_id text, agent_session_id text)')
+            conn.execute('create table if not exists terminal_agent_bindings (terminal_id text primary key, transcript_path text, agent_id text, agent_session_id text, resumed_into_terminal_id text)')
             conn.execute('delete from terminal_agent_bindings')
-            conn.executemany('insert into terminal_agent_bindings values (?, ?, ?, ?)',[(t,*r) for t,r in self.transcripts.items()])
+            conn.executemany('insert into terminal_agent_bindings values (?, ?, ?, ?, ?)',
+                             [(t,*r,self.resumed_into.get(t)) for t,r in self.transcripts.items()])
+            conn.execute('drop table if exists terminal_sessions')
+            if not self.no_sessions_table:
+                conn.execute('create table terminal_sessions (id text primary key, origin_workspace_id text, status text, custom_title text, dispose_requested_at integer)')
+                conn.executemany('insert into terminal_sessions values (?, ?, ?, ?, ?)', self.session_rows)
         self.env = dict(HOME=str(self.home), FAKE_DIR=str(self.fake), PATH=f'{self.bin}:/usr/bin:/bin',
                         REAP_SSWTS_NOW=str(NOW), SELF_DESTRUCT_DELAY='0', **self.extra_env)
 
@@ -395,6 +404,77 @@ class ReapTest(unittest.TestCase):
 
     def test_workspace_refuses_root_checkout(self):
         self.assertFalse(self.reap('--workspace',ROOT_WS,rc=1)['gates'][0][1])
+
+    def dormant(self, tid, last_line='🤷 Waiting on Jake', ws=WS, title='agent', age_min=120, status='active', disposed=None):
+        """A tab Paradev left unattached after a GUI restart: in host.db, absent from the CLI lists."""
+        if last_line is not None:
+            self.signoff(tid, last_line, age_min)
+        self.session_rows.append((tid, ws, status, title, disposed))
+
+    def test_dormant_unsigned_tab_blocks_sweep_and_targeted_reap(self):
+        self.dormant('t-dormant')
+        self.assertIn('dormant claude tab t-dormant is resumable', self.sweep_reason(self.reap(rc=1)))
+        self.assertFalse(self.torn_down())
+        out=self.targeted(rc=1)
+        self.assertFalse(out['gates'][1][1]); self.assertIn('dormant',out['reason']); self.assertFalse(self.torn_down())
+
+    def test_dormant_only_workspace_is_not_an_empty_pane(self):
+        # Before: no live tabs meant only workspace-activity grace stood between it and a reap.
+        self.terminals, self.last_activity = [], (NOW-7200)*1000
+        self.dormant('t-dormant', '🏁 Done; follow-ups remain')
+        out=self.reap(rc=1)
+        self.assertIn('t-dormant', self.sweep_reason(out)); self.assertFalse(self.torn_down())
+
+    def test_dormant_reapable_signoff_counts_like_a_live_one(self):
+        self.terminals, self.last_activity = [], (NOW-7200)*1000
+        self.dormant('t-dormant', '⛏️ Reapable')
+        self.assertEqual(self.reap()['status'],'reaped'); self.assertEqual(self.closed(), [])
+
+    def test_dormant_tab_respects_grace(self):
+        self.dormant('t-dormant', '⛏️ Reapable', age_min=5)
+        self.assertIn('within grace', self.sweep_reason(self.reap(rc=1)))
+
+    def test_dormant_mid_turn_tab_blocks(self):
+        self.dormant('t-dormant', None)
+        self.signoff('t-dormant', '⛏️ Reapable', complete=False)
+        self.assertIn('resumable', self.sweep_reason(self.reap(rc=1)))
+
+    def test_dormant_tab_without_transcript_blocks(self):
+        self.dormant('t-dormant', None)
+        self.transcripts['t-dormant'] = (str(self.base/'missing.jsonl'), 'claude', 'session-x')
+        self.assertIn('resumable', self.sweep_reason(self.reap(rc=1)))
+
+    def test_untitled_unbound_dormant_tab_has_nothing_to_resume(self):
+        self.dormant('t-shell', None, title=None)
+        self.assertEqual(self.reap()['status'],'reaped')
+
+    def test_titled_unbound_dormant_tab_blocks(self):
+        self.dormant('t-shell', None, title='run localhost')
+        self.assertIn('no agent binding', self.sweep_reason(self.reap(rc=1)))
+
+    def test_closed_tabs_and_other_workspaces_are_not_dormant(self):
+        self.dormant('t-gone', status='disposed')
+        self.dormant('t-closing', disposed=NOW)
+        self.dormant('t-other', ws='ws-elsewhere')
+        self.assertEqual(self.reap()['status'],'reaped')
+
+    def test_resumed_tab_is_judged_by_its_live_successor(self):
+        self.dormant('t-old')
+        self.resumed_into['t-old'] = TERM
+        self.assertEqual(self.reap()['status'],'reaped')
+
+    def test_unreadable_terminal_sessions_blocks(self):
+        self.no_sessions_table = True
+        out=self.reap(rc=1)
+        self.assertIn('terminal sessions unreadable', self.sweep_reason(out)); self.assertFalse(self.torn_down())
+
+    def test_dormant_caller_needs_a_finished_turn(self):
+        self.dormant('t-caller', None)
+        self.signoff('t-caller', '🏁 Done', age_min=1)
+        self.assertEqual(self.targeted('--caller-terminal','t-caller')['status'],'reaped')
+        self.tearDown(); self.setUp(); self.dormant('t-caller', None)
+        self.signoff('t-caller', '🏁 Done', age_min=1, complete=False)
+        self.assertIn('resumable', self.targeted('--caller-terminal','t-caller',rc=1)['reason'])
 
     def test_check_needs_workspace(self):
         self.prepare()

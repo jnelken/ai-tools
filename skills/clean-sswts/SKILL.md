@@ -102,6 +102,7 @@ Also note a project name is not a repo. A setup can register two projects (e.g. 
 - **Held** — a running agent or terminal cwd'd inside the worktree. Check before removing:
   `lsof -a -d cwd -c node -c claude -Fn | grep '^n/' | sed 's/^n//'`
   Skip any workspace whose path is (or is a parent of) a live cwd.
+- **Dormant tabs are live** — after a GUI restart Paradev reattaches only some tabs. The rest keep their pane but have no process, so `lsof`, `snapshot` and `terminals list` all miss them, until Jake visits the pane and Paradev runs the agent's `--resume`. host.db (`~/.paradev/host/*/host.db`, table `terminal_sessions`, `status='active'`) still lists them. A workspace with no running tabs is not finished on that evidence; the shared reap gate judges each dormant tab by its transcript sign-off, like a live one.
 - **cwd trap** — never delete the workspace the current session is running in. Check `pwd` against each candidate and hand the user a manual command for afterwards instead.
 
 ## Phase 3 — Classify and delete

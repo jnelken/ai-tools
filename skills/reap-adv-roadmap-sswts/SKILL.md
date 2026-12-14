@@ -24,7 +24,7 @@ Example: `=== worker used=cursor exit=0 finished Sun Nov 15 09:04:10 EST 2026 ==
 
 Those workspaces often linger even after the PR shipped — failover tabs, setup
 shells, multi-provider retries, and **dead panes** (workspace still registered,
-zero terminals). `workspaces.py cleanup` only reaps workspaces Superset has tagged
+zero terminals, live or dormant). `workspaces.py cleanup` only reaps workspaces Superset has tagged
 + recorded as merged. This skill reaps by **terminal evidence**, and for dead
 panes by **diffmain** plus **PR / Linear finished** evidence when merge-tree
 conflicts.
@@ -83,7 +83,13 @@ Timestamps come from the banner's `finished <date>` field (not pane `createdAt`)
 Workspaces with **no terminals** have no finished banner left. Reap only when
 there is nothing to lose against main:
 
-1. Zero terminals (`superset terminals list` empty).
+1. Zero terminals: `superset terminals list` is empty **and** host.db holds no
+   dormant tab for the workspace. After a GUI restart Paradev reattaches only some
+   tabs; the rest keep their pane but have no PTY, so they are missing from
+   `terminals list` and `snapshot` until Jake visits the pane, which runs the agent's
+   `--resume`. host.db keeps them as `terminal_sessions` rows with `status='active'`.
+   The survey keeps such a workspace as `dormant-tabs (resumable)`; the reaper judges
+   each dormant tab by its transcript sign-off, like a live one.
 2. Worktree exists, is not a root checkout, is **clean**
    (`git status --short` empty, ignoring a lone untracked `node_modules`), and is not held.
    If every PR on the branch is CLOSED without merging, **keep without running the
@@ -169,6 +175,8 @@ Gotchas from live sweeps:
 
 - `superset terminals list` returns `{"sessions": []}` for a dead pane — parse
   the JSON; matching on non-empty output treats every dead pane as having tabs.
+- An empty `terminals list` is not proof of a dead pane: dormant tabs (see Path B)
+  are absent from it too.
 - Hold checks must run `lsof` at reap time, not reuse the survey's snapshot.
 - The deploy copy under `~/.ai-tools/skills` is read-only; edit the dev checkout
   at `~/Dropbox/code/ai-tools` and push. To get the push onto this machine now,

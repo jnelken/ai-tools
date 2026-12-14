@@ -26,11 +26,14 @@ def epoch(value):
         return None
 
 
+def host_dbs(home):
+    return sorted({os.path.realpath(p) for base in ('.paradev', '.superset')
+                   for p in glob.glob(os.path.join(home, base, 'host', '*', 'host.db'))})
+
+
 def bindings(home):
     out = {}
-    dbs = {os.path.realpath(p) for base in ('.paradev', '.superset')
-           for p in glob.glob(os.path.join(home, base, 'host', '*', 'host.db'))}
-    for db in sorted(dbs):
+    for db in host_dbs(home):
         try:
             with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as conn:
                 conn.row_factory = sqlite3.Row
@@ -43,6 +46,31 @@ def bindings(home):
                 raise ValueError(f'conflicting bindings for terminal {term}')
             out[term] = row
     return out
+
+
+def dormant_tabs(home, ws_id, listed_ids, bind):
+    """Tabs Paradev still holds open for a workspace but has no live terminal for.
+
+    After the GUI restarts it reattaches only some tabs. The rest stay in the pane layout
+    with no PTY, absent from `snapshot` and `terminals list`, until Jake visits the pane,
+    which runs the agent's `--resume`. host.db keeps them as `status='active'` rows. A
+    missing table or column is unknown state, never "no tabs".
+    """
+    rows = {}
+    for db in host_dbs(home):
+        try:
+            with sqlite3.connect(f'file:{db}?mode=ro', uri=True) as conn:
+                found = conn.execute(
+                    "select id, custom_title from terminal_sessions where origin_workspace_id = ? "
+                    "and status = 'active' and dispose_requested_at is null", (ws_id,)).fetchall()
+        except sqlite3.Error as exc:
+            raise ValueError(f'terminal sessions unreadable: {exc}') from exc
+        for tid, title in found:
+            rows[tid] = dict(id=tid, title=title, dormant=True)
+    listed = set(listed_ids)
+    # A tab already resumed into a live terminal is that terminal, not a second tab.
+    return [t for tid, t in sorted(rows.items()) if tid not in listed
+            and (bind.get(tid) or {}).get('resumed_into_terminal_id') not in listed]
 
 
 def transcript_path(binding, provider, home):
@@ -185,8 +213,43 @@ def empty_prompt(screen, provider=None):
 REAPABLE = ('⛏', 'SUPERSET_WORKER_DONE', '✅', '💬')
 
 
+def classify_dormant(term, bind, home, now, grace, caller=None):
+    """A dormant tab is judged on its transcript, the same evidence as a live one.
+
+    No PTY means no screen to read and no live state, so the bound transcript is the
+    only proof. Paradev resumes a bound session when its pane is visited, so anything
+    short of a finished, reapable sign-off keeps the workspace. Only an untitled tab with
+    no agent binding has nothing to resume.
+    """
+    tid, binding = term['id'], bind.get(term['id'])
+    if not binding:
+        if term.get('title'):
+            raise ValueError(f'dormant tab {tid} {term["title"]!r} has no agent binding; visit or close it')
+        return 'shell', None
+    provider = binding.get('agent_id')
+    if provider not in ('claude', 'codex'):
+        raise ValueError(f'dormant tab {tid} has an unknown agent')
+    try:
+        text, when = transcript(transcript_path(binding, provider, home), provider,
+                                binding.get('agent_session_id'))
+    except ValueError as exc:
+        raise ValueError(f'dormant {provider} tab {tid} is resumable: {exc}') from exc
+    if tid == caller:
+        return 'caller', 'explicit caller terminal (dormant)'
+    last_line = text.strip().splitlines()[-1].strip()
+    if ('❖ Decisions' in text or 'SUPERSET_WORKER_BLOCKED' in text
+            or not last_line.startswith(REAPABLE)):
+        raise ValueError(f'dormant {provider} tab {tid} is resumable and not signed off reapable; '
+                         'visit it to settle it first')
+    if now - when < grace:
+        raise ValueError(f'dormant tab {tid} active within grace period')
+    return 'reapable', last_line
+
+
 def classify(term, bind, home, now, grace, read_screen, caller=None):
     tid = term['id']
+    if term.get('dormant'):
+        return classify_dormant(term, bind, home, now, grace, caller)
     if tid == caller:
         return 'caller', 'explicit caller terminal'
     if any(term.get(k) for k in ('pendingInput', 'pending_input', 'queuedInput')):

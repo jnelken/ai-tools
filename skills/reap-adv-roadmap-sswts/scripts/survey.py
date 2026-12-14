@@ -21,7 +21,12 @@ import subprocess
 import sys
 from datetime import datetime
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from typing import Any
+
+# Dormant-tab detection is shared with the reaper's terminal policy.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "automations" / "reap-sswts"))
+from terminal_policy import bindings, dormant_tabs  # noqa: E402
 
 FINISHED_RE = re.compile(
     r"===\s*worker used=(\S+)\s+exit=(\d+)\s+finished\s+(.+?)\s*===\s*$",
@@ -450,6 +455,21 @@ def survey(project_filter: str | None = None) -> dict[str, Any]:
         sessions = term_payload.get("sessions") if isinstance(term_payload, dict) else term_payload
         if not isinstance(sessions, list):
             keep.append({**base, "reason": "invalid-terminals-list", "path_kind": None})
+            continue
+
+        # A GUI restart leaves most tabs unattached: no PTY, so they are missing from
+        # `terminals list` until Jake visits the pane and Paradev resumes the agent. Those
+        # tabs are alive, so the workspace is neither a dead pane nor bannerless.
+        try:
+            home = os.path.expanduser("~")
+            dormant = dormant_tabs(home, w["id"], [s.get("terminalId") or s.get("id") for s in sessions],
+                                   bindings(home))
+        except ValueError as e:
+            keep.append({**base, "reason": f"dormant-tab-check-failed: {e}", "path_kind": None})
+            continue
+        if dormant:
+            ids = ",".join(t["id"][:8] for t in dormant)
+            keep.append({**base, "reason": f"dormant-tabs (resumable): {ids}", "path_kind": None})
             continue
 
         if is_held_wt and not sessions:

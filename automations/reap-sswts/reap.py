@@ -22,7 +22,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from terminal_policy import bindings, classify, reconcile
+from terminal_policy import bindings, classify, dormant_tabs, reconcile
 
 HOME = os.path.expanduser('~')
 STATE = os.path.join(HOME, '.claude', 'state')
@@ -80,8 +80,11 @@ def context(ws_id):
         raise Refusal('workspace not found on this Mac; verify target ID')
     snap = next((w for w in snapshots if w['id'] == ws_id), None)
     try:
-        terms = reconcile(snap, sjson('terminals', 'list', '--workspace', ws_id, '--local'), ws_id)
+        listed = sjson('terminals', 'list', '--workspace', ws_id, '--local')
+        terms = reconcile(snap, listed, ws_id)
         bind = bindings(HOME)
+        # Dormant tabs (no PTY since a GUI restart) are tabs, not an empty workspace.
+        terms += dormant_tabs(HOME, ws_id, [t['terminalId'] for t in listed['sessions']], bind)
     except ValueError as exc:
         raise Refusal(str(exc), True) from exc
     root = next((p.get('path') for p in projects if p['id'] == w.get('projectId')), None)
@@ -493,7 +496,8 @@ def sweep(args):
             eligible = {}
             # Root and exact handoff closure are tab-only, independent of busy siblings.
             for t in c['terms']:
-                if t['id'] == os.environ.get('SUPERSET_TERMINAL_ID'):
+                # A dormant tab has no live terminal to close; it only gates the workspace.
+                if t['id'] == os.environ.get('SUPERSET_TERMINAL_ID') or t.get('dormant'):
                     continue
                 try:
                     scoped = dict(c, terms=[t])
