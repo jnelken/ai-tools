@@ -286,6 +286,65 @@ only means no independent second item qualified.
 Guardrails (personal `jnelken` repos only, clean tree, no force, all-or-nothing verification)
 live in `SAFETY.md`. `daily_batch.py` and `run.sh` share the single-instance lock.
 
+### QA gate (DEV-83)
+
+A worker's branch reaches `main` only after an independent `/code-review low` passes. The gate
+sits between two worker passes, so its wait never runs inside an agent's command timeout.
+
+1. **Build pass.** For `dispatch_worker` and `resume_worker`, `run.sh` adds `qa_gate: true` to the
+   request. The worker runs Steps 3–6 (Step 5b's cross-provider review included), pushes only
+   `roadmap/<slug>`, never forced, and stops at [WORKER.md](../skills/advance-roadmap/WORKER.md)
+   Step 6b with outcome `ready-for-qa` plus `branch` and `head_sha`. It does not merge.
+2. **Gate.** [`qa-handoff.sh`](advance-roadmap/qa-handoff.sh) runs
+   [`lib/qa_gate.py`](advance-roadmap/lib/qa_gate.py) against `origin/<branch>`. The gate
+   fetches the branch, requires its tip to equal `head_sha`, then runs `claude -p "/code-review low
+   origin/<branch>"` headless in plan mode with `Edit,Write,NotebookEdit` disallowed. The review
+   ends with a `CODE_REVIEW_VERDICT_JSON` fence. Zero findings, or nits only (`severity: "nit"`,
+   recorded but not blocking), is `pass`. Any other finding is `fail`.
+3. **Finalize pass.** `qa-handoff.sh` reruns `worker.sh` with `mode: "finalize"` and the verdict in
+   `qa`. On `pass` the worker confirms the branch is still at `head_sha`, then runs Step 7 (PR +
+   merge), 7b, 7c and 8 and records `shipped`. On `fail` it posts the QA report to the ticket,
+   leaves the branch on origin and the ticket's state unchanged, and records `blocked-branch-left`.
+4. **Next run.** The orchestrator resumes a QA-failed branch with the latest QA report as its
+   `worker_brief` (conductor [ORCHESTRATOR.md](../skills/conductor/ORCHESTRATOR.md), *A branch the
+   QA gate failed*). The resume gets a fresh gate.
+
+Both dispatch paths call the handoff: the direct `worker.sh` path right after the worker returns,
+and the Superset launcher before it writes `worker.exit`, so `run.sh` waits for finalize either
+way. `ready-for-qa` never reaches the ledger: if finalize leaves no valid result, the handoff
+records `blocked-branch-left` itself. Outcome tokens are the existing ones, so the dashboard needs
+no change.
+
+**Fail closed.** Anything other than an exact `pass` with `source: code_review` is a fail with
+`source: none`: a missing or malformed fence, a CLI error, a timeout, a limit banner, a gate crash,
+or a branch that moved off the reviewed SHA. Finalize also refuses to merge if Step 7 has to merge
+the default branch into the reviewed code; the next run re-reviews.
+
+**Modes** (`ADVANCE_ROADMAP_QA`):
+
+| Value | Behavior |
+|---|---|
+| `review` (default) | the gate above |
+| `off` | the old single pass: the worker merges at Step 7 with no gate |
+
+Any other value runs the review gate and logs that the mode isn't implemented. GrokBot was
+planned as a first reviewer and has been dropped.
+
+**Other env vars:** `ADVANCE_ROADMAP_QA_REVIEW_TIMEOUT_S` (review timeout, default 1200),
+`ADVANCE_ROADMAP_CLAUDE_REVIEW_MODEL` and `ADVANCE_ROADMAP_REVIEW_EFFORT` (shared with
+`review.sh`; defaults `claude-opus-5`, `low`), `ADVANCE_ROADMAP_CLAUDE_BIN`.
+
+**Where to look:**
+
+- Run log: `=== qa verdict=<pass|fail> source=<code_review|none> ===` and
+  `=== qa finalize exit=… outcome=… ===`.
+- `$ROOT/qa/<stamp>.json`: the verdict (repo, branch, head_sha, linear_id, findings, reason).
+- `$ROOT/runs/<stamp>/`: `qa-verdict.json`, `qa-gate.log`, `worker-result-ready-for-qa.json`,
+  `worker-request-finalize.json`.
+
+Tests: `tests/test_qa_gate.py`, `tests/test-qa-handoff.sh`, `tests/test-review-log.sh`,
+`tests/test-worker-gate.sh`.
+
 ### Run memory
 
 One file per repo in the Claude memory dir's `advance-roadmap-runs/` (ledger of each repo's last 10 runs

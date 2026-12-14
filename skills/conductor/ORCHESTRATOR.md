@@ -290,6 +290,32 @@ explicitly in `worker_brief`: comment on `DEV-N` that the deploy recovered, move
 clear its `Paused` state. If no dispatch happens to that repo this run, leave it — the next run's
 Step 0 finds it green and does the same check again.
 
+### A branch the QA gate failed
+
+With the QA gate on (`ADVANCE_ROADMAP_QA` is not `off`), a worker does not merge directly. It pushes
+`roadmap/<slug>`, stops at `ready-for-qa`, and `run.sh` runs `/code-review low` on the branch before a
+**finalize** pass (WORKER.md Step 6b and *Finalize pass*). When the gate fails, finalize posts a QA
+report on the ticket ending in `<!-- advance-roadmap:qa-report <branch> <sha> -->`, leaves the branch
+on origin and the ticket active, and records `blocked-branch-left`. You never see `ready-for-qa` in a
+ledger; `run.sh` always replaces it with the finalize outcome.
+
+That `blocked-branch-left` is **not** the parked verification failure above. It is review feedback
+waiting to be addressed. When the ticket comes up in normal Step 1–2 ranking (it gets no priority
+boost) and its newest comment with the `qa-report` marker names a branch that still exists on origin:
+
+1. Dispatch `resume_worker` with `branch` set to that branch, not a new one.
+2. Put the latest QA report into `worker_brief`: each finding (file, line, summary) as something to
+   fix, plus the reason. Say that the resume gets a fresh QA review, so every non-nit finding must
+   be addressed or the branch fails again.
+3. **Stop looping.** If the ticket already carries two or more `qa-report` comments for the same
+   branch with no merge in between, do not resume a third time. Report a decision blocker per Step
+   2b instead: the review keeps failing, so Jake decides whether to fix by hand, rescope, or drop
+   the branch.
+
+Finalize also posts a marked QA report when it refuses to merge a passed branch (the branch moved
+off the reviewed SHA, or Step 7 had to merge the default branch into it). Resume those the same way;
+the next pass gets a fresh review.
+
 ### Reconciling an interrupted run
 
 If the interrupted log never names a repo, it died before Step 1 picked one — there's nothing to

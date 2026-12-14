@@ -407,17 +407,21 @@ do not re-implement or re-review. Work from the branch:
 
 1. **Confirm the branch is the reviewed commit.** `git fetch origin <branch>`, then
    `git rev-parse origin/<branch>` must equal `qa.head_sha`. If it does not, the branch moved after
-   QA. Never merge it: outcome `blocked-branch-left`, with both SHAs in the summary. Go to Step 8.
+   QA. Never merge it: post a short QA report on the ticket saying so, with both SHAs and the
+   `qa-report` marker from step 2, then outcome `blocked-branch-left`, with both SHAs in the summary.
+   Go to Step 8.
 2. **Read the verdict.** Continue only if `qa.verdict` is exactly `pass` and `qa.source` is
    `code_review`. Anything else (fail, any other value, or no `qa`) is a fail:
    - Post the QA report on the Linear ticket: `qa.reason` plus each finding (file, line, summary),
-     and that the branch is left for the next run to address. Leave the ticket's state alone. Do not
+     and that the branch is left for the next run to address. End it with
+     `<!-- advance-roadmap:qa-report <branch> <qa.head_sha> -->` so the next run's orchestrator can
+     find it (ORCHESTRATOR.md, *A branch the QA gate failed*). Leave the ticket's state alone. Do not
      set Needs Input, and do not close it.
    - Outcome `blocked-branch-left`, with the report in the summary. Go to Step 8.
-3. **On pass,** run Step 7 as written: open the PR, merge it, record `merge_commit` and `pr_url`.
-   If Step 7 has to merge `origin/<default-branch>` to resolve a conflict, the reviewed code has
-   changed. Do not merge it. Outcome `blocked-branch-left`, and the next run re-reviews.
-   Then run Step 7b (deploy), Step 7c, and Step 8.
+3. **On pass,** run Step 7 as written: open the PR, merge it, record `merge_commit` and `pr_url`,
+   then run Step 7b (deploy), Step 7c, and Step 8. If Step 7 has to merge `origin/<default-branch>` to resolve a conflict, the reviewed code has
+   changed. Do not merge it. Post a short QA report saying so, with the `qa-report` marker from
+   step 2, then outcome `blocked-branch-left`; the next run resumes and re-reviews. Go to Step 8.
 4. **Echo the verdict** in the result: `qa` with `verdict`, `source`, `head_sha`, `findings`,
    `reason`. Step 8 and the Linear close-out stay as written.
 
