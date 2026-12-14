@@ -1,7 +1,8 @@
 """Host snapshots, GitHub facts and local extras for session and worktree cards.
 
 Per host: `paradev snapshot`, `workspaces list` and `projects list`. Per repo: two light
-`gh pr list` calls (open PRs with body and checks; every state without them), cached 60 s.
+`gh pr list` calls (open PRs with body and checks; every state without them), cached 3 min,
+and held off until the quota resets once GitHub reports a rate limit.
 Local hosts add host.db (permission prompts, transcript paths), git (dirty, net-new vs
 main, post-pr marks) and the transcript tail; remote hosts add a screen read for Decisions.
 Every subprocess has a timeout. A failing host or repo becomes a banner, its last good data
@@ -19,7 +20,9 @@ import decisions
 
 PARADEV = os.environ.get("SSWT_BOARD_PARADEV", "paradev")
 HOME = os.path.expanduser("~")
-PR_TTL_S = 60
+PR_TTL_S = 180
+ERROR_BACKOFF_S = 60  # after a failed fetch, don't retry that repo sooner
+RATE_FALLBACK_S = 300  # rate-limited but the reset time couldn't be read
 TAIL_BYTES = 2 * 1024 * 1024
 MAIN_CANDIDATES = ("origin/main", "origin/master", "main", "master")
 ROOT_BRANCHES = {"main", "master"}
@@ -27,6 +30,8 @@ OPEN_FIELDS = "number,headRefName,state,isDraft,body,autoMergeRequest,reviewDeci
 ALL_FIELDS = "number,headRefName,state,isDraft,baseRefName,mergedAt,url,title"
 _lock = threading.Lock()
 _pr_cache = {}      # slug -> (fetched_at, {branch: [pr]}, error)
+_retry_at = {}      # slug -> epoch before which a failed fetch is not retried
+_rate_until = 0     # epoch before which no GitHub call is made (rate limit hit)
 _host_cache = {}    # host id -> last good host data
 _tail_cache = {}    # transcript path -> ((mtime, size), facts)
 _screen_cache = {}  # terminal id -> ((title, state), parsed)
@@ -154,21 +159,46 @@ def bulk_prs_by_branch(slug):
     return out
 
 
+def is_rate_limited(err):
+    return "rate limit" in (err or "").lower()
+
+
+def rate_reset_at(now):
+    """Epoch the GraphQL quota resets. `gh api rate_limit` doesn't spend quota."""
+    rc, out, _ = run(["gh", "api", "rate_limit", "--jq", ".resources.graphql.reset"], timeout=15)
+    try:
+        return max(int(out.strip()), now)
+    except ValueError:
+        return now + RATE_FALLBACK_S
+
+
 def prs_for(slug, now):
-    """(branch -> [pr], error). Fresh for 60 s; on failure the last good data with the error."""
+    """(branch -> [pr], error). Fresh for PR_TTL_S; on failure the last good data with the error,
+    and no retry until ERROR_BACKOFF_S later (or, once rate limited, until the quota resets)."""
+    global _rate_until
     with _lock:
         hit = _pr_cache.get(slug)
+        blocked = _rate_until > now or _retry_at.get(slug, 0) > now
     if hit and now - hit[0] < PR_TTL_S and not hit[2]:
         return hit[1], None
+    if blocked and hit and hit[2]:
+        return hit[1], hit[2]
     try:
         data = bulk_prs_by_branch(slug)
         with _lock:
             _pr_cache[slug] = (now, data, None)
+            _retry_at.pop(slug, None)
         return data, None
     except (RuntimeError, ValueError) as e:
+        limited = is_rate_limited(str(e))
+        reset = rate_reset_at(now) if limited else 0
         stale = hit[1] if hit else None
         with _lock:
             _pr_cache[slug] = (hit[0] if hit else 0, stale, str(e))
+            if limited:
+                _rate_until = max(_rate_until, reset)
+            else:
+                _retry_at[slug] = now + ERROR_BACKOFF_S
         return stale, str(e)
 
 
