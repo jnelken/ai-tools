@@ -1,10 +1,11 @@
 ---
-name: weekly-email-update
-description: Write Jake's first-person weekly update for Slack and the Monday all-hands, covering only his own work. It draws on his commits and PRs across woodrow, api, folio-platform and internal-tools, his own Slack messages, and his work-profile browser activity, so untracked work (consoles, vendor setup, investigations) shows up and every theme is weighted by time spent. Use for "weekly update", "my week in review", "Monday all-hands update", "/weekly-email-update [week-start]". For the team-wide monthly email use monthly-email-update; for the per-engineer Friday changelog use weekly-product-changelog-and-announcement.
-allowed-tools: Bash(fp weekly:commits *), Bash(fp retro:commits *), Bash(gh pr list *), Bash(gh pr view *), Bash(git -C *), Bash(python3 -I ~/.claude/skills/weekly-email-update/scripts/*), Bash(python3 -I /Users/jake/.claude/skills/weekly-email-update/scripts/*), Bash(~/.ai-tools/bin/slack-post *), Bash(mkdir -p /Users/jake/code/folio-platform/docs/weekly-email-updates), Read, Write
+name: weekly-standup
+description: Jake's weekly standup: a first-person look a week back and a week forward for Slack and the Monday all-hands, covering only his own work. It draws on his commits and PRs across woodrow, api, folio-platform and internal-tools, his own Slack messages, and his work-profile browser activity, so untracked work (consoles, vendor setup, investigations) shows up and every theme is weighted by time spent. Use for "standup", "weekly standup", "weekly update", "my week in review", "Monday all-hands update", "/weekly-standup [week-start]". For the team-wide monthly email use monthly-email-update; for the per-engineer Friday changelog use weekly-product-changelog-and-announcement. Default mode is `short`: two skimmable bullet lists (last week, this week), about 15 seconds spoken each, in chat only. `/weekly-standup full` writes the full Slack update below.
+argument-hint: "[short|full] [week-start]"
+allowed-tools: Bash(fp weekly:commits *), Bash(fp retro:commits *), Bash(gh pr list *), Bash(gh pr view *), Bash(linear issue query *), Bash(git -C *), Bash(python3 -I ~/.claude/skills/weekly-standup/scripts/*), Bash(python3 -I /Users/jake/.claude/skills/weekly-standup/scripts/*), Bash(~/.ai-tools/bin/slack-post *), Bash(mkdir -p /Users/jake/code/folio-platform/docs/weekly-email-updates), Read, Write
 ---
 
-# Weekly Email Update
+# Weekly Standup
 
 Jake's own weekly update, posted in Slack and read aloud by Jake at the Monday-morning
 all-hands. It is the weekly sibling of `monthly-email-update` and keeps that skill's
@@ -24,7 +25,62 @@ work).
 - **Optional sections only on request**: `MVPs` (never by default; it is a one-person
   update) and a `Claudio` paragraph (see below).
 
-## 1. Collect
+## Modes
+
+Both modes always cover a week back and a week forward: last week from merged work and
+activity, next week from open PRs, in-flight Linear issues and what Jake said he would do.
+
+- **`short` (default)**: two bullet lists Jake can read aloud in about 15 seconds each, in
+  chat only. Follow "Short mode" below, then stop. Sections 1-5 apply only to `full`,
+  except that short mode reuses the git, PR and Slack collection from section 1.
+- **`full`**: the Slack update in sections 1-5.
+
+## Short mode
+
+Same voice and read-aloud rules as section 3 (first person, plain English, no ticket IDs,
+module paths or repo names, behavior not defects, no roadmap promises). It is a skim aid,
+so it is cheap: no browser source, no time weighting, no `Numbers`, no file, no Slack post.
+
+**Collect** (use the section 1 commands, with these changes):
+- *Last week*: git from `origin/main` (fetch, never fast-forward a checkout), merged PRs
+  with `--json number,title,mergedAt,baseRefName,headRefName`, and Jake's Slack messages
+  (`slack-activity.py`) for untracked work. Skip the browser script.
+- **Trunk rule (the one that matters):** a merged PR whose `baseRefName` is not `main` is a
+  sub-PR into a trunk. It is **not shipped**. Bucket it under its trunk's PR into `main`
+  and call the work "started" or "built on a branch" until that PR merges. A merged-PR
+  query returns trunk sub-PRs too, so `origin/main` commits and the trunk's own PR state
+  are the check. This is the same rule the `standup` skill uses.
+- *This week*: forward-looking, from the `standup` skill's steps 3 and 6 (do not invoke
+  it: it writes a state file and covers more than this needs). Open PRs by `jnelken` in
+  the four repos (`gh pr list --author jnelken --state open`), and Linear issues assigned
+  to Jake that are In Progress or In Review (`linear issue query --team CON --assignee
+  self --state started`, mind the `linear-cli` skill's empty-result trap). Add anything
+  Jake said he would do in his Monday or Wednesday #engineering standup post. Do not use
+  `paradev:standup`: it digests agent terminals, not Jake's plans.
+
+**Write.** Pick the 2-3 themes with the most real effort per list, merge related work into
+one bullet, and drop the rest. Each list is about 35-45 words total, which is 15 seconds
+spoken. Count the words before sending.
+
+```text
+Last week
+- <theme, one speakable sentence>
+- <theme>
+- <theme>
+
+This week
+- <focus item, framed as focus, never a promise>
+- <focus item>
+```
+
+State the weight honestly: "merged" or "behind a flag" for work not yet on for users,
+"started" for trunk work, "landing" for this week's open PRs.
+
+**Model.** Run short mode on Sonnet or above. Collection is mechanical, but the trunk rule,
+attribution of Claude-written work to Jake and choosing what mattered are judgment calls
+that a smaller model gets wrong; Haiku is not recommended.
+
+## 1. Collect (full mode)
 
 Run these before writing anything. Keep raw output in the scratchpad, not in the draft.
 
@@ -81,7 +137,7 @@ dated in the week can belong to a PR merged later; resolve it the same way.
 user token, so it works without the claude.ai Slack connector:
 
 ```bash
-python3 -I ~/.claude/skills/weekly-email-update/scripts/slack-activity.py --since MON --until SUN
+python3 -I ~/.claude/skills/weekly-standup/scripts/slack-activity.py --since MON --until SUN
 ```
 
 Read past the noise (#pr-review auto-posts, #random, #snack-squad, #tech-news links) for
@@ -91,7 +147,7 @@ eng channels: those are untracked work.
 **Browser.**
 
 ```bash
-python3 -I ~/.claude/skills/weekly-email-update/scripts/browser-activity.py --since MON --until SUN
+python3 -I ~/.claude/skills/weekly-standup/scripts/browser-activity.py --since MON --until SUN
 ```
 
 The script prefers ActivityWatch (localhost:5600; measured active Chrome time, not AFK,
@@ -185,7 +241,7 @@ Slack, not Markdown: `*bold*`, `•` bullets, links as `<url|label>`, no `#` hea
 • Reliability improvements: N
 • Time split: ~X% [theme], ~Y% [theme], ~Z% other
 
-[One sentence on what I'm focused on next week.]
+[One sentence on what I'm focused on next week, drawn from the same forward-looking sources as short mode.]
 ```
 
 ## 5. Deliver
