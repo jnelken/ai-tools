@@ -213,6 +213,34 @@ class QuotaSchedulerTest(unittest.TestCase):
             self.assertIn(('tidbyt-api', None), q.choose_repos(store, str(self.code), self.snapshot,
                                                                  ['tidbyt-api', 'other'], set(), now))
 
+    def test_plan_docs_are_work_after_tickets(self):
+        self.snapshot.write_text(json.dumps({'ok': True, 'issues': [
+            {'id': 'DEV-10', 'state': 'Todo', 'state_type': 'unstarted', 'priority': 1, 'labels': ['repo/t']}]}))
+        for repo, files in {'roadmap': {'ROADMAP.md': '# R\n- [x] done\n- [ ] next\n'},
+                            'finished': {'ROADMAP.md': '- [x] done\n', 'docs/plans/x.md': 'plan'},
+                            'plans': {'docs/plans/feature.md': 'plan'},
+                            'archived': {'docs/plans/archive/old.md': 'old'},
+                            'waiting': {'docs/plans/feature.md': 'plan'}, 'busy': {'docs/plans/a.md': 'p'},
+                            't': {}, 'bare': {}}.items():
+            for name, text in files.items():
+                path = self.code / repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            (self.code / repo / '.git').mkdir(parents=True, exist_ok=True)
+        worktree = self.code / 'plans-wt'
+        (worktree / 'docs' / 'plans').mkdir(parents=True)
+        (worktree / 'docs' / 'plans' / 'feature.md').write_text('plan')
+        (worktree / '.git').write_text('gitdir: elsewhere')
+        def policy(store, repos, snapshot, **kwargs):
+            return [{'repo': r, 'decision': 'wait' if r == 'waiting' else 'plan'} for r in repos]
+        repos = ['bare', 'busy', 'archived', 'finished', 'plans', 'plans-wt', 'roadmap', 't', 'waiting']
+        with workqueue.Store(self.root) as store, patch.object(q.scheduler, 'policy', side_effect=policy), \
+                patch.object(q.batch, 'pending_action', return_value=None):
+            self.assertEqual(q.choose_repos(store, str(self.code), self.snapshot, repos, {'busy'}, time.time()),
+                             [('t', None), ('plans', None), ('roadmap', None)])
+            self.assertEqual(q.choose_repos(store, str(self.code), self.snapshot, repos, {'busy'}, time.time(),
+                                            allow_new=False), [])
+
     def test_saved_plan_survives_no_eligible_tickets(self):
         def policy(store, repos, snapshot, **kwargs):
             return [{'repo': r, 'decision': 'resume'} for r in repos]

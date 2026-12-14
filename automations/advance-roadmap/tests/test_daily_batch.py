@@ -1530,3 +1530,24 @@ raise SystemExit(daily_batch.main())
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CandidatesTest(unittest.TestCase):
+    def test_symlink_counts_only_when_it_points_at_a_primary_checkout(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            code, elsewhere = tmp / 'code', tmp / 'elsewhere'
+            code.mkdir()
+            for name in ('real', 'linked-target', 'wt-target'):
+                (elsewhere / name).mkdir(parents=True)
+            for repo in (code / 'plain', elsewhere / 'real'):
+                repo.mkdir(exist_ok=True)
+                subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+                subprocess.run(['git', '-C', str(repo), 'remote', 'add', 'origin',
+                                f'git@github.com:jnelken/{repo.name}.git'], check=True)
+            (elsewhere / 'wt-target' / '.git').write_text('gitdir: x')
+            (code / 'linked').symlink_to(elsewhere / 'real')
+            (code / 'linked-wt').symlink_to(elsewhere / 'wt-target')
+            self.assertEqual(daily_batch.candidates(code), ['linked', 'plain'])

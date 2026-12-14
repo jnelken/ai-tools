@@ -296,6 +296,27 @@ def tickets_by_repo(snapshot):
     return result
 
 
+UNCHECKED_ITEM = re.compile(r'^\s*[-*] \[ \]', re.MULTILINE)
+
+
+def has_plan_docs(repo_dir):
+    """Work the planner can take without a Linear ticket (ORCHESTRATOR.md Step 1): an open
+    ``- [ ]`` item in any ROADMAP.md, or, in a repo with no ROADMAP.md, a docs/plans/*.md doc."""
+    repo_dir = Path(repo_dir)
+    roadmaps = [path for path in (repo_dir / 'ROADMAP.md', repo_dir / 'docs' / 'plans' / 'ROADMAP.md')
+                if path.is_file()]
+    if roadmaps:
+        for path in roadmaps:
+            try:
+                if UNCHECKED_ITEM.search(path.read_text(encoding='utf-8', errors='replace')):
+                    return True
+            except OSError:
+                continue
+        return False
+    plans = repo_dir / 'docs' / 'plans'
+    return plans.is_dir() and any(path.is_file() for path in plans.glob('*.md'))
+
+
 def choose_repos(store, code, snapshot, repos, live, now, *, allow_new=True):
     unfinished = [w for w in store.list() if w['repo'] in repos and w['repo'] not in live
                   and w['state'] not in ('done', 'human') and w['not_before'] <= now]
@@ -323,6 +344,17 @@ def choose_repos(store, code, snapshot, repos, live, now, *, allow_new=True):
         if decisions.get(repo, {}).get('decision') != 'wait' and repo in decisions:
             chosen.append((repo, None))
             seen.add(repo)
+    # Linear tickets come first, but ROADMAP.md items and plan docs are work too. Without this the
+    # scheduler idled for days with untracked plans waiting (2026-12-10..14). The policy's no-work
+    # backoff and unchanged-verdict cache keep a repo with nothing actionable from replanning.
+    if allow_new:
+        plan_repos = [repo for repo in repos if repo not in live and repo not in seen
+                      and repo not in ticket_repos and (Path(code) / repo / '.git').is_dir()  # not a linked worktree
+                      and has_plan_docs(Path(code) / repo)]
+        for decision in scheduler.policy(store, plan_repos, snapshot, now=now, daily_limit=False):
+            if decision['decision'] != 'wait':
+                chosen.append((decision['repo'], None))
+                seen.add(decision['repo'])
     return chosen
 
 

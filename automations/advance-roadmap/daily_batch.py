@@ -97,7 +97,9 @@ def candidates(code):
     """Coarse eligibility only; the existing planner/worker still apply all safety gates."""
     repos = []
     for repo in sorted(code.iterdir()):
-        if (repo.is_symlink() or not (repo / ".git").exists()
+        # A symlink counts only when it points at a primary checkout (ableton-catalog lives in
+        # Dropbox/Audio and is linked in); a link to a file or a linked worktree does not.
+        if ((repo.is_symlink() and not (repo.resolve() / ".git").is_dir()) or not (repo / ".git").exists()
                 or (repo / ".noroadmap").exists()
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", repo.name)):
             continue
