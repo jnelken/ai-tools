@@ -2,7 +2,8 @@
 # ============================================================================
 # Awesome Statusline - Legacy 2.0.1
 # ============================================================================
-# Line 1: 🤖 Model (purple + purple effort while ultracode is on) 🪪 session-id | ✅ Git | 🐍 Env | 🎨 Style
+# Line 1: 🤖 Model (purple + purple effort while ultracode is on) 🪪 session-id | ✅ Git | 🐍 Env | 🎨 Style (hidden by default) | 📌 in-progress count
+# Hide items with AWESOME_STATUSLINE_HIDE=style,inprogress,session,git,env (default: style)
 # Line 2: 📂 full path 🌿(branch) | 💰 cost | ⏰ duration
 # Line 3: 🧠 Context bar 20 blocks % used (tokens)
 # Line 4: 🚀 Usage 5H bar 20 blocks % (Reset time)
@@ -427,18 +428,43 @@ else
     ENV_DISPLAY="${cat_overlay}no node${RESET}"
 fi
 
+# Configurable items: AWESOME_STATUSLINE_HIDE is a comma-separated list of items to hide
+# (style, inprogress, session, git, env). Default "style": the output style is replaced by the
+# in-progress count. Set it to "" to show both, or "inprogress" to get the old line back.
+HIDE=",${AWESOME_STATUSLINE_HIDE-style},"
+HIDE="${HIDE// /}"
+hidden() { [[ "$HIDE" == *",$1,"* ]]; }
+
 # Output style
 STYLE_DISPLAY=""
-[[ -n "$OUTPUT_STYLE" ]] && STYLE_DISPLAY="🎨 ${cat_peach}${OUTPUT_STYLE}${RESET}"
+if [[ -n "$OUTPUT_STYLE" ]] && ! hidden style; then
+    STYLE_DISPLAY="🎨 ${cat_peach}${OUTPUT_STYLE}${RESET}"
+fi
+
+# In-progress count: open items in the primary checkout's .in-progress/open.md (the list /pick-up
+# works from), so it is a glanceable number instead of something agents bring up. Mirrors
+# inprogress.py's items(): `- [ ]` lines outside <!-- agent-work:* --> punch-in blocks. Hidden
+# when zero, outside a repo, or when the file is missing. Linked worktrees resolve to the primary.
+INPROGRESS_DISPLAY=""
+if ! hidden inprogress; then
+    common=$(git -C "$CURRENT_DIR" --no-optional-locks rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+    if [[ "$common" == */.git && -r "${common%/.git}/.in-progress/open.md" ]]; then
+        ip_count=$(awk '/^<!-- agent-work:/ {skip=1} !skip && /^[ \t]*- \[ \] / {n++} /^<!-- \/agent-work:/ {skip=0} END {print n+0}' "${common%/.git}/.in-progress/open.md")
+        (( ip_count > 0 )) && INPROGRESS_DISPLAY="📌 ${cat_peach}${ip_count} in progress${RESET}"
+    fi
+fi
 
 # Session ID: kept on line 1, immediately after the model segment, so it survives
 # a crash-restored terminal snapshot (only the top statusline rows are preserved)
 # and lands before any soft-wrap on narrow terminals. Recovery tooling reads this
 # to map a dead terminal buffer back to its resumable session.
 SESSION_DISPLAY=""
-[[ -n "$SESSION_ID" ]] && SESSION_DISPLAY=" ${cat_overlay}🪪 ${SESSION_ID}${RESET}"
+[[ -n "$SESSION_ID" ]] && ! hidden session && SESSION_DISPLAY=" ${cat_overlay}🪪 ${SESSION_ID}${RESET}"
 
-LINE1="${MODEL_DISPLAY}${SESSION_DISPLAY} │ ${GIT_STATUS_DISPLAY} │ ${ENV_DISPLAY} │ ${STYLE_DISPLAY}"
+LINE1="${MODEL_DISPLAY}${SESSION_DISPLAY}"
+for seg in git:"$GIT_STATUS_DISPLAY" env:"$ENV_DISPLAY" style:"$STYLE_DISPLAY" inprogress:"$INPROGRESS_DISPLAY"; do
+    [[ -n "${seg#*:}" ]] && ! hidden "${seg%%:*}" && LINE1+=" │ ${seg#*:}"
+done
 
 # ============================================================================
 # Line 2: Directory + Branch | Cost | Duration

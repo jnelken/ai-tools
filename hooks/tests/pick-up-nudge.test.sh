@@ -9,14 +9,13 @@ D="$TMP/.in-progress"
 F="$D/open.md"
 TODAY=2026-10-07 # a Wednesday, ISO week 2026-41
 
-# run <file contents or "-" for no file> — prints SILENT, OFFER, SWEEP or RESET
+# run <file contents or "-" for no file> — prints SILENT, SWEEP or RESET
 run() {
   rm -rf "$D"; [[ "$1" == "-" ]] || { mkdir -p "$D"; printf '%s' "$1" > "$F"; }
   local out; out=$(cd "$TMP" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK")
   local ctx; ctx=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
   if [[ -z "$out" ]]; then echo SILENT
   elif [[ "$ctx" == *"pick-up\` skill with args \`sweep\`"* ]]; then echo SWEEP
-  elif [[ "$ctx" == *"offer to run \`/pick-up\`"* ]]; then echo OFFER
   elif [[ "$ctx" == Reset* ]]; then echo RESET
   else echo "UNKNOWN: $out"; fi
 }
@@ -29,7 +28,7 @@ EMPTY=$'# In Progress\n\n_Nothing outstanding._\n'
 open_file() { printf '# In Progress\n\n_Last updated: %s (close-out)_\n\n## Blocked (untracked)\n- [ ] thing\n\n## Close-out sessions\n- %s — abc\n' "$1" "$1"; }
 
 expect SILENT "no file"                       "$(run -)"
-expect OFFER  "open, reconciled this week"    "$(run "$(open_file 2026-10-05)")"
+expect SILENT "open, reconciled this week: no offer"    "$(run "$(open_file 2026-10-05)")"
 expect SWEEP  "open, reconciled last week"    "$(run "$(open_file 2026-10-04)")"
 expect SWEEP  "open, reconciled long ago"     "$(run "$(open_file 2026-09-24)")"
 expect SWEEP  "open, no date"                 "$(run $'# In Progress\n\n- [ ] thing\n')"
@@ -45,15 +44,13 @@ def_file() { printf '# In Progress\n\n_Last updated: %s (close-out)_\n\n- [ ] [n
 expect SILENT "only scheduled, reconciled this week" "$(run "$(def_file 2026-10-05 2026-10-08 2026-11-01)")"
 expect SILENT "only scheduled, reconciled long ago"  "$(run "$(def_file 2026-09-24 2026-10-08 2026-11-01T09:00Z)")"
 [[ "$(grep -c 'later thing' "$D/scheduled.md")" == 2 && "$(grep -c 'later thing' "$F")" == 0 ]] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: scheduled items move to scheduled.md"; }
-expect OFFER  "scheduled item due today counts"      "$(run "$(def_file 2026-10-05 2026-10-07 2026-11-01)")"
-expect OFFER  "scheduled item past due counts"       "$(run "$(def_file 2026-10-05 2026-10-06T23:00Z 2026-11-01)")"
+expect SILENT "scheduled item due today counts"      "$(run "$(def_file 2026-10-05 2026-10-07 2026-11-01)")"
+expect SILENT "scheduled item past due counts"       "$(run "$(def_file 2026-10-05 2026-10-06T23:00Z 2026-11-01)")"
 expect SILENT "scheduled time later today waits"     "$(run "$(def_file 2026-10-05 2026-10-07T23:59Z 2026-11-01)")"
 MIXED=$'# In Progress\n\n_Last updated: 2026-10-05 (close-out)_\n\n- [ ] active thing\n- [ ] [not before 2026-11-01] later thing\n'
-expect OFFER  "active plus scheduled offers"        "$(run "$MIXED")"
-ctx=$(cd "$TMP" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext')
-[[ "$ctx" == *"(1 open item)"* ]] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: mixed message counts only open — got $ctx"; }
+expect SILENT "active plus scheduled offers"        "$(run "$MIXED")"
 expect SWEEP  "active plus scheduled, stale week"    "$(run "${MIXED/2026-10-05/2026-09-24}")"
-expect OFFER  "malformed date is an ordinary item"  "$(run $'# In Progress\n\n_Last updated: 2026-10-05 (close-out)_\n\n- [ ] [not before soon] thing\n')"
+expect SILENT "malformed date is an ordinary item"  "$(run $'# In Progress\n\n_Last updated: 2026-10-05 (close-out)_\n\n- [ ] [not before soon] thing\n')"
 
 # Claimed items and punch-in ownership records never count.
 expect SILENT "only a leased item" "$(run $'# In Progress\n\n_Last updated: 2026-09-24_\n\n- [ ] held\n  - Lease: s1 | codex | elsewhere | expected 2026-10-07T19:00Z\n')"
@@ -61,10 +58,10 @@ expect SILENT "only a leased item" "$(run $'# In Progress\n\n_Last updated: 2026
 expect RESET  "only a punch-in: no offer, open.md emptied" "$(run $'# In Progress\n\n_Last updated: 2026-09-24_\n\n<!-- agent-work:c1 -->\n- [ ] Ticket: none | Session: c1 | Provider: codex | Model: m\n<!-- /agent-work:c1 -->\n')"
 grep -q 'agent-work:c1' "$D/owners.md" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: punch-in kept in owners.md"; }
 
-# A legacy single file is migrated into the folder, and the offer says so.
+# A legacy single file is migrated into the folder, and the note says so.
 rm -rf "$D"; mkdir -p "$TMP/.claude"; printf '%s' "$(open_file 2026-10-05)" > "$TMP/.claude/IN_PROGRESS.md"
 ctx=$(cd "$TMP" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext')
-[[ "$ctx" == Moved*"offer to run \`/pick-up\`"* && ! -e "$TMP/.claude/IN_PROGRESS.md" && -f "$F" ]] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: legacy migration — got $ctx"; }
+[[ "$ctx" == Moved* && "$ctx" != *"/pick-up"* && ! -e "$TMP/.claude/IN_PROGRESS.md" && -f "$F" ]] && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: legacy migration — got $ctx"; }
 
 # A linked worktree has no copy of the gitignored file: the hook reads the primary checkout's.
 git -C "$TMP" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
@@ -73,8 +70,8 @@ trap 'rm -rf "$TMP" "$WT"' EXIT
 run_wt() { rm -rf "$D"; mkdir -p "$D"; printf '%s' "$1" > "$F"; local out ctx; out=$(cd "$WT" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK")
   ctx=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
   if [[ -z "$out" ]]; then echo SILENT; elif [[ "$ctx" == *"args \`sweep\`"* ]]; then echo SWEEP
-  elif [[ "$ctx" == *"offer to run \`/pick-up\`"* ]]; then echo OFFER; else echo "UNKNOWN: $out"; fi; }
-expect OFFER  "worktree: reads primary checkout's file"  "$(run_wt "$(open_file 2026-10-05)")"
+  else echo "UNKNOWN: $out"; fi; }
+expect SILENT "worktree: reads primary checkout's file"  "$(run_wt "$(open_file 2026-10-05)")"
 expect SWEEP  "worktree: stale file sweeps"              "$(run_wt "$(open_file 2026-09-24)")"
 expect SILENT "worktree: nothing open stays silent"      "$(run_wt "$EMPTY")"
 rm -rf "$D"; mkdir -p "$D"; printf '%s' "$(open_file 2026-09-24)" > "$F"

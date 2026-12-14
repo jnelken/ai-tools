@@ -204,6 +204,8 @@ Scheduling (the launchd plist) needs manual per-machine setup — see [`automati
 
 Unlike the other categories, installing this also patches `~/.claude/settings.json` (`statusLine.command`, with a timestamped backup) so Claude Code actually runs it — see [Install](#install) below. Requires `jq` (auto-installed by `install.sh` if missing).
 
+Line 1 shows model, session id, git, node, and a `📌 N in progress` count of open `.in-progress/open.md` items (hidden at zero) in place of the output style. Choose what to hide with the `AWESOME_STATUSLINE_HIDE` environment variable (comma-separated: `style`, `inprogress`, `session`, `git`, `env`; default `style`). Set it to an empty string to show the output style next to the count, or `inprogress` to get the old line back; set it under `env` in `settings.json` to make it stick.
+
 ### Docs (`docs/`)
 
 | Doc | Purpose |
