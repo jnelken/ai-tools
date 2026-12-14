@@ -26,7 +26,8 @@
     if (SB.layout === "rows") return [group({ id: "groups", label: "Worktrees", cards: cols.flatMap(c => c.cards) })];
     return cols.map(group);
   };
-  function header(g) {
+  // The stage chip shows only where the lane doesn't already name the stage (grouped Rows has one lane).
+  function header(g, col) {
     const w = g.item, sessions = g.cards.filter(c => c.kind === "session").length;
     const stage = w && SB.data.columns.find(col => col.id === w.column);
     const acts = w ? h("span", { class: "card-acts" },
@@ -37,14 +38,16 @@
       h("div", { class: "group-title" }, w ? w.branch || w.name : "No worktree"),
       h("div", { class: "chips" },
         w ? h("span", { class: "chip" }, (w.repo || w.project || "").split("/").pop() + (w.pr?.number ? "#" + w.pr.number : "")) : null,
-        stage ? h("span", { class: "chip stage" }, stage.label) : null,
+        stage && (SB.layout === "rows" || stage.id !== col.id) ? h("span", { class: "chip stage" }, stage.label) : null,
         h("span", { class: "note" }, sessions + (sessions === 1 ? " session" : " sessions")),
         h("span", { class: "spacer" }), acts));
   }
+  // A lane's count, as in the ungrouped board; a shared session counts once however many groups show it.
+  const count = col => { const n = new Set(col.cards.map(c => c.id)).size; return SB.filters.active() ? n + " of " + col.total : col.total; };
   G.render = function (board, renderCard) {
     board.replaceChildren(...SB.view.map(col => h("section", { class: "lane" + (col.groups.length ? "" : " empty-lane"), "data-col": col.id },
-      SB.layout === "columns" ? h("h2", null, col.label) : null,
-      col.groups.map(g => h("section", { class: "worktree-group", "data-group": g.id }, header(g),
+      SB.layout === "columns" ? h("h2", null, col.label, " ", h("span", { class: "n" }, count(col))) : null,
+      col.groups.map(g => h("section", { class: "worktree-group", "data-group": g.id }, header(g, col),
         g.cards.map(c => renderCard(c, col.id + ":" + g.id)))))));
   };
 })();

@@ -19,6 +19,8 @@
     ["Tomorrow 9 AM", tomorrow9], ["Until its stage changes", () => null]];
 
   Z.on = (c) => !!(c && c.snoozed);
+  // Keyboard focus moves into the menu when it opens and back to its button (Snooze or Wake) when it closes.
+  const refocus = (sel) => document.querySelector(sel)?.focus();
   Z.when = (s) => (s.until ? "until " + new Date(s.until * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })
     : "until its stage changes");
 
@@ -30,6 +32,7 @@
     const before = c.snoozed;
     c.snoozed = on ? { until, column: c.column } : null;
     SB.render();
+    refocus(SB.selected === c.id ? "#pane .btn.snooze" : ".card.selected");  // a snoozed card leaves the board; the pane moves on
     try {
       const r = await fetch("api/snooze", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: SB.token, id: c.id, on, until }) });
@@ -53,13 +56,13 @@
       const title = "Snoozed " + Z.when(c.snoozed) + ". Wake it";
       return h("span", { class: "menu-wrap snooze-wrap" }, h("button", { type: "button", class: "btn snooze on", title, "aria-label": title,
         disabled: ro || Z.busy, onclick: () => Z.set(c, false) },
-        h("span", { class: "ico", "aria-hidden": "true" }, "☀"), h("span", { class: "lbl" }, "Wake")), err);
+        h("span", { class: "ico", "aria-hidden": "true" }, "\u2600\ufe0e"), h("span", { class: "lbl" }, "Wake")), err);
     }
     const open = Z.openFor === c.id;
     const btn = h("button", { type: "button", class: "btn snooze", title: "Snooze: hide this card for a while", "aria-label": "Snooze",
       "aria-haspopup": "true", "aria-expanded": String(open), disabled: ro,
-      onclick: (e) => { e.stopPropagation(); Z.openFor = open ? null : c.id; Z.error = null; SB.pane.render(); } },
-      h("span", { class: "ico", "aria-hidden": "true" }, "💤"), h("span", { class: "lbl" }, "Snooze"));
+      onclick: (e) => { e.stopPropagation(); Z.openFor = open ? null : c.id; Z.error = null; SB.pane.render(); if (!open) refocus(".snooze-menu .menu-row"); } },
+      h("span", { class: "ico", "aria-hidden": "true" }, "\u263e"), h("span", { class: "lbl" }, "Snooze"));
     const menu = open ? h("div", { class: "menu snooze-menu", role: "group", "aria-label": "Snooze this card" },
       h("div", { class: "menu-title" }, "Snooze"),
       CHOICES.map(([label, until]) => h("button", { type: "button", class: "menu-row", disabled: Z.busy,
@@ -74,6 +77,6 @@
     if (Z.openFor && !e.target.closest(".snooze-wrap")) { Z.openFor = null; SB.pane.render(); }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && Z.openFor) { e.stopPropagation(); Z.openFor = null; SB.pane.render(); }
+    if (e.key === "Escape" && Z.openFor) { e.stopPropagation(); Z.openFor = null; SB.pane.render(); refocus("#pane .btn.snooze"); }
   }, true);
 })();

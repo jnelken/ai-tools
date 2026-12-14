@@ -1,10 +1,13 @@
 // sswt board: a card's Focus button. It focuses Paradev without opening the detail pane, and
 // shows what happened on the button itself for 3s: Focusing…, Focused ✓ (Dry run in dry-run
-// mode) or Failed (the error is its tooltip). The state outlives board re-renders.
+// mode) or Failed. A failure also leaves a red note on the card with the error's first line
+// (the rest folded under it) until it is dismissed or an action on that card next succeeds.
+// The state outlives board re-renders.
 (function () {
   "use strict";
   const SB = window.SB;
-  const F = (SB.focusBtn = { states: {}, timers: {} });
+  const h = SB.h;
+  const F = (SB.focusBtn = { states: {}, timers: {}, failed: {} });
   const HOLD_MS = 3000;
   const LABEL = { busy: "Focusing…", ok: "Focused ✓", dry: "Dry run", err: "Failed" };
 
@@ -18,6 +21,25 @@
     btn.disabled = !!SB.data.readOnly || (!!s && s.kind === "busy");
   };
 
+  // The card's note for a failed Focus, or null.
+  F.note = function (id) {
+    const err = F.failed[id];
+    if (!err) return null;
+    const [first, ...rest] = err.split("\n");
+    const stop = (e) => e.stopPropagation();
+    return h("div", { class: "focus-err", onclick: stop },
+      h("div", { class: "note red" }, "Focus failed: " + first, " ",
+        h("button", { type: "button", class: "fclear", "data-k": "focus-dismiss:" + id, onclick: () => F.clear(id) }, "Dismiss")),
+      rest.join("\n").trim() ? h("details", { class: "debug", open: true }, h("summary", null, "Details"), h("pre", { class: "result err" }, err)) : null);
+  };
+
+  // Forget a card's Focus failure (dismissed, or a later action on it succeeded).
+  F.clear = function (id) {
+    if (!F.failed[id]) return;
+    delete F.failed[id];
+    SB.render();
+  };
+
   function paint(id) {
     document.querySelectorAll(`button[data-act="focus"][data-card="${CSS.escape(id)}"]`).forEach((b) => F.apply(b, id));
   }
@@ -27,6 +49,7 @@
     clearTimeout(F.timers[id]);
     if (state.kind !== "busy") F.timers[id] = setTimeout(() => { delete F.states[id]; paint(id); }, HOLD_MS);
     paint(id);
+    if (state.kind === "err") { F.failed[id] = state.error; SB.render(); } else if (state.kind !== "busy") F.clear(id);
   }
 
   F.click = async function (id) {

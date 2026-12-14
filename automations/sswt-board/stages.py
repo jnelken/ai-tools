@@ -254,7 +254,7 @@ def actions_for(card):
 
 def chips(card):
     """[(label, tone)] for the card's chip row. Tones: m muted, g green, r red, a amber, b blue, p purple."""
-    out = [(card.get("project") or "?", "m")]
+    out = [(card.get("project") or "no repo", "m")]
     if card.get("worktree_kind", card.get("kind")) == "git_worktree":
         out.append(("git worktree", "b"))
     if card.get("agent_worktree"):  # which kind of short-lived session this is, and its agent

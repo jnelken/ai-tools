@@ -1,5 +1,6 @@
 // sswt board: the pane's Facts block: host > workspace > tabs as one unlabeled indented list (the
-// card's own tab marked), with the stage, branch, PR, CI, review, worktree and activity rows first.
+// card's own tab marked), with the stage, branch, PR, CI, review, worktree, snooze, orchestrator
+// target and activity rows first.
 (function () {
   "use strict";
   const SB = window.SB;
@@ -20,6 +21,12 @@
         h("span", { class: "note" }, t.agent ? `${t.agent} ${t.state || ""}` : "shell"))));
   }
 
+  // An orchestrator's target: repo and PR, branch, and the target's own stage.
+  function target(t) {
+    const stage = (SB.data.columns.find((col) => col.id === t.column) || {}).label || t.column;
+    return ["target", [(t.repo || t.project || "no repo").split("/").pop() + (t.pr && t.pr.number ? " #" + t.pr.number : ""), t.branch || "unlinked", stage].filter(Boolean).join(" · ")];
+  }
+
   function facts(c) {
     const pr = c.pr;
     const g = c.git;
@@ -31,6 +38,8 @@
       pr && pr.reviewDecision ? ["review", pr.reviewDecision.toLowerCase().replace(/_/g, " ")] : null,
       g ? ["worktree", [g.dirty ? "dirty" : "clean", g.net_new ? "vs main: " + g.net_new : null, g.post_pr_marks ? "post-pr marks" : null].filter(Boolean).join(" · ")] : null,
       c.manual && c.manual.reason ? ["hold", c.manual.reason] : null,
+      c.snoozed ? ["snoozed", SB.snooze.when(c.snoozed)] : null,
+      ...(c.role === "orchestrator" ? c.targets || [] : []).map(target),
       ["activity", SB.ago(c.last_activity) + (SB.ago(c.last_activity) === "now" ? "" : " ago")],
     ].filter(Boolean);
     return h("div", null,

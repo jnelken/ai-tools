@@ -52,9 +52,11 @@
     const n = { agentwt: SB.data ? SB.cards().filter((c) => c.agent_hidden).length : null,
       snoozed: SB.data ? SB.cards().filter((c) => c.snoozed).length : null };
     menu.replaceChildren(h("div", { class: "menu-title" }, "More settings"), ...TOGGLES.map((t) =>
-      h("label", { class: "menu-row", title: t.hint },
-        h("input", { type: "checkbox", checked: S[t.key], onchange: (e) => S.set(t.key, e.target.checked) }),
-        h("span", null, t.label, n[t.key] != null ? h("span", { class: "menu-n" }, " " + n[t.key]) : null))));
+      h("div", { class: "menu-item" },
+        h("label", { class: "menu-row" },
+          h("input", { type: "checkbox", checked: S[t.key], "data-k": "setting:" + t.key, "aria-describedby": "hint-" + t.key, onchange: (e) => S.set(t.key, e.target.checked) }),
+          h("span", null, t.label, n[t.key] != null ? h("span", { class: "menu-n" }, " " + n[t.key]) : null)),
+        h("div", { class: "note menu-hint", id: "hint-" + t.key }, t.hint))));  // visible helper text, and the checkbox's description
   }
 
   S.toggle = function (open) {

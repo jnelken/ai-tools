@@ -49,6 +49,9 @@
       if (SB.pane.confirm) { SB.pane.confirm = null; SB.pane.render(); }
       else if (SB.filters.q.trim()) SB.filters.clearSearch();
       else if (SB.selected) SB.pane.close();
+    } else if ((k === "Enter" || k === " ") && t && t.classList.contains("card") && t.dataset.id !== SB.selected) {
+      e.preventDefault();  // a card reached by Tab opens like a click
+      SB.select(t.dataset.id, { placement: t.dataset.place });
     } else if (k === "Enter" && SB.selected) {
       // A focused pick or "go" sends like the Send button; any other button or link gets its own click.
       if (t && (t.tagName === "BUTTON" || t.tagName === "A") && !t.classList.contains("card") && t.dataset.enter !== "send") return;

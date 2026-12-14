@@ -49,6 +49,10 @@ class ColumnRules(unittest.TestCase):
         card["column"] = st.classify(card)
         self.assertIn(("draft", "m"), st.chips(card))
 
+    def test_missing_project_chip_says_no_repo(self):
+        card = dict(case("draft PR open"), project=None)
+        self.assertEqual(st.chips(card)[0], ("no repo", "m"))  # not "?", which marks a pending question
+
     def test_deferred_and_sub_pr_chips(self):
         self.assertIn(("4 PM", "a"), st.chips(case("queued deferred")))
         self.assertIn(("→ trunk/big", "b"), st.chips(case("sub-PR with auto-merge stays PR open")))

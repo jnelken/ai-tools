@@ -19,6 +19,7 @@ const decisions = (n) => ({ questions: [{ text: 'Ship it?' }, { text: 'And push?
   assert.equal(S.snippet('\n  1. Close the tab\n2. Push'), 'Close the tab');
   assert.equal(S.snippet('It worked.\nCommitted'), 'It worked.');
   assert.equal(S.snippet(''), '');
+  assert.equal(S.snippet('Merge [internal-tools #225](https://github.com/a/b/pull/225) first?'), 'Merge internal-tools #225 first?');
   assert.equal(S.snippet(null), '');
 }
 { // Notes, Verdict, Next, then Decisions, whatever order they arrive in
