@@ -238,7 +238,7 @@ The hook will reject a commit from `ai-tools` if any regular files (not symlinks
 
 ## pick-up-nudge.sh
 
-A **SessionStart hook** that surfaces unresolved `.in-progress/open.md` items at the top of a fresh session, so they aren't missed until someone remembers to check. `pick-up-nudge.sh` is a thin wrapper (kept for the registered hook path) around `pick-up-nudge.py`, which uses the shared `automations/advance-roadmap/lib/inprogress.py`.
+A **SessionStart hook** that tidies the repo's `.in-progress/` folder and runs the weekly sweep. It no longer announces open items; the statusline carries the count. `pick-up-nudge.sh` is a thin wrapper (kept for the registered hook path) around `pick-up-nudge.py`, which uses the shared `automations/advance-roadmap/lib/inprogress.py`.
 
 **The folder.** Each repo's primary checkout keeps a gitignored `.in-progress/` with one file per list, so the file an item sits in says its state: `open.md` (actionable items, context and close-out history), `scheduled.md` (items tagged `[not before YYYY-MM-DD]` or `[not before YYYY-MM-DDTHH:MMZ]` whose time hasn't come), `claimed.md` (items with a `- Lease:` sub-bullet) and `owners.md` (punch-in blocks). Only `open.md` counts, and only `open.md` is what `/pick-up` reads.
 
@@ -277,11 +277,10 @@ Add to `~/.claude/settings.json` (alongside any existing `SessionStart` entries 
 ### Behavior
 
 - Bails silently outside a git repo, or when there is neither a `.in-progress/` folder nor a legacy file.
-- With open items in `open.md` reconciled this ISO week, emits via `hookSpecificOutput.additionalContext` telling the assistant to mention the open-item count and offer `/pick-up` — explicitly instructed not to read the file or act on its items itself, since `pick-up` owns that flow (verification against current state, then each open item put to the user as a decision). The offer is one line in Notes, never a Next item or a recommended option, so a bare `go` can't start `/pick-up`; it runs only when the user types it.
-- With open items last reconciled before this ISO week (or never dated), asks instead for a background `/pick-up sweep` and a relay of its result. `PICK_UP_NUDGE_TODAY=YYYY-MM-DD` overrides today's date for testing.
+- With open items in `open.md` reconciled this ISO week, stays silent: the count is shown in the statusline (`statusline/awesome-statusline.sh`, `📌 N in progress`, hidden at zero), so agents don't raise `/pick-up` unprompted. Run `/pick-up` yourself when the number is worth acting on.
+- With open items last reconciled before this ISO week (or never dated), asks for a background `/pick-up sweep` and a one-line relay of its result (no `/pick-up` offer). `PICK_UP_NUDGE_TODAY=YYYY-MM-DD` overrides today's date for testing.
 - Scheduled, claimed and owner records never count and never appear in the message.
 - Tests: `bash hooks/tests/pick-up-nudge.test.sh`.
-- No cooldown, unlike the hygiene nudges below — every session start in a repo with real open work should surface it, not just once a day.
 
 ### Disabling
 

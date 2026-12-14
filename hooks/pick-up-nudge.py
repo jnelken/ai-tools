@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SessionStart hook: offer /pick-up when the repo's `.in-progress/open.md` has open items.
+"""SessionStart hook: keep the repo's `.in-progress/` folder tidy and run the weekly sweep.
 
 The folder lives in the primary checkout (sessions usually run in linked worktrees). Before
 counting, it syncs the folder (automations/advance-roadmap/lib/inprogress.py): migrates a legacy
@@ -9,7 +9,7 @@ open.md. Only open.md counts, so scheduled, claimed and owner records never trig
 
 Once nothing is left in any list, open.md is reset to the empty template. When open items exist
 but open.md's `_Last updated:` date is outside the current ISO week, it asks for a background
-`/pick-up sweep` instead of just offering /pick-up. PICK_UP_NUDGE_TODAY (YYYY-MM-DD) fixes the
+`/pick-up sweep`. It never offers /pick-up: the statusline shows the open count. PICK_UP_NUDGE_TODAY (YYYY-MM-DD) fixes the
 clock for tests.
 """
 import json
@@ -50,25 +50,21 @@ def main():
         if notes:
             emit(' '.join(notes))
         return
-    items = f"{count} open item{'' if count == 1 else 's'}"
-    # Jake, 2026-12-11: a bare `go` (do all of Next) once started /pick-up because the offer sat in Next.
-    NO_GO = (' Make the offer one line in Notes, never a Next item or a recommended Decisions option: `go`, '
-             '`next` or a number must never start /pick-up. Run it only when the user types `/pick-up`.')
+    # Jake, 2026-12-14: agents raised /pick-up on nearly every turn. The open count now lives in the
+    # statusline (statusline/awesome-statusline.sh), so a reconciled repo gets no offer at all.
     today = inprogress.current_time().astimezone().date()
     last = report['last_updated']
     this_week = today.isocalendar()[:2]
-    if last is None or date.fromisoformat(last).isocalendar()[:2] != this_week:
-        message = (f"`{rel}` has {items} and hasn't been reconciled this week (last: {last or 'never'}). Run the "
-                   'weekly sweep without blocking the user: launch one background Agent (subagent_type "fork") '
-                   f"whose prompt is to invoke the `pick-up` skill with args `sweep` for {report['root']}, then carry "
-                   'on with the user\'s request. When it reports back, relay its result (each removed item with its '
-                   "evidence, and how many are still open) and offer `/pick-up` for what's left. Don't read the "
-                   'file or act on its items yourself.' + NO_GO)
-    else:
-        message = (f'This repo has unresolved work recorded in `{rel}` ({items}). Mention this to the user and '
-                   "offer to run `/pick-up` to resume it -- don't read the file or act on its items yourself; "
-                   '/pick-up owns that flow (verification against current state, then each open item put to the '
-                   'user as a decision).' + NO_GO)
+    if last is not None and date.fromisoformat(last).isocalendar()[:2] == this_week:
+        if notes:
+            emit(' '.join(notes))
+        return
+    items = f"{count} open item{'' if count == 1 else 's'}"
+    message = (f"`{rel}` has {items} and hasn't been reconciled this week (last: {last or 'never'}). Run the "
+               'weekly sweep without blocking the user: launch one background Agent (subagent_type "fork") '
+               f"whose prompt is to invoke the `pick-up` skill with args `sweep` for {report['root']}, then carry "
+               "on with the user's request. When it reports back, relay what it removed (each item with its "
+               "evidence) in one line. Don't offer /pick-up, and don't read the file or act on its items yourself.")
     emit(' '.join(notes + [message]))
 
 
