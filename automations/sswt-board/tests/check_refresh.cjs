@@ -6,7 +6,7 @@ module.exports = async function (page) {
     Object.assign(c, { id: '00000000-0000-4000-8000-000000000201', name: 'closed session fixture',
       role: 'unlinked', column: 'orchestrating', agent_worktree: false, agent_hidden: false });
     d.columns.forEach(col => { col.cards = col.id === 'orchestrating' ? [c] : []; });
-    d.worktrees = [];
+    d.worktrees = []; d.banners = []; // live host or GitHub banners would push the card around
     return d;
   });
   let refreshed = false, fail = false;

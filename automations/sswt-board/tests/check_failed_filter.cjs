@@ -24,6 +24,9 @@ module.exports = async function (page) {
     data.worktrees = [t1, t2].map(t => Object.assign({}, t, { kind: 'worktree' }));
     return data;
   });
+  // An earlier check leaves Group by worktree on in the server's prefs; this one starts ungrouped.
+  await page.evaluate(() => SB.settings.set('group', false));
+  await page.waitForTimeout(700); // the debounced POST to api/prefs lands
   await page.unroute('**/api/board');
   await page.route('**/api/board', route => route.fulfill({ json: fixture }));
   const url = new URL(page.url());
@@ -41,7 +44,7 @@ module.exports = async function (page) {
   assert.equal(await page.locator('.card').count(), 2);
   assert(await page.evaluate(() => SB.prefs.values.filters.failed));
   await page.waitForTimeout(700); // the debounced POST to api/prefs lands
-  await page.evaluate(() => { history.replaceState(null, '', location.pathname); localStorage.clear(); }); // the server remembers, not the browser
+  await page.evaluate(() => { history.replaceState(null, '', location.pathname); localStorage.clear(); localStorage.setItem('sswt-board-filters-open', '1'); }); // the server remembers, not the browser (the pills stay unfolded at 460)
   await page.reload();
   await page.waitForFunction(() => SB.data && SB.filters.failed);
   const remote = page.locator('#fchips .fchip', { hasText: 'jake2' });

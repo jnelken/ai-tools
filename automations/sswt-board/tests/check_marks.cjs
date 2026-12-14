@@ -2,6 +2,7 @@
 // "N starred" toggle, and the star surviving a reload (server state, dry-run file).
 const assert = require('node:assert/strict');
 module.exports = async function (page) {
+  await page.setViewportSize({ width: 1440, height: 1000 }); // below 720 the open pane covers the header toggles
   await page.unroute('**/api/board'); // the real (dry-run) board: a star must round-trip through the server
   await page.evaluate(() => history.replaceState(null, '', location.pathname));
   await page.reload();
@@ -37,6 +38,9 @@ module.exports = async function (page) {
   assert(await page.evaluate(i => SB.marks.on(SB.card(i)), id), 'the star survives a reload');
   await page.evaluate(i => SB.select(i), id);
   await page.locator('#pane .btn.star').click();
-  for (const box of await page.locator('#pane .mark-menu input:checked').all()) { await box.uncheck(); await page.waitForFunction(() => !SB.marks.busy); }
+  for (const k of await page.locator('#pane .mark-menu input:checked').evaluateAll(es => es.map(e => e.dataset.k))) {
+    await page.locator(`#pane .mark-menu input[data-k="${k}"]`).uncheck(); await page.waitForFunction(() => !SB.marks.busy);
+    assert(await page.evaluate(() => document.activeElement.matches('#pane .mark-menu input')), 'focus stays in the menu');
+  }
   assert(await page.evaluate(i => !SB.marks.on(SB.card(i)), id), 'unstarred');
 };
