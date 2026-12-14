@@ -312,7 +312,7 @@ class RoadmapBudget:
             if worker not in usage.ROUTED_PROVIDERS["worker"]:
                 continue
             if decision.get("strategy") == "cross-provider":
-                order = {"cursor": ["codex", "claude"], "codex": ["claude"], "claude": ["codex"]}[worker]
+                order = {"cursor": ["codex", "claude"], "codex": ["claude"], "claude": ["codex", "claude"]}[worker]
                 reviews = [[p] for p in order if self.gates.get(p, {}).get("state") not in OUT_STATES]
             else:
                 reviews = [["cursor", "codex"]] if all(
@@ -331,7 +331,7 @@ class RoadmapBudget:
                 if phase in ('reviewing', 'shipping'):
                     if decision.get('strategy') == 'cross-provider':
                         reviewers = next(([p] for p in ({'cursor': ['codex', 'claude'], 'codex': ['claude'],
-                            'claude': ['codex']}[worker])
+                            'claude': ['codex', 'claude']}[worker])
                             if self.gates.get(p, {}).get('state') not in OUT_STATES), None)
                     else:
                         reviewers = (['cursor', 'codex'] if all(self.gates.get(p, {}).get('state')
@@ -448,7 +448,7 @@ class RoadmapBudget:
             reviews = [[]]
             if phase in ('reviewing', 'shipping'):
                 if decision.get('strategy') == 'cross-provider':
-                    order = {'cursor': ['codex', 'claude'], 'codex': ['claude'], 'claude': ['codex']}[worker]
+                    order = {'cursor': ['codex', 'claude'], 'codex': ['claude'], 'claude': ['codex', 'claude']}[worker]
                     reviews = [[p] for p in order if self.gates.get(p, {}).get('state') not in OUT_STATES]
                 else:
                     reviews = [['cursor', 'codex']] if all(

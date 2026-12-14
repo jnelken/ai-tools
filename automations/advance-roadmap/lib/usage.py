@@ -796,9 +796,34 @@ def pick_orchestrator(state: dict[str, Any]) -> str | None:
     return next(iter(pick_orchestrators(state)), None)
 
 
+def worker_order(now: float | None = None) -> list[str]:
+    """Worker preference: Cursor → Codex → Claude, or ADVANCE_ROADMAP_WORKER_ORDER while it is in force.
+
+    ADVANCE_ROADMAP_WORKER_ORDER is a comma list such as ``claude,cursor,codex``. It applies only
+    before ADVANCE_ROADMAP_WORKER_ORDER_UNTIL (local ``YYYY-MM-DD``, exclusive), when one is set, so
+    a temporary push to use up one provider's allowance ends by itself. Providers it leaves out keep
+    their default place at the end, so every provider stays a fallback and the job never depends
+    on one of them.
+    """
+    default = list(ROUTED_PROVIDERS["worker"])
+    raw = os.environ.get("ADVANCE_ROADMAP_WORKER_ORDER", "").strip()
+    if not raw:
+        return default
+    until = os.environ.get("ADVANCE_ROADMAP_WORKER_ORDER_UNTIL", "").strip()
+    if until:
+        try:
+            end = datetime.strptime(until, "%Y-%m-%d").timestamp()
+        except ValueError:
+            return default
+        if (time.time() if now is None else now) >= end:
+            return default
+    preferred = [n for n in dict.fromkeys(p.strip() for p in raw.split(",")) if n in default]
+    return preferred + [n for n in default if n not in preferred]
+
+
 def pick_worker_chain(state: dict[str, Any]) -> list[str]:
-    """Cursor → Codex → Claude, skipping providers over their gates."""
-    return [n for n in ROUTED_PROVIDERS["worker"] if state["providers"][n].get("available_for_worker")]
+    """Providers in worker_order(), skipping those over their gates."""
+    return [n for n in worker_order() if state["providers"][n].get("available_for_worker")]
 
 
 _CLOCK_RESET = re.compile(

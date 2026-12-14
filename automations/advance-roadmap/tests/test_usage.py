@@ -217,6 +217,25 @@ class RoutingTests(unittest.TestCase):
             self.state["providers"][provider]["available_for_worker"] = True
         self.assertEqual(usage.pick_worker_chain(self.state), ["cursor", "codex", "claude"])
 
+    def test_worker_order_env_puts_claude_first_and_keeps_fallbacks(self):
+        for provider in ("cursor", "codex", "claude"):
+            self.state["providers"][provider]["available_for_worker"] = True
+        with mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_WORKER_ORDER": "claude",
+                                          "ADVANCE_ROADMAP_WORKER_ORDER_UNTIL": "2999-01-01"}):
+            self.assertEqual(usage.pick_worker_chain(self.state), ["claude", "cursor", "codex"])
+            self.state["providers"]["claude"]["available_for_worker"] = False
+            self.assertEqual(usage.pick_worker_chain(self.state), ["cursor", "codex"])
+
+    def test_worker_order_env_expires(self):
+        for provider in ("cursor", "codex", "claude"):
+            self.state["providers"][provider]["available_for_worker"] = True
+        with mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_WORKER_ORDER": "claude,bogus",
+                                          "ADVANCE_ROADMAP_WORKER_ORDER_UNTIL": "2000-01-01"}):
+            self.assertEqual(usage.pick_worker_chain(self.state), ["cursor", "codex", "claude"])
+        with mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_WORKER_ORDER": "claude",
+                                          "ADVANCE_ROADMAP_WORKER_ORDER_UNTIL": "not-a-date"}):
+            self.assertEqual(usage.pick_worker_chain(self.state), ["cursor", "codex", "claude"])
+
     def test_cursor_pinned_model_gates_on_api_pool(self):
         usage.apply_cursor(self.state, probed(usage.parse_cursor_usage(cursor_response(auto=100, api=5)), "dashboard_api"))
         with mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_CURSOR_WORKER_MODEL": "claude-sonnet-4-6"}):

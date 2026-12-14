@@ -110,7 +110,9 @@ fi
 case "$WORKER" in
   cursor) cross_provider_reviewers=(codex claude) ;;
   codex) cross_provider_reviewers=(claude) ;;
-  claude) cross_provider_reviewers=(codex) ;;
+  # Claude self-review is the fallback when Codex can't review: a fresh read-only session, not the
+  # builder's. Weaker than a second provider, but better than a unit that can never ship.
+  claude) cross_provider_reviewers=(codex claude) ;;
 esac
 
 git -C "$REPO" diff --quiet "$BASE...HEAD" && { echo "FATAL: no changes vs $BASE to review" >&2; exit 2; }
