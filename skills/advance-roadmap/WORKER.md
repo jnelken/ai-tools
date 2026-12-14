@@ -422,6 +422,13 @@ do not re-implement or re-review. Work from the branch:
    then run Step 7b (deploy), Step 7c, and Step 8. If Step 7 has to merge `origin/<default-branch>` to resolve a conflict, the reviewed code has
    changed. Do not merge it. Post a short QA report saying so, with the `qa-report` marker from
    step 2, then outcome `blocked-branch-left`; the next run resumes and re-reviews. Go to Step 8.
+   **Round-cap pass.** When `qa.round_cap` is true, the review failed this branch
+   `qa.review_failures` times and the gate shipped it anyway (Jake's rule: review never waits on a
+   human). Merge as above, then file each entry in `qa.followups` as a follow-up ticket for the
+   same repo with the `jnelken-linear` skill (one ticket per finding, or one ticket grouping them
+   when they share a cause), linking the merged PR, and list them in the PR body. One exception:
+   if a follow-up is a real security or data-loss risk, do not merge. Post the QA report with the
+   `qa-report` marker, say which finding stopped it, and record `blocked-branch-left`.
 4. **Echo the verdict** in the result: `qa` with `verdict`, `source`, `head_sha`, `findings`,
    `reason`. Step 8 and the Linear close-out stay as written.
 

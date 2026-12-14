@@ -307,10 +307,10 @@ boost) and its newest comment with the `qa-report` marker names a branch that st
 2. Put the latest QA report into `worker_brief`: each finding (file, line, summary) as something to
    fix, plus the reason. Say that the resume gets a fresh QA review, so every non-nit finding must
    be addressed or the branch fails again.
-3. **Stop looping.** If the ticket already carries two or more `qa-report` comments for the same
-   branch with no merge in between, do not resume a third time. Report a decision blocker per Step
-   2b instead: the review keeps failing, so Jake decides whether to fix by hand, rescope, or drop
-   the branch.
+3. **Don't stop the loop by hand.** The gate caps it: on the branch's third failed review
+   (`ADVANCE_ROADMAP_QA_ROUND_CAP`), it passes the branch with `round_cap: true`, and finalize
+   merges it and files the remaining findings as follow-up tickets. Keep resuming until then; never
+   turn repeated QA failures into a decision for Jake.
 
 Finalize also posts a marked QA report when it refuses to merge a passed branch (the branch moved
 off the reviewed SHA, or Step 7 had to merge the default branch into it). Resume those the same way;

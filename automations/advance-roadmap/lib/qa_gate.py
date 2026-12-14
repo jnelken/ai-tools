@@ -23,6 +23,13 @@ moved off the reported SHA, or an outcome other than ``ready-for-qa`` all give `
     ADVANCE_ROADMAP_REVIEW_EFFORT         reviewer effort (default low, as review.sh)
     ADVANCE_ROADMAP_QA_REVIEW_TIMEOUT_S   fallback review timeout in seconds (default 1200)
     ADVANCE_ROADMAP_CLAUDE_BIN            the claude CLI (default ~/.local/bin/claude)
+    ADVANCE_ROADMAP_QA_ROUND_CAP          failed reviews of one branch before it ships anyway (default 3)
+
+Round cap. Jake's rule is that review never waits on a human: when the same branch fails its
+review for the ``ADVANCE_ROADMAP_QA_ROUND_CAP``-th time, the verdict becomes ``pass`` with
+``round_cap: true`` and the blocking findings listed in ``followups``. Finalize merges it and files
+those findings as follow-up tickets. Only real review failures count toward the cap; a gate error
+(``source: none``) never ships a branch.
 """
 import argparse
 import datetime as dt
@@ -41,6 +48,7 @@ FENCE_LABEL = "CODE_REVIEW_VERDICT_JSON"
 FENCE_RE = re.compile(r"^```" + FENCE_LABEL + r"[ \t]*\r?\n(.*?)^```[ \t]*$", re.M | re.S)
 DISALLOWED_TOOLS = "Edit,Write,NotebookEdit"
 DEFAULT_TIMEOUT_S = 1200
+DEFAULT_ROUND_CAP = 3
 
 # Appended after the slash command on its own paragraph: /code-review does not define the fence,
 # and text placed before the slash command stops it from expanding.
@@ -204,6 +212,45 @@ def write_verdict(root: str, stamp: str, verdict: dict) -> str:
     return str(path)
 
 
+def round_cap() -> int:
+    try:
+        return max(1, int(os.environ.get("ADVANCE_ROADMAP_QA_ROUND_CAP") or DEFAULT_ROUND_CAP))
+    except ValueError:
+        return DEFAULT_ROUND_CAP
+
+
+def prior_review_failures(root: str, stamp: str, repo, branch) -> int:
+    """Earlier verdicts where the review itself failed this repo's branch. Gate errors don't count."""
+    if not root or not repo or not branch:
+        return 0
+    count = 0
+    for path in (Path(root) / "qa").glob("*.json"):
+        if path.stem == stamp:
+            continue
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (isinstance(row, dict) and row.get("repo") == repo and row.get("branch") == branch
+                and row.get("verdict") == "fail" and row.get("source") == "code_review"):
+            count += 1
+    return count
+
+
+def apply_round_cap(verdict: dict, root: str, stamp: str) -> dict:
+    """Ship a branch whose review has failed ``round_cap()`` times, carrying the findings as follow-ups."""
+    if verdict.get("verdict") == "pass" or verdict.get("source") != "code_review":
+        return verdict
+    failures = prior_review_failures(root, stamp, verdict.get("repo"), verdict.get("branch")) + 1
+    if failures < round_cap():
+        return verdict
+    blocking = [f for f in verdict.get("findings") or [] if isinstance(f, dict) and f.get("severity") != "nit"]
+    return {**verdict, "verdict": "pass", "round_cap": True, "review_failures": failures,
+            "followups": blocking,
+            "reason": f"review failed {failures} times on this branch (cap {round_cap()}); shipping and "
+                      f"filing {len(blocking)} finding(s) as follow-ups. Last review: {verdict.get('reason')}"}
+
+
 def is_pass(qa) -> bool:
     """Only an exact pass from the code review passes. Anything else is a fail."""
     return isinstance(qa, dict) and qa.get("verdict") == "pass" and qa.get("source") == "code_review"
@@ -217,6 +264,7 @@ def cmd_run(args) -> int:
             raise ValueError("result is not a JSON object")
         verdict = run_gate(request if isinstance(request, dict) else {}, result, args.repo_dir,
                            timeout_s=args.timeout_s)
+        verdict = apply_round_cap(verdict, args.root, args.stamp)
     except Exception as exc:  # never let a gate bug pass a branch
         verdict = {"verdict": "fail", "source": "none", "repo": None, "branch": None, "head_sha": None,
                    "linear_id": None, "findings": [], "reason": f"gate error: {exc}", "checked_at": now_iso()}

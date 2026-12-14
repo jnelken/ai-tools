@@ -330,6 +330,11 @@ the default branch into the reviewed code; the next run re-reviews.
 Any other value runs the review gate and logs that the mode isn't implemented. GrokBot was
 planned as a first reviewer and has been dropped.
 
+**Round cap.** The third failed review of the same branch (`ADVANCE_ROADMAP_QA_ROUND_CAP`, default
+3) becomes a `pass` with `round_cap: true`: finalize merges and files the blocking findings as
+follow-up tickets, unless one is a security or data-loss risk. Gate errors (`source: none`) never
+count toward the cap.
+
 **Other env vars:** `ADVANCE_ROADMAP_QA_REVIEW_TIMEOUT_S` (review timeout, default 1200),
 `ADVANCE_ROADMAP_CLAUDE_REVIEW_MODEL` and `ADVANCE_ROADMAP_REVIEW_EFFORT` (shared with
 `review.sh`; defaults `claude-opus-5`, `low`), `ADVANCE_ROADMAP_CLAUDE_BIN`.

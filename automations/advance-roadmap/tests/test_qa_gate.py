@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 LIB = Path(__file__).resolve().parents[1] / "lib"
@@ -299,3 +300,53 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoundCapTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        (Path(self.root) / "qa").mkdir()
+
+    def write(self, stamp, **row):
+        base = {"repo": "r", "branch": "roadmap/x", "verdict": "fail", "source": "code_review"}
+        (Path(self.root) / "qa" / f"{stamp}.json").write_text(json.dumps({**base, **row}))
+
+    def failing(self, source="code_review"):
+        findings = [{"file": "a.py", "line": 1, "severity": "important", "summary": "bug"},
+                    {"file": "b.py", "line": 2, "severity": "nit", "summary": "style"}]
+        return {"repo": "r", "branch": "roadmap/x", "verdict": "fail", "source": source,
+                "findings": findings, "reason": "1 blocking finding(s)"}
+
+    def test_below_the_cap_stays_a_fail(self):
+        self.write("s1")
+        out = qa_gate.apply_round_cap(self.failing(), self.root, "s3")
+        self.assertEqual(out["verdict"], "fail")
+        self.assertNotIn("round_cap", out)
+
+    def test_third_review_failure_ships_with_followups(self):
+        self.write("s1")
+        self.write("s2")
+        out = qa_gate.apply_round_cap(self.failing(), self.root, "s3")
+        self.assertTrue(qa_gate.is_pass(out))
+        self.assertTrue(out["round_cap"])
+        self.assertEqual(out["review_failures"], 3)
+        self.assertEqual([f["file"] for f in out["followups"]], ["a.py"])
+
+    def test_gate_errors_never_ship_or_count(self):
+        self.write("s1", source="none")
+        self.write("s2", source="none")
+        self.write("s0")
+        self.assertEqual(qa_gate.apply_round_cap(self.failing(), self.root, "s3")["verdict"], "fail")
+        self.write("s4")
+        self.assertEqual(qa_gate.apply_round_cap(self.failing("none"), self.root, "s5")["verdict"], "fail")
+
+    def test_other_branches_and_the_current_stamp_do_not_count(self):
+        self.write("s1", branch="roadmap/other")
+        self.write("s2", repo="other")
+        self.write("s3")
+        self.assertEqual(qa_gate.apply_round_cap(self.failing(), self.root, "s3")["verdict"], "fail")
+
+    def test_cap_is_configurable(self):
+        with unittest.mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_QA_ROUND_CAP": "1"}):
+            self.assertEqual(qa_gate.apply_round_cap(self.failing(), self.root, "s1")["verdict"], "pass")
