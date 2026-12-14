@@ -306,7 +306,18 @@ Slack, not Markdown: `*bold*`, `•` bullets, links as `<url|label>`, no `#` hea
 
 ## Setup: ActivityWatch
 
-Measured browser time needs ActivityWatch (`brew install --cask activitywatch`, set to
-open at login) plus its **Web Watcher** Chrome extension installed in the Jake@Concentro
-profile only. Data is per machine; each laptop needs its own install. Until a week has
-ActivityWatch data the script falls back to Chrome history and says so in its first line.
+Measured browser time needs ActivityWatch plus its **Web Watcher** Chrome extension,
+installed in the Jake@Concentro profile only on the work Mac. Install it with
+`~/dotfiles/install.sh --optional` (it is in `Brewfile.optional`), or
+`brew install --cask activitywatch`, and add it to Login Items.
+
+- **Modules:** keep the defaults (aw-server, aw-watcher-afk, aw-watcher-window). aw-watcher-input
+  and aw-sync stay off on purpose.
+- **Per machine:** data never leaves the machine; each bucket ends in the hostname
+  (`aw-watcher-window_jake1`), which is what separates work time from personal time.
+- **Paradev** shows up at app level only: its window title is always the org name, so AW
+  cannot split it by workspace. That is accepted; don't build a watcher for it.
+
+Until a week has ActivityWatch data the script falls back to Chrome history and says so
+in its first line. Personal-Mac setup is tracked in dotfiles
+`docs/plans/activitywatch-coverage.md`.
