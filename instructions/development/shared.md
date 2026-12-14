@@ -6,6 +6,17 @@ Answer direct questions first. Treat observations and notes as context unless Ja
 
 At completion, report the verified outcome, any remaining gate, and the direct link to the PR, run, log, or artifact when one exists.
 
+## Standing rules go in instructions, not memory
+
+When Jake states a rule that should apply to future sessions ("always...", "never...", "from now on...", "make that a rule", or a correction that generalizes), write it into the maintained instruction file for its scope in the same session, without waiting to be asked. Pick the narrowest file that every affected session loads:
+
+- all repos and profiles: this shared file, or the matching `instructions/` fragment
+- one repo: that repo's `AGENTS.md` or `CLAUDE.md`
+- one skill or hook: that skill's `SKILL.md` or the hook's own docs
+- reply format: the Zen style (`output-styles/zen.md`)
+
+State the rule in one or two sentences with its date and Jake's reason, and name the file you changed. Memory is for facts and project state, never for rules, because memory is not loaded in every harness or session. Jake's own wording "that belongs in the instructions, not memory" is the correction this rule prevents. When the right file is unclear, ask which scope with one question instead of defaulting to memory. (Session audit SA-08, 2026-12-14.)
+
 ## Done check
 
 When Jake sends a standalone `done?` (case-insensitive, surrounding whitespace ignored),
