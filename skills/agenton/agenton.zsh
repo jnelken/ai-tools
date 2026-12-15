@@ -7,7 +7,7 @@
 #
 #   agenton [MINUTES]   disable lid sleep for N minutes (default 15), then restore
 #   agentoff            restore normal sleep immediately
-#   AGENTON_IDLE_MINUTES=N  sleep early after N idle minutes (default 3, 0 = off)
+#   AGENTON_IDLE_MINUTES=N  sleep early after N idle minutes (default 1, 0 = off)
 #   agentlog [N]        tail the last N lines of the log (default 60)
 #   claude_sessions [-v]  count live Claude Code sessions (busy/total); -v lists them
 #
@@ -32,7 +32,7 @@ AGENTON_LOG="${AGENTON_LOG:-$HOME/Library/Logs/agenton.log}"
 # Idle auto-sleep: once no Claude, Codex or other agent has been busy for this
 # many consecutive minutes, agenton restores sleep and puts the Mac to sleep
 # straight away instead of waiting out the timer. 0 disables it.
-AGENTON_IDLE_MINUTES="${AGENTON_IDLE_MINUTES:-3}"
+AGENTON_IDLE_MINUTES="${AGENTON_IDLE_MINUTES:-1}"
 
 # sleep-guard turns `disablesleep` on with a deadline and a detached root timer,
 # so a closed tab or an expired sudo ticket can't leave sleep disabled.
