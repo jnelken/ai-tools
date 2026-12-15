@@ -6,7 +6,7 @@
 # way of turning it on goes through `arm`, which records a deadline and starts
 # a detached root watcher that restores sleep at the deadline even if the
 # caller's terminal closed or its sudo ticket expired. An optional LaunchDaemon
-# (`install`) runs `tick` at boot and every 5 minutes as the last resort: it
+# (`install`) runs `tick` at boot and every 30 minutes as the last resort: it
 # clears an expired deadline, and clears a flag that has no deadline at all
 # after 4 hours.
 #
@@ -143,7 +143,7 @@ cmd_install() {
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key><array><string>$INSTALL_BIN</string><string>tick</string></array>
   <key>RunAtLoad</key><true/>
-  <key>StartInterval</key><integer>300</integer>
+  <key>StartInterval</key><integer>1800</integer>
   <key>StandardErrorPath</key><string>/var/log/sleep-guard.log</string>
 </dict>
 </plist>
@@ -152,7 +152,7 @@ PLIST
   chmod 644 "$INSTALL_PLIST"
   launchctl bootout "system/$LABEL" 2>/dev/null
   launchctl bootstrap system "$INSTALL_PLIST" || die "launchctl bootstrap failed"
-  echo "sleep-guard: daemon installed (boot + every 5 min; clears an expired or deadline-less flag after 4h)"
+  echo "sleep-guard: daemon installed (boot + every 30 min; clears an expired or deadline-less flag after 4h)"
 }
 
 cmd_uninstall() {

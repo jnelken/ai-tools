@@ -12,7 +12,7 @@
 `bin/sleep-guard` is the only way the helpers turn the flag on or off.
 
 - `sudo sleep-guard arm N` sets the flag, writes a root-owned deadline file under `/var/db/sleep-guard`, and starts a detached root watcher that restores sleep at the deadline, independent of the caller's terminal and sudo ticket. `off` stops the watcher and restores now.
-- `sudo sleep-guard install` adds a root-owned copy at `/usr/local/libexec/sleep-guard` and a LaunchDaemon that runs `tick` at boot and every 5 minutes. `tick` clears an expired deadline, and clears a flag with no deadline once it has been seen for 4 hours (the catch-all for a flag set by hand or by an old helper).
+- `sudo sleep-guard install` adds a root-owned copy at `/usr/local/libexec/sleep-guard` and a LaunchDaemon that runs `tick` at boot and every 30 minutes. `tick` clears an expired deadline, and clears a flag with no deadline once it has been seen for 4 hours (the catch-all for a flag set by hand or by an old helper; with a 30-minute interval that is 4h to 4h30m after it first appears).
 - `agenton` also traps HUP and TERM, refreshes its sudo ticket each minute, and ends early when no agent has been busy for `AGENTON_IDLE_MINUTES` (default 3): it restores sleep and runs `pmset sleepnow`.
 
 ## Alternatives considered
