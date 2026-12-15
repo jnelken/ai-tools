@@ -140,7 +140,7 @@
       P.result = { id, ok: false, text: e.message };
     }
     P.busy = false;
-    if (submitted) { SB.submitted[id] = Date.now(); SB.render(); }
+    if (submitted) { const c = SB.card(id); if (c) SB.markSubmitted(c); SB.render(); }
     if (sent) {  // answered: mark it stale at once and close the pane, which has nothing left to ask
       P.answered[id] = sent;
       if (SB.selected === id) { P.close(); setTimeout(SB.refresh, 1500); return; }

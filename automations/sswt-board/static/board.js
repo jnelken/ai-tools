@@ -168,11 +168,27 @@
     if (el) { el.scrollIntoView({ block: "nearest", inline: "nearest" }); if (!opts || !opts.noFocus) el.focus({ preventScroll: true }); }
   };
 
-  // A card whose prompt was just submitted is likely stale until the next snapshot, so it stays
-  // greyed out until a fetch that started after the submission lands.
-  function settle(startedAt) {
+  // A card whose prompt was just submitted is waiting on the agent, so it stays greyed out until
+  // there is something to act on again: the agent has worked and is idle or blocked, or its Decisions
+  // / tail block changed. A fetch that started before the submission, or a poll that still shows the
+  // agent idle with the old block, proves nothing. If the agent never started working (the typed
+  // text didn't land), the card un-greys after NEVER_STARTED_MS so it can't stay grey for good.
+  const NEVER_STARTED_MS = 2 * 60 * 1000;
+  const blockHash = (c) => (c.decisions && c.decisions.hash) || (c.tail && c.tail.hash) || "";
+  SB.markSubmitted = function (c) {
+    SB.submitted[c.id] = { at: Date.now(), hash: blockHash(c), working: false };
+  };
+  function settle(startedAt, d) {
+    const byId = new Map(d.columns.flatMap((col) => col.cards).map((c) => [c.id, c]));
     let settled = false;
-    for (const id of Object.keys(SB.submitted)) if (SB.submitted[id] <= startedAt) { delete SB.submitted[id]; settled = true; }
+    for (const [id, s] of Object.entries(SB.submitted)) {
+      if (s.at > startedAt) continue;
+      const c = byId.get(id);
+      const busy = !!c && (c.state === "working" || c.state === "starting");
+      if (busy) s.working = true;
+      const answered = !!c && !busy && (s.working || blockHash(c) !== s.hash);
+      if (!c || answered || (!s.working && startedAt - s.at > NEVER_STARTED_MS)) { delete SB.submitted[id]; settled = true; }
+    }
     return settled;
   }
 
@@ -181,7 +197,7 @@
   // A failure banner from an earlier fetch forces the render that clears it.
   let lastSig = "", failed = false;
   function land(d, startedAt) {
-    const settled = settle(startedAt);
+    const settled = settle(startedAt, d);
     const sig = JSON.stringify(Object.assign({}, d, { generatedAt: 0, now: 0 }));
     SB.fetchedAt = Date.now();
     if (SB.data && sig === lastSig && !settled && !failed) { SB.data.generatedAt = d.generatedAt; SB.data.now = d.now; return tick(); }
