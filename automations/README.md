@@ -42,7 +42,7 @@ runner: it runs `claude -p "/<skill> unattended" --permission-mode dontAsk` from
 - **Script-backed (no model), for work that is not a skill:** the code stays in `automations/<name>/` and
   the plist runs `bin/script-automation <name> <script>`, which sets the PATH launchd lacks, logs to
   `~/.claude/automations/<name>/logs/<script>.log` (or prints when stdout is a terminal) and runs the
-  script with `python3 -I`. `pr-review-batch` and `reap-sswts` are script-backed; their `run.sh` is a
+  script with `python3 -I`. `pr-review-batch`, `reap-sswts` and `sparky-repins` are script-backed; their `run.sh` is a
   one-line wrapper around the runner, kept as the stable entry point that `post-pr` and
   `pr-review-gaps` call. A 5-minute flusher stays out of `claude -p` on purpose: that would be a
   model session per run.
@@ -663,6 +663,32 @@ tailscale serve --bg --set-path /board http://127.0.0.1:8425   # optional, read-
 ```
 
 Tests: `python3 -m unittest discover -s automations/sswt-board/tests`.
+
+## `sparky-repins`
+
+folio-platform's pin-drift job (the Sparky Read/Write GitHub App) opens one repin PR per
+consumer repo on branch `folio-platform-repin`. Before this job, nothing ran `/post-pr` on them,
+so they sat unposted (folio-platform #103 waited four days). `dispatch.py` lists open PRs by
+`app/sparky-read-write` in api, woodrow, folio-platform and internal-tools. It skips any PR
+that is already queued (`<!-- pr-review-queued -->`), posted (the Slack badge) or labeled
+`merge-queued`. For each remaining PR it opens a jake2 Paradev workspace on the branch and starts
+`/post-pr <n>` there. Each PR head is dispatched once
+(`~/.claude/automations/sparky-repins/state/dispatched.json`). The drift job force-resets the
+branch when folio-platform `main` moves, which makes the new head due again.
+
+post-pr step 3.4's "Sparky repin PRs" rule decides the batching: the PR stacks into the repo's
+4 PM bundle when there is one, and otherwise waits as its own deferred entry. It never becomes
+the bundle, because the next force-reset would wipe anything stacked onto it.
+
+It runs hourly at :35 from 9:35 to 14:35 on weekdays (the script skips weekends), so the last
+dispatch leaves time for review before 4 PM. No model runs in the job itself. **Install it on
+jake1 only**: the trampoline is `sparky-repins` in `dotfiles/libexec/jake-agents/manifest.json`.
+
+```sh
+~/.claude/automations/sparky-repins/run.sh --dry-run --force   # what would be dispatched
+ln -sf ~/.ai-tools/automations/sparky-repins/com.jake.sparky-repins.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.sparky-repins.plist
+```
 
 ## `pr-review-batch`
 

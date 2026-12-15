@@ -174,6 +174,8 @@ Only for a PR whose base is the repo's default branch (a sub-PR into a trunk is 
 
 Not deferrable: report `Deferral: not deferrable` and continue at step 3.5 as before.
 
+**Sparky repin PRs** (author `app/sparky-read-write`, head `folio-platform-repin`) are deferrable unless the folio-platform commits they pick up fix a bug the consumer repo is hitting (api #1886 carried the fix for false "merged without approval" alerts, so it posted right away). They join the 4 PM batch, but **never become the bundle**. folio-platform's pin-drift job force-resets that branch on every folio-platform `main` push, which would wipe anything stacked onto it. So when `--defer-plan` finds a bundle, stack into it as below. When it finds none, queue the PR as its own deferred entry (`defer`, `releaseAt`) without the `<!-- pr-review-deferred -->` marker, and report `Deferral: deferrable (Sparky repin), own deferred entry, releases <releaseLocal>`. Never push to that branch or edit its pins. A review finding that needs a code change is a stop-and-report. The `sparky-repins` automation dispatches `/post-pr` for these PRs on weekdays (see `automations/README.md`). An internal-tools Sparky PR goes to the merge queue in step 3.5 like any other internal-tools PR.
+
 **Deferrable: find today's bundle.** The bundle is Jake's open PR into the same repo's default branch whose body carries `<!-- pr-review-deferred -->`, with no `📣 **Posted to Slack**` badge, that isn't APPROVED. Search GitHub, never the local queue: jake1 and jake2 keep separate queues, and only GitHub state is visible to both. The flusher has a read-only helper:
 
 ```bash
