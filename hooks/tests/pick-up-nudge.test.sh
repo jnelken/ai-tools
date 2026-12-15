@@ -3,7 +3,9 @@
 HOOK="${1:-$(cd "$(dirname "$0")/.." && pwd -P)/pick-up-nudge.sh}"
 pass=0; fail=0
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/pick-up-nudge-test-$$-XXXXXX")
-trap 'rm -rf "$TMP"' EXIT
+SESS=$(mktemp -d "${TMPDIR:-/tmp}/pick-up-nudge-sessions-$$-XXXXXX") # fake ~/.claude/sessions
+trap 'rm -rf "$TMP" "$SESS"' EXIT
+export IN_PROGRESS_SESSIONS_DIR="$SESS"
 git -C "$TMP" init -q
 D="$TMP/.in-progress"
 F="$D/open.md"
@@ -17,6 +19,7 @@ run() {
   if [[ -z "$out" ]]; then echo SILENT
   elif [[ "$ctx" == *"pick-up\` skill with args \`sweep\`"* ]]; then echo SWEEP
   elif [[ "$ctx" == Reset* ]]; then echo RESET
+  elif [[ "$ctx" == Leased* ]]; then echo LEASED
   else echo "UNKNOWN: $out"; fi
 }
 
@@ -58,6 +61,15 @@ expect SILENT "only a leased item" "$(run $'# In Progress\n\n_Last updated: 2026
 expect RESET  "only a punch-in: no offer, open.md emptied" "$(run $'# In Progress\n\n_Last updated: 2026-09-24_\n\n<!-- agent-work:c1 -->\n- [ ] Ticket: none | Session: c1 | Provider: codex | Model: m\n<!-- /agent-work:c1 -->\n')"
 grep -q 'agent-work:c1' "$D/owners.md" && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: punch-in kept in owners.md"; }
 
+# An item whose Owner anchor names a live session is leased to it before counting, so no sweep.
+OWNER_ID=11111111-2222-3333-4444-555555555555
+printf '{"sessionId":"%s","pid":%s,"name":"layout"}' "$OWNER_ID" "$$" > "$SESS/$$.json"
+OWNED=$'# In Progress\n\n_Last updated: 2026-09-24_\n\n## Layout\nOwner session '"$OWNER_ID"$'.\n- [ ] S2 sidebar\n'
+expect LEASED "live owner: item leased, no sweep"  "$(run "$OWNED")"
+grep -q "Lease: $OWNER_ID" "$D/claimed.md" 2>/dev/null && pass=$((pass+1)) || { fail=$((fail+1)); echo "FAIL: owned item moves to claimed.md"; }
+rm -f "$SESS/$$.json"
+expect SWEEP  "dead owner: stale week still sweeps" "$(run "$OWNED")"
+
 # A legacy single file is migrated into the folder, and the note says so.
 rm -rf "$D"; mkdir -p "$TMP/.claude"; printf '%s' "$(open_file 2026-10-05)" > "$TMP/.claude/IN_PROGRESS.md"
 ctx=$(cd "$TMP" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK" | jq -r '.hookSpecificOutput.additionalContext')
@@ -66,7 +78,7 @@ ctx=$(cd "$TMP" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK" | jq -r '.hookSpecifi
 # A linked worktree has no copy of the gitignored file: the hook reads the primary checkout's.
 git -C "$TMP" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 WT="$TMP-wt"; git -C "$TMP" worktree add -q "$WT" -b wt-branch
-trap 'rm -rf "$TMP" "$WT"' EXIT
+trap 'rm -rf "$TMP" "$WT" "$SESS"' EXIT
 run_wt() { rm -rf "$D"; mkdir -p "$D"; printf '%s' "$1" > "$F"; local out ctx; out=$(cd "$WT" && PICK_UP_NUDGE_TODAY=$TODAY bash "$HOOK")
   ctx=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null)
   if [[ -z "$out" ]]; then echo SILENT; elif [[ "$ctx" == *"args \`sweep\`"* ]]; then echo SWEEP

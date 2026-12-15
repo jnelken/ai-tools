@@ -213,5 +213,115 @@ class IgnoreTests(unittest.TestCase):
             self.assertEqual(inprogress.find_root(wt / 'sub'), root.resolve())
 
 
+A = '73e1e05a-48bf-4dbe-98ae-514254208c40'
+B = '9608f52b-d949-4eca-ac1d-04a511ade74b'
+LIVE_SESSIONS = [{'sessionId': A, 'name': 'thinkpad-layout-plan'}, {'sessionId': B, 'name': 'review-focus-ring-pr'}]
+
+
+class AdoptionTests(unittest.TestCase):
+    """`sync --reap` leases an item to the one live session its `Owner` anchor names."""
+
+    def sync(self, root, text, reap=True, sessions=LIVE_SESSIONS, name='open.md'):
+        write(root, name, text)
+        return inprogress.sync(root, now=NOW, reap=reap, state=UNKNOWN, sessions=sessions)
+
+    def test_owner_id_in_section_prose_leases_every_item_in_that_section(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            report = self.sync(root, f'# In Progress\n\n## Layout\nOwner session {A}. Plan in CON-1.\n- [ ] S2 sidebar\n\n'
+                                     '## Other\n- [ ] unrelated\n')
+            claimed = read(root, 'claimed.md')
+            self.assertIn(f'- [ ] S2 sidebar\n  - Lease: {A} | claude | {inprogress.local_host()} | expected 2026-12-10T19:00Z', claimed)
+            self.assertIn('## Layout', claimed)
+            self.assertIn('unrelated', read(root, 'open.md'))
+            self.assertEqual(report['adopted'], [f'{A}: - [ ] S2 sidebar'])
+            self.assertEqual(report['open'], 1)
+
+    def test_backticked_current_name_after_owner_leases(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            self.sync(root, '# In Progress\n\n## Pins\n- [ ] Owner since 2026-12-14: session `review-focus-ring-pr`. Review the PR\n')
+            self.assertIn(f'Lease: {B}', read(root, 'claimed.md'))
+
+    def test_names_and_ids_without_an_owner_anchor_do_not_lease(self):
+        texts = ['- [ ] fix the thinkpad-layout-plan doc\n',
+                 '- [ ] see `thinkpad-layout-plan` for context\n',
+                 f'- [ ] Coordinating session {A} sent the handoff\n',
+                 '- [ ] Owner: thinkpad-layout-plan (not backticked)\n',
+                 '- [ ] Owner: `some-session-that-is-not-running`\n',
+                 f'- [ ] Former owner: {A}\n']
+        for text in texts:
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as temp:
+                root = repo(temp)
+                report = self.sync(root, '# In Progress\n\n' + text)
+                self.assertEqual(report['adopted'], [])
+                self.assertIsNone(read(root, 'claimed.md'))
+
+    def test_only_the_first_token_after_owner_counts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            self.sync(root, f'# In Progress\n\n## V\n**Owner: session `thinkpad-layout-plan`** (handoff from `review-focus-ring-pr`). '
+                            f'Coordinating session {B}.\n- [ ] Jake reviews the design\n')
+            self.assertIn(f'Lease: {A}', read(root, 'claimed.md'))
+
+    def test_two_live_owners_in_scope_leave_the_item_alone(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            report = self.sync(root, f'# In Progress\n\n## V\nOwner: {A}\n- [ ] item, Owner: `review-focus-ring-pr`\n')
+            self.assertEqual(report['adopted'], [])
+
+    def test_dead_or_foreign_owner_and_plain_sync_do_not_lease(self):
+        text = f'# In Progress\n\n- [ ] Owner: {A} item\n'
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            self.assertEqual(self.sync(root, text, sessions=[])['adopted'], [])  # A is not running here
+            self.assertEqual(self.sync(root, text, reap=False)['adopted'], [])
+            self.assertIsNone(read(root, 'claimed.md'))
+
+    def test_already_leased_item_keeps_its_lease(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            self.sync(root, f'# Claimed\n\n- [ ] Owner: {A} item\n  - Lease: {B} | claude | h | expected 2026-12-10T19:00Z\n',
+                      name='claimed.md')
+            claimed = read(root, 'claimed.md')
+            self.assertIn(f'Lease: {B}', claimed)
+            self.assertNotIn(f'Lease: {A}', claimed)
+
+    def test_scheduled_item_with_a_live_owner_is_leased_keeping_its_tag(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            write(root, 'open.md', f'# In Progress\n\n## Layout\nOwner session {A}.\n')
+            self.sync(root, '# Scheduled\n\n## Layout\n- [ ] [not before 2026-12-20] S4 floating layer\n', name='scheduled.md')
+            self.assertIn(f'- [ ] [not before 2026-12-20] S4 floating layer\n  - Lease: {A}', read(root, 'claimed.md'))
+            self.assertIsNone(read(root, 'scheduled.md'))
+
+    def test_release_retires_the_owner_anchor_so_reap_does_not_lease_it_back(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            self.sync(root, f'# In Progress\n\n## Layout\nOwner session {A}.\n- [ ] S2\n\n## Pins\n**Owner: `thinkpad-layout-plan`**\n- [ ] P\n')
+            self.assertEqual(inprogress.release(root, A, now=NOW, sessions=LIVE_SESSIONS), 2)
+            text = read(root, 'open.md')
+            self.assertIn(f'Former owner session {A}.', text)
+            self.assertIn('**Former owner: `thinkpad-layout-plan`**', text)
+            report = inprogress.sync(root, now=NOW, reap=True, state=UNKNOWN, sessions=LIVE_SESSIONS)
+            self.assertEqual((report['adopted'], report['open']), ([], 2))
+
+    def test_claim_does_not_adopt_other_items(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = repo(temp)
+            write(root, 'open.md', f'# In Progress\n\n- [ ] Owner: {A} first\n- [ ] second\n')
+            inprogress.claim(root, B, 'claude', 'second', '2026-12-10T19:00Z', now=NOW, state=UNKNOWN)
+            self.assertNotIn(f'Lease: {A}', read(root, 'claimed.md'))
+            self.assertIn('first', read(root, 'open.md'))
+
+    def test_live_sessions_reads_running_records_only(self):
+        import json, os
+        with tempfile.TemporaryDirectory() as temp:
+            Path(temp, '1.json').write_text(json.dumps({'sessionId': A, 'pid': os.getpid(), 'name': 'here'}))
+            Path(temp, '2.json').write_text(json.dumps({'sessionId': B, 'pid': 2 ** 22 + 12345, 'name': 'gone'}))
+            Path(temp, '3.json').write_text('not json')
+            self.assertEqual(inprogress.live_sessions(temp), [{'sessionId': A, 'name': 'here'}])
+
+
 if __name__ == '__main__':
     unittest.main()

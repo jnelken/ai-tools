@@ -245,6 +245,7 @@ A **SessionStart hook** that tidies the repo's `.in-progress/` folder and runs t
 On every session start the hook runs `inprogress.sync --reap`:
 - migrates a legacy `.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` into the folder (backed up under `.git/`), and says so in its message;
 - drops leases and punch-in blocks whose owner is verifiably not running on this machine (a Claude session with no live `~/.claude/sessions` record); other hosts' and other providers' owners count as held;
+- leases each unleased item whose `Owner` anchor (`Owner: <session id>` or ``Owner: `<session name>` ``, in the item or its section's prose) names exactly one live local Claude session to that session, and says so in its message. Owned items therefore never count as open and never trigger a sweep;
 - moves items to the file their tag and lease say: a scheduled item whose time has passed and a claimed item whose lease is gone return to `open.md` under their original `## Section` heading;
 - resets `open.md` to the empty template (`# In Progress` / `_Nothing outstanding._`), wiping the `## Close-out sessions` history, once no item is left in `open.md`, `scheduled.md` or `claimed.md` and no `## Urgent, tracked elsewhere` pointer remains.
 

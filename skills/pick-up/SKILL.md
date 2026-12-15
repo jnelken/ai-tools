@@ -16,8 +16,8 @@ the repo's current state, and puts every open item in front of the user as a dec
 before anything runs.
 
 Its only automatic writes are reconciling `open.md` (step 5), and only after the user has
-answered, the mechanical `sync` in step 2, and leasing items a live session owns (step 3). It touches
-no other state before that. Copy a harness
+answered, and the mechanical `sync --reap` in step 2, which also leases items a live session owns.
+It touches no other state before that. Copy a harness
 plan into the repo only if the user accepts the offer in step 2.
 
 **Invoked with `sweep`?** Jump to [Sweep mode](#sweep-mode-pick-up-sweep). It skips the
@@ -54,9 +54,10 @@ python3 ~/.ai-tools/automations/advance-roadmap/lib/inprogress.py sync --workspa
 ```
 
 It migrates a legacy `.claude/IN_PROGRESS.md` or root `IN_PROGRESS.md` into the folder, drops
-leases and punch-ins whose owner is verifiably no longer running, moves scheduled items whose time
-has passed and claimed items whose lease is gone back to `open.md`, and prints JSON with the
-paths and per-file counts. Then read `open_file` from that JSON by absolute path; everything else
+leases and punch-ins whose owner is verifiably no longer running, leases each item whose `Owner`
+anchor names a live local session to that session (listed in the JSON's `adopted`), moves scheduled
+items whose time has passed and claimed items whose lease is gone back to `open.md`, and prints JSON
+with the paths and per-file counts. Then read `open_file` from that JSON by absolute path; everything else
 (plan docs, `git log` verification, the work itself) stays in the current workspace.
 
 **Read only `open.md`.** Never open `scheduled.md`, `claimed.md` or `owners.md`, and never
@@ -117,7 +118,12 @@ Classify every item as **still open**, **already done**, or **stale/invalid**, w
 evidence for anything not still open. Don't silently drop an item — an item you
 believe is done is a claim the user gets to see and correct.
 
-**A live session may already own an item** (Jake, 2026-12-14): its text names an owner session, or a dispatched agent or PR that a named session is driving, and that session shows in `~/.claude/sessions/*.json` (match by `sessionId` or `name`). Such an item is not a pick-up item. Lease it to that session's exact id right now, like `sync` a mechanical write that needs no answer (`lease.py claim --workspace "$PWD" --session <that session's id> --provider claude --match '<text>'`), leave it out of the decisions, and say in Notes which session owns it. If you can't tie it to a live session, it stays a normal item.
+**Items a live session owns are already leased** (Jake, 2026-12-14/15). Step 2's `sync --reap` leases
+each item whose `Owner` anchor (`Owner: <session id>` or ``Owner: `<session name>` ``, in the item or its
+section's prose) names exactly one live local session, so it never reaches `open.md`. Name each entry of
+the JSON's `adopted` list in one Notes line ("Leased to <id>: <item>"). Don't judge ownership from other
+wording or lease anything by hand here: an item that mentions a session any other way, or names one on
+another machine, is a normal pick-up item.
 
 Note the exact edits this implies for the file, but don't make them yet — a verdict the
 user is about to correct must not already be on disk. Step 5 applies them once the user
@@ -257,7 +263,7 @@ isn't in the current ISO week. The job is to keep `open.md` honest, not to resum
 
 - **No decisions, no approval, no compact, no work.** Skip steps 1, 4 and 6. Never start, edit,
   or run any item; the only writes are step 2's `sync --reap` and edits to `open.md`.
-  Never claim a lease.
+  Never claim a lease yourself; the leases `sync --reap` makes for owned items are expected.
 - **Steps 2–3 as normal**, following pointers only as far as verification needs. As in step 2,
   `scheduled.md`, `claimed.md` and `owners.md` are out of scope, whatever the evidence.
 - **Delete only on hard evidence.** An item goes when it's verifiably done, such as:
@@ -279,7 +285,7 @@ isn't in the current ISO week. The job is to keep `open.md` honest, not to resum
   when nothing was removed**. That date is how the hook knows this week's sweep ran. Then run
   `sync` once more, which applies step 5's reset when nothing is left anywhere.
 - **Report every deletion with its evidence** in the final message ("removed 2: X (landed in
-  a1b2c3d), Y (CON-1234 Done); 3 still open"). The file is gitignored, so that message is the only
+  a1b2c3d), Y (CON-1234 Done); leased 1 to its owner; 3 still open"), plus each `adopted` entry. The file is gitignored, so that message is the only
   record of what was dropped.
 
 ## Notes

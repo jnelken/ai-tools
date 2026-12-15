@@ -1,6 +1,6 @@
 # ADR 0003: One `.in-progress/` folder per repository, one file per list
 
-- **Status:** Accepted; implemented and rolled out on jake1 and jake2
+- **Status:** Accepted; implemented and rolled out on jake1 and jake2. Updated 2026-12-15: `sync --reap` also leases items to their live owner (see "Update" under Decision).
 - **Decision date:** 2026-12-10
 
 ## Context
@@ -41,6 +41,17 @@ Its `sync` command does four things:
 
 The Zen tag for these items becomes `[in-progress]`.
 
+### Update, 2026-12-15: owned items are leased mechanically
+
+Jake ruled (2026-12-14/15) that an item a live session owns is leased to it, not offered by `/pick-up` and not scheduled, and that the check runs on every pick-up run, sweep included. A prose rule in pick-up step 3 left that to the model and the sweep skipped it. So reconciling leases with live sessions now runs in both directions inside `sync --reap`, which `/pick-up` (both modes), the pick-up-nudge hook and `lease.py reap` already call:
+
+- **The owner anchor.** An item is owned when the word `Owner` is followed, on the same line, by a full session id or a backticked session name, in the item's lines or its `## section`'s prose. Only the first such token after `Owner` counts. A name must be a live session's current name, unique among live sessions.
+- **Adoption.** An unleased item in `open.md` or `scheduled.md` whose scope names exactly one live local Claude session (a `~/.claude/sessions/<pid>.json` record with a running pid) gets that session's lease and moves to `claimed.md`. Two candidates, a dead owner, or an owner on another host or provider means no lease. The sync JSON lists these under `adopted`. Plain `sync` (close-out, wrapup-repos) and `claim`/`finish`/`release` never adopt.
+- **Retirement.** `release` rewrites the releasing session's anchors to `Former owner`, so a session that closed out but is still running doesn't get its items leased back.
+- **Transfer.** `lease.py claim --from <holder>` takes over a live lease, for handoffs. `--session` and `--from` accept a live session's name.
+
+Matching is deliberately narrow. In a dry run over woodrow's four hand-leased items, any session id in the section prose leased one item to the wrong (coordinating) session, while the anchored rule found two of the four correctly and none wrongly. The other two named only Superset workspace ids. Writers (shared rule, close-out, handoff) must therefore name owners with the anchor, or lease directly.
+
 ## Alternatives considered
 
 - **Keep one file and filter by tag.** This was the existing design with a shared parser added. It was rejected because the reader still sees every hidden item, so "ignore it" stays a prose rule a model can break. With separate files, the boundary between files does the filtering.
@@ -55,6 +66,7 @@ The Zen tag for these items becomes `[in-progress]`.
 - **Finished claimed items need an explicit command.** Close-out edits only `open.md`, and releasing a lease brings an item back to open, so a finished item has to be deleted with `lease.py finish`. Skipping it brings finished work back as open.
 - **Migration is lazy.** Each repo converts the first time anything touches its state on a machine running the new code: the nudge at session start, a punch-in on the first edit, or any skill that syncs. Dashboards and reap guards keep reading the legacy paths until then. jake1 and jake2 were migrated by hand on 2026-12-10.
 - **Older punch-in blocks may never be reaped.** A block written before this change has no host. It is reaped only when a local Claude transcript proves it ran on this machine, so a Dropbox-synced checkout never loses another laptop's live entry. Blocks that can't be proven local stay in `owners.md`. They are harmless, since `owners.md` is never surfaced.
+- **Owned items may stay hidden for a long time.** A lease from adoption lasts as long as its owner session runs, scheduled items included; the item returns only when that session releases, closes out or dies.
 - **Ignore rules.** The global git excludes in dotfiles add `.in-progress/`. On other machines, the automatic `.git/info/exclude` entry covers any repo without a commit, which includes work repos with an explicit-commit policy.
 
 ## References

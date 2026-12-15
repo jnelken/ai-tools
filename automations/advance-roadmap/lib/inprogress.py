@@ -12,10 +12,19 @@ file per list, so the file an item sits in says what state it is in:
     owners.md     punch-in ownership blocks (`<!-- agent-work:<session> -->`), machine-written.
 
 `sync` keeps that true. It migrates the legacy single file (`.claude/IN_PROGRESS.md` or a root
-`IN_PROGRESS.md`), optionally reaps leases and punch-ins whose owner is verifiably gone, then
-re-files every item by its tag and lease: a scheduled item whose time has passed and a claimed
-item whose lease was released both return to open.md. Items keep their `## Section` heading when
-they move, so writers only need to get the tag or the lease line right.
+`IN_PROGRESS.md`), then, with `--reap`, reconciles leases with the live sessions in both directions:
+it drops leases and punch-ins whose owner is verifiably gone, and leases an unleased item to the
+one live local Claude session its `Owner` anchor names (see `owner_hits`). Last it re-files every
+item by its tag and lease: a scheduled item whose time has passed and a claimed item whose lease
+was released both return to open.md. Items keep their `## Section` heading when they move, so
+writers only need to get the tag, the lease line or the owner anchor right.
+
+An owner anchor is the word `Owner` followed, on the same line, by a full session id or a
+backticked session name: `Owner: 73e1e05a-…`, ``Owner since 2026-12-14: session `value-verification` ``.
+It may sit in the item's own lines or in its section's prose. Only the first id or backticked
+token after `Owner` counts, a name must be a live session's current name, and an item whose scope
+names two different live owners is left alone. `release` rewrites the releasing session's anchors
+to `Former owner`, so a closed-out session never gets its items leased back.
 
     inprogress.py sync --workspace <repo-or-worktree> [--reap]   # JSON counts; run before reading
     inprogress.py path --workspace <repo-or-worktree>            # the folder, after migrating
@@ -30,7 +39,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 try:
@@ -56,6 +65,10 @@ DEFER = re.compile(r'^[ \t]*- \[ \] \[not before (\d{4}-\d\d-\d\d)(?:T(\d\d:\d\d
 BLOCK_START = re.compile(r'^<!-- agent-work:(?P<session>[^ >]+) -->')
 BLOCK_END = '<!-- /agent-work:'
 LIVE, DEAD, UNKNOWN = 'live', 'dead', 'unknown'
+UUID = r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+# `Owner`, not `Former owner`, then the first full session id or backticked token on the line.
+OWNER = re.compile(r'(?<![A-Za-z-])(?<![Ff]ormer )(?P<word>[Oo]wner)\b[^`\n]*?(?:(?P<id>' + UUID +
+                   r')|`(?P<name>[^`\n]{1,160})`)')
 
 
 # ---- checkout, lock, time -------------------------------------------------------------------
@@ -128,6 +141,47 @@ def local_host():
     return socket.gethostname().split('.')[0]
 
 
+def sessions_directory(sessions_dir=None):
+    """Claude Code's live session records: the argument, else $IN_PROGRESS_SESSIONS_DIR (tests),
+    else ~/.claude/sessions."""
+    if sessions_dir:
+        return Path(sessions_dir)
+    if os.environ.get('IN_PROGRESS_SESSIONS_DIR'):
+        return Path(os.environ['IN_PROGRESS_SESSIONS_DIR'])
+    return Path.home() / '.claude' / 'sessions'
+
+
+def live_sessions(sessions_dir=None):
+    """Every running local Claude session as {'sessionId', 'name'}: a `<pid>.json` record whose pid
+    still answers a signal. Records of dead processes are skipped."""
+    found = []
+    for record in sorted(sessions_directory(sessions_dir).glob('*.json')):
+        try:
+            data = json.loads(record.read_text(encoding='utf8'))
+            session = data['sessionId']
+            try:
+                os.kill(int(data['pid']), 0)
+            except PermissionError:
+                pass  # the process exists; we just may not signal it
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        name = data.get('name')
+        found.append({'sessionId': session, 'name': name if isinstance(name, str) else None})
+    return found
+
+
+def resolve_session(value, sessions=None):
+    """A session id, or a live session's current name resolved to its id. Raises LookupError
+    when several live sessions share the name."""
+    sessions = live_sessions() if sessions is None else sessions
+    if any(s['sessionId'] == value for s in sessions):
+        return value
+    named = [s['sessionId'] for s in sessions if s['name'] == value]
+    if len(named) > 1:
+        raise LookupError(f'{len(named)} live sessions are named {value!r}; pass the session id')
+    return named[0] if named else value
+
+
 def session_state(session, host, provider, sessions_dir=None, ps_output=None):
     """Is `session` still an active session? `live`, `dead`, or `unknown` (cannot be checked here).
 
@@ -137,7 +191,7 @@ def session_state(session, host, provider, sessions_dir=None, ps_output=None):
     if host != local_host():
         return UNKNOWN
     if provider == 'claude':
-        directory = Path(sessions_dir) if sessions_dir else Path.home() / '.claude' / 'sessions'
+        directory = sessions_directory(sessions_dir)
         for record in directory.glob('*.json'):
             try:
                 data = json.loads(record.read_text(encoding='utf8'))
@@ -430,13 +484,73 @@ def _migrate(root, docs, today):
     return migrated
 
 
-def sync_locked(root, now, reap=False, state=session_state):
-    """Migrate, optionally reap, re-file and write. Caller holds `locked(root)`.
-    Returns (docs, migrated rels, reaped, moves, reset)."""
+def owner_hits(text, sessions):
+    """The live session ids that `Owner` anchors in `text` name (see the module docstring)."""
+    ids = {s['sessionId'] for s in sessions}
+    names = {}
+    for s in sessions:
+        if s['name']:
+            names.setdefault(s['name'], set()).add(s['sessionId'])
+    hits = set()
+    for found in OWNER.finditer(text):
+        if found['id'] and found['id'] in ids:
+            hits.add(found['id'])
+        elif found['name'] and found['name'] in ids:  # a backticked id
+            hits.add(found['name'])
+        elif found['name'] and len(names.get(found['name'], ())) == 1:
+            hits.update(names[found['name']])
+    return hits
+
+
+def _section_prose(lines, heading):
+    """The non-item, non-block lines of `heading`'s section (None: the lines before any section)."""
+    inside = {i for s, e in items(lines) for i in range(s, e)} | {i for s, e, _ in blocks(lines) for i in range(s, e)}
+    prose, current = [], None
+    for index, line in enumerate(lines):
+        if line.startswith('## '):
+            current = line
+            continue
+        if current == heading and index not in inside:
+            prose.append(line)
+    return '\n'.join(prose)
+
+
+def _adopt(docs, now, sessions):
+    """Lease each unleased open or scheduled item whose owner anchor names exactly one live local
+    Claude session to that session. Returns (item first line, session id) pairs."""
+    if not sessions:
+        return []
+    adopted = []
+    expected = (now + timedelta(hours=4)).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
+    for name in (OPEN, SCHEDULED):
+        lines = docs[name]
+        if lines is None:
+            continue
+        for start, end in reversed(items(lines)):
+            if leases(lines, (start, end)):
+                continue
+            heading = heading_of(lines, start)
+            scope = '\n'.join(lines[start:end] + [_section_prose(lines, heading)]
+                              + ([_section_prose(docs[OPEN], heading)] if name != OPEN and docs[OPEN] else []))
+            owners = owner_hits(scope, sessions)
+            if len(owners) != 1:
+                continue
+            session = owners.pop()
+            indent = ITEM.match(lines[start])['indent']
+            lines.insert(end, f'{indent}  - Lease: {session} | claude | {local_host()} | expected {expected}')
+            adopted.append((lines[start], session))
+    return adopted
+
+
+def sync_locked(root, now, reap=False, state=session_state, sessions=None):
+    """Migrate, optionally reap, re-file and write. Caller holds `locked(root)`. `sessions` (live
+    records) turns on adoption; only the public `sync` passes it, never claim, finish or release.
+    Returns (docs, migrated rels, reaped, moves, reset, adopted)."""
     docs = {name: _load(root, name) for name in FILES}
     before = {name: list(lines) if lines is not None else None for name, lines in docs.items()}
     migrated = _migrate(root, docs, now.astimezone().date().isoformat())
     reaped = _reap(docs, state) if reap else []
+    adopted = _adopt(docs, now, sessions) if reap and sessions else []
     moved = _tidy(docs, now)
     reset = _reset_if_empty(docs)
     changed = [name for name in FILES if docs[name] != before[name]]
@@ -449,18 +563,22 @@ def sync_locked(root, now, reap=False, state=session_state):
                 _save(root, name, docs[name])
     for path, _ in migrated:
         path.unlink()
-    return docs, [rel for _, rel in migrated], reaped, moved, reset
+    return docs, [rel for _, rel in migrated], reaped, moved, reset, adopted
 
 
-def sync(workspace, now=None, reap=False, state=session_state):
-    """Migrate, optionally reap, and re-file. Returns a report with the per-file counts."""
+def sync(workspace, now=None, reap=False, state=session_state, sessions=None):
+    """Migrate, and with `reap` reap dead owners and adopt items naming a live one, then re-file.
+    `sessions` overrides the live records (tests). Returns a report with the per-file counts."""
     root = find_root(workspace)
     now = current_time(now)
+    if reap and sessions is None:
+        sessions = live_sessions()
     with locked(root):
-        docs, migrated, reaped, moved, reset = sync_locked(root, now, reap, state)
+        docs, migrated, reaped, moved, reset, adopted = sync_locked(root, now, reap, state, sessions)
     report = counts(root, docs)
     report.update(migrated=migrated, reaped=reaped,
-                  moved=[f'{source} -> {dest}: {line[:80]}' for line, source, dest in moved], reset=reset)
+                  moved=[f'{source} -> {dest}: {line[:80]}' for line, source, dest in moved], reset=reset,
+                  adopted=[f'{session}: {line.strip()[:80]}' for line, session in adopted])
     return report
 
 
@@ -496,11 +614,12 @@ def _clean(value, limit=60):
     return ' '.join(str(value or 'unknown').split()).replace('|', '/').replace('`', '')[:limit]
 
 
-def claim(workspace, session, provider, match, expected, now=None, state=session_state):
+def claim(workspace, session, provider, match, expected, now=None, state=session_state, takeover_from=None):
     """Lease the one open or claimed item containing `match` to `session`; it moves to claimed.md.
 
     Raises LookupError when `match` finds no item or several, and PermissionError when another
-    session holds a live (or unverifiable) lease on it. A dead owner's lease is replaced."""
+    session holds a live (or unverifiable) lease on it, unless that session is `takeover_from`
+    (a handoff moving the item to its successor). A dead owner's lease is replaced."""
     if not re.fullmatch(r'[A-Za-z0-9_.:-]{1,160}', session):
         raise ValueError('invalid session ID')
     root = find_root(workspace)
@@ -514,7 +633,7 @@ def claim(workspace, session, provider, match, expected, now=None, state=session
         name, start, end = found[0]
         lines = docs[name]
         for _, held in leases(lines, (start, end)):
-            if held['session'] != session and state(held['session'], held['host'].strip(),
+            if held['session'] not in (session, takeover_from) and state(held['session'], held['host'].strip(),
                                                      held['provider'].strip()) != DEAD:
                 raise PermissionError(f"held by {held['session']} ({held['provider'].strip()} on "
                                       f"{held['host'].strip()}, expected {held['expected']})")
@@ -555,21 +674,42 @@ def finish(workspace, session, match, now=None):
         return first
 
 
-def release(workspace, session, now=None):
-    """Remove every lease `session` holds; its items return to open.md. Returns the count."""
+def _retire(line, session, names):
+    """Rewrite `line`'s owner anchors naming `session` (by id or one of `names`) to `Former owner`."""
+    def swap(found):
+        if found['id'] == session or found['name'] == session or (found['name'] and found['name'] in names):
+            word = found['word']
+            return found[0].replace(word, 'Former owner' if word[0] == 'O' else 'former owner', 1)
+        return found[0]
+    return OWNER.sub(swap, line)
+
+
+def release(workspace, session, now=None, sessions=None):
+    """Remove every lease `session` holds; its items return to open.md, and its `Owner` anchors
+    become `Former owner` so `sync --reap` doesn't lease them straight back while the session is
+    still running. Returns the count of leases dropped."""
     root = find_root(workspace)
     now = current_time(now)
+    sessions = live_sessions() if sessions is None else sessions
+    names = {s['name'] for s in sessions if s['sessionId'] == session and s['name']}
     with locked(root):
         docs = {name: _load(root, name) for name in FILES}
-        dropped = 0
+        dropped = retired = 0
         for name in FILES:
             lines = docs[name]
             if lines is None:
                 continue
             drop = {i for s in items(lines) for i, m in leases(lines, s) if m['session'] == session}
             dropped += len(drop)
-            docs[name] = [l for i, l in enumerate(lines) if i not in drop]
-        if dropped:
+            kept = []
+            for index, line in enumerate(lines):
+                if index in drop:
+                    continue
+                new = line if name == OWNERS else _retire(line, session, names)
+                retired += new != line
+                kept.append(new)
+            docs[name] = kept
+        if dropped or retired:
             _tidy(docs, now)
             for each in (OPEN, SCHEDULED, CLAIMED, OWNERS):
                 if docs[each] is not None:

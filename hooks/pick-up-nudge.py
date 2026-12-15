@@ -3,7 +3,8 @@
 
 The folder lives in the primary checkout (sessions usually run in linked worktrees). Before
 counting, it syncs the folder (automations/advance-roadmap/lib/inprogress.py): migrates a legacy
-`IN_PROGRESS.md`, drops leases and punch-ins whose owner is verifiably gone, promotes scheduled
+`IN_PROGRESS.md`, drops leases and punch-ins whose owner is verifiably gone, leases items whose
+`Owner` anchor names a live local session to that session, promotes scheduled
 items whose `[not before …]` time has passed, and moves claimed items whose lease is gone back to
 open.md. Only open.md counts, so scheduled, claimed and owner records never trigger anything.
 
@@ -42,6 +43,10 @@ def main():
     if report['migrated']:
         notes.append(f"Moved {', '.join(f'`{m}`' for m in report['migrated'])} into `{inprogress.DIR}/` "
                      '(open.md, scheduled.md, claimed.md, owners.md); the old file is backed up under `.git/`.')
+    if report['adopted']:
+        n = len(report['adopted'])
+        notes.append(f"Leased {n} `{inprogress.DIR}/` item{'' if n == 1 else 's'} to the live session{'' if n == 1 else 's'} "
+                     'named as owner, so no other session picks them up.')
     if report['reset']:
         notes.append(f'Reset `{rel}` to the empty template -- every item was already resolved, so the stale '
                      'close-out log was cleared too.')

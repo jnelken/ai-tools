@@ -181,6 +181,30 @@ class LeaseTests(unittest.TestCase):
                 lease.claim(root, 's1', 'claude', 'CON-2 second')
 
 
+class TakeoverTests(unittest.TestCase):
+    def test_from_moves_a_live_lease_to_the_successor_and_without_it_the_claim_is_held(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root, _ = fixture(temp)
+            lease.claim(root, 'pred', 'claude', 'CON-2 second')
+            live = state_of(pred=lease.LIVE)
+            with self.assertRaises(PermissionError):
+                lease.claim(root, 'succ', 'claude', 'CON-2 second', state=live)
+            with self.assertRaises(PermissionError):
+                lease.claim(root, 'succ', 'claude', 'CON-2 second', state=live, takeover_from='someone-else')
+            lease.claim(root, 'succ', 'claude', 'CON-2 second', state=live, takeover_from='pred')
+            self.assertIn('Lease: succ |', claimed(root))
+            self.assertNotIn('Lease: pred |', claimed(root))
+
+    def test_session_names_resolve_to_one_live_id(self):
+        sessions = [{'sessionId': 'id-1', 'name': 'layout'}, {'sessionId': 'id-2', 'name': 'twin'},
+                    {'sessionId': 'id-3', 'name': 'twin'}]
+        self.assertEqual(lease.inprogress.resolve_session('layout', sessions), 'id-1')
+        self.assertEqual(lease.inprogress.resolve_session('id-2', sessions), 'id-2')
+        self.assertEqual(lease.inprogress.resolve_session('not-running', sessions), 'not-running')
+        with self.assertRaises(LookupError):
+            lease.inprogress.resolve_session('twin', sessions)
+
+
 class SessionStateTests(unittest.TestCase):
     def record(self, directory, session, pid):
         Path(directory, f'{pid}.json').write_text(json.dumps({'sessionId': session, 'pid': pid}))
