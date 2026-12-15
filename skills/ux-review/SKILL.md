@@ -43,3 +43,7 @@ gap or product decision. The reviewer never modifies the implementation.
 For changing states, inspect the resting, hovered, focused and touch views
 where applicable. Predict targets before interacting, then verify what each does.
 Check that reversing an action preserves focus and context.
+
+For saved items, use the [saved-items walkthroughs](references/saved-items.md)
+during planning and review. Choose the cases relevant to the changed entry
+points, metadata or visibility settings.

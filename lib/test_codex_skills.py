@@ -53,6 +53,7 @@ class CodexSkillTests(unittest.TestCase):
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_installed()
+        self.assertTrue((self.codex / 'skills/ux-review/references/saved-items.md').is_file())
         roles = self.codex / 'agents'
         self.assertCountEqual((p.name for p in roles.iterdir()),
                               ['researcher.toml', 'ui-hygiene.toml', 'implementer.toml', 'ux-reviewer.toml'])
@@ -117,7 +118,10 @@ class CodexSkillTests(unittest.TestCase):
                 result = self.install()
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(str(dest), result.stderr)
-                self.assertEqual(dest.lstat(), before)
+                after = dest.lstat()
+                # Reading an occupied file may update its access time.
+                for attr in ('st_dev', 'st_ino', 'st_mode', 'st_size', 'st_mtime_ns', 'st_ctime_ns'):
+                    self.assertEqual(getattr(after, attr), getattr(before, attr))
                 self.assertEqual(list(dest.parent.iterdir()), [dest])
                 if kind == 'file':
                     self.assertEqual(dest.read_text(), 'keep this file')
