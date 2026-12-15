@@ -274,7 +274,10 @@ def transcript_facts(path):
     entries, plan = tail_entries(path)
     last = None
     for e in entries:
-        if e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta"):
+        # A compaction summary is a user-role entry the harness writes, not a prompt from Jake: skip it so
+        # a session compacted while idle still shows the question it was waiting on.
+        if (e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta")
+                and not e.get("isCompactSummary")):
             last = e
     facts = {"decisions": None, "tail": None, "sections": [], "ask_user": None, "plan": plan, "at": st.st_mtime}
     if last and last.get("type") == "assistant":

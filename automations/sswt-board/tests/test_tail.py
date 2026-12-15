@@ -96,3 +96,31 @@ class Go(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Compacted(unittest.TestCase):
+    """A session compacted while idle ends in a summary entry; the question before it still counts."""
+
+    def write(self, rows):
+        import json
+        import tempfile
+        f = tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False)
+        f.write("\n".join(json.dumps(r) for r in rows))
+        f.close()
+        self.addCleanup(lambda: Path(f.name).unlink())
+        return f.name
+
+    def test_compact_summary_does_not_hide_the_last_decisions_block(self):
+        import collect
+        reply = {"type": "assistant", "message": {"content": [{"type": "text", "text": DECISIONS}]}}
+        boundary = {"type": "system", "subtype": "compact_boundary"}
+        summary = {"type": "user", "isCompactSummary": True, "message": {"content": "This session is being continued"}}
+        facts = collect.transcript_facts(self.write([reply, boundary, summary]))
+        self.assertIsNotNone(facts["decisions"])
+
+    def test_a_real_prompt_after_the_summary_still_clears_it(self):
+        import collect
+        reply = {"type": "assistant", "message": {"content": [{"type": "text", "text": DECISIONS}]}}
+        summary = {"type": "user", "isCompactSummary": True, "message": {"content": "summary"}}
+        prompt = {"type": "user", "message": {"content": "go"}}
+        self.assertIsNone(collect.transcript_facts(self.write([reply, summary, prompt]))["decisions"])
