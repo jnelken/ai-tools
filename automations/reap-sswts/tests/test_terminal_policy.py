@@ -54,6 +54,18 @@ class TerminalPolicyTest(unittest.TestCase):
         row['sessionId']='session'; row['message']['content'].append(dict(type='tool_use'))
         with self.assertRaises(ValueError): self.read([row],'claude')
 
+    def test_claude_compact_summary_after_final_reply_is_not_pending_input(self):
+        done=dict(type='assistant',sessionId='session',timestamp='2026-12-01T10:00:00Z',
+                  message=dict(stop_reason='end_turn',content=[dict(type='text',text='Done')]))
+        summary=dict(type='user',sessionId='session',timestamp='2026-12-01T11:00:00Z',isCompactSummary=True,
+                     isVisibleInTranscriptOnly=True,message=dict(content='This session is being continued'))
+        self.assertEqual(self.read([done,summary],'claude')[0],'Done')
+        mid=dict(type='assistant',sessionId='session',timestamp='2026-12-01T10:00:00Z',
+                 message=dict(stop_reason='tool_use',content=[dict(type='tool_use')]))
+        with self.assertRaises(ValueError): self.read([mid,summary],'claude')
+        typed=dict(type='user',sessionId='session',timestamp='2026-12-01T12:00:00Z',message=dict(content='next'))
+        with self.assertRaises(ValueError): self.read([done,summary,typed],'claude')
+
     def test_empty_prompt_blocks_multiline_drafts_and_unknown_footers(self):
         for text in ('❯ one more thing','›\n  continue this task','❯\nwaiting for approval','no prompt'):
             with self.subTest(text=text): self.assertFalse(P.empty_prompt(dict(text=text),'codex'))
@@ -77,5 +89,26 @@ class TerminalPolicyTest(unittest.TestCase):
         self.assertTrue(P.empty_prompt(dict(text=text)))
         self.assertFalse(P.empty_prompt(dict(text=text.replace('❯ ', '❯ pnpm test'))))
 
+
+    def test_shell_prompt_with_exit_status_and_long_duration(self):
+        for right in ('х 254 19s 03:11:31 PM', 'х TERM 10d 1h 19m 21s 01:46:44 PM', '✘ 1 09:00:00'):
+            text = f'~/.pa/w/woodrow/feat feat *2 ❯                                          {right}\n'
+            with self.subTest(right=right):
+                self.assertTrue(P.empty_prompt(dict(text=text)))
+                self.assertFalse(P.empty_prompt(dict(text=text.replace('❯ ', '❯ pnpm test'))))
+
+    def test_agent_that_exited_to_a_shell_is_judged_on_its_transcript(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, 's.jsonl')
+            path.write_text(json.dumps(dict(type='assistant', sessionId='s', timestamp='2026-12-01T10:00:00Z',
+                            message=dict(stop_reason='end_turn', content=[dict(type='text', text='⛏️ Done')]))) + '\n')
+            os.utime(path, (1, 1))
+            term = dict(id='t', agent=dict(id='claude', state='idle'))
+            bind = {'t': dict(agent_id='claude', agent_session_id='s', transcript_path=str(path))}
+            exited = '✅  Queued\n› Terminated: 15o anything\n%\n~/w/feat feat ❯                         х TERM 10d 1h 2s 01:46:44 PM\n'
+            self.assertEqual(P.classify(term, bind, directory, 10**10, 0, lambda _: dict(text=exited))[0], 'reapable')
+            typed = exited.replace('feat ❯ ', 'feat ❯ rm -rf x')
+            with self.assertRaises(ValueError):
+                P.classify(term, bind, directory, 10**10, 0, lambda _: dict(text=typed))
 
 if __name__=='__main__': unittest.main()

@@ -16,7 +16,9 @@ STATUS_FOOTERS = {
                          r'|⭐ Usage 7D\s+.*|⏵⏵?\s+(?:bypass permissions|accept edits) on '
                          r'\(shift\+tab to cycle\))$'),
 }
-SHELL_RIGHT_PROMPT = re.compile(r'\s{2,}(?:(?:\d+[hms])+\s+)?\d{2}:\d{2}:\d{2}(?: [AP]M)?$')
+# Right-aligned prompt segments: an optional exit status (`х 254`, `✘ TERM`), the last
+# command's duration (`19s`, `10d 1h 19m 21s`) and the clock.
+SHELL_RIGHT_PROMPT = re.compile(r'\s{2,}(?:\S\s+(?:\d+|[A-Z]+)\s+)?(?:\d+[dhms]\s*)*\s*\d{2}:\d{2}:\d{2}(?: [AP]M)?$')
 
 
 def epoch(value):
@@ -105,7 +107,9 @@ def transcript(path, provider, session=None):
         if not isinstance(payload, dict):
             raise ValueError('invalid transcript payload')
         if provider == 'claude':
-            if row.get('isSidechain') or row.get('isMeta'):
+            # An idle session can auto-compact after its last turn. The summary row is
+            # bookkeeping, not input; the pre-compaction rows still hold the final reply.
+            if row.get('isSidechain') or row.get('isMeta') or row.get('isCompactSummary'):
                 continue
             if session and row.get('sessionId') and row['sessionId'] != session:
                 raise ValueError('transcript session differs from terminal binding')
@@ -288,6 +292,9 @@ def classify(term, bind, home, now, grace, read_screen, caller=None):
         raise ValueError(f'terminal {tid} has an active follow-up or pending decision; settle it first')
     if now - when < grace:
         raise ValueError(f'terminal {tid} active within grace period')
-    if not empty_prompt(read_screen(tid), provider):
+    screen = read_screen(tid)
+    # An agent that was killed or exited leaves the tab at an empty shell prompt; nothing
+    # can be typed into it, so its settled transcript is the whole story.
+    if not empty_prompt(screen, provider) and not empty_prompt(screen):
         raise ValueError(f'terminal {tid} has pending input or an unknown prompt')
     return 'reapable', last_line
