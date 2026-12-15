@@ -4,9 +4,12 @@
 reap.py [--dry-run] [--grace-min N]
 reap.py --workspace ID [--expected-head FULL_SHA] [--expected-pr OWNER/REPO#N]
         [--caller-terminal EXACT_ID] [--check] [--automatic]
+        [--watcher-terminal EXACT_ID --watcher-since EPOCH]
 
 Sweep, board and legacy shell callers all reach remove_workspace. Checks never
-remove anything. Automatic callers use grace and cannot exempt a terminal.
+remove anything. Automatic callers use grace and cannot exempt a terminal; a merge
+watch may name the tab that registered it, which then needs no fresh sign-off if
+nothing was typed into it after the watch was registered (terminal_policy.watch_released).
 """
 import argparse
 import datetime as dt
@@ -276,7 +279,7 @@ def pr_evidence(c, head, expected_pr=None, manual_pr_state=None):
     raise Refusal('HEAD has commits no merged PR carried; expected HEAD must be published and merged')
 
 
-def terminal_proof(c, automatic, grace_min, caller=None):
+def terminal_proof(c, automatic, grace_min, caller=None, watcher=None):
     now = float(os.environ.get('REAP_SSWTS_NOW') or time.time())
     verdicts = {}
     if automatic and not c['terms']:
@@ -293,7 +296,8 @@ def terminal_proof(c, automatic, grace_min, caller=None):
             verdicts[term['id']] = classify(term, c['bindings'], HOME, now,
                 grace_min * 60 if automatic else 0,
                 lambda tid: sjson('terminals', 'read', '--workspace', c['workspace'], '--terminal', tid,
-                                  '--local', '--max-lines', '150'), caller=None if automatic else caller)
+                                  '--local', '--max-lines', '150'), caller=None if automatic else caller,
+                watcher=watcher)
         except (ValueError, OSError) as exc:
             reason = str(exc)
             raise Refusal(reason, any(s in reason for s in ('within grace', ' working', ' starting'))) from exc
@@ -301,7 +305,7 @@ def terminal_proof(c, automatic, grace_min, caller=None):
 
 
 def evaluate(ws_id, head=None, expected_pr=None, caller=None, automatic=False, grace_min=60, expected=None,
-             manual_pr_state=None):
+             manual_pr_state=None, watcher=None):
     c = context(ws_id)
     gates = [['worktree, not a root checkout', False, c['wt'] or '-'],
              ['no tab working, waiting or running a command', False, 'not checked'],
@@ -312,7 +316,7 @@ def evaluate(ws_id, head=None, expected_pr=None, caller=None, automatic=False, g
         if expected and identity(c) != identity(expected):
             raise Refusal('workspace target identity changed; inspect the new target')
         gates[0][1] = True
-        verdicts = terminal_proof(c, automatic, grace_min, caller)
+        verdicts = terminal_proof(c, automatic, grace_min, caller, watcher)
         if any(v[1] == HANDOFF_SIGNOFF for v in verdicts.values()):
             raise Refusal('tab-only handoff marker; close that exact tab, preserve the workspace')
         gates[1][1:] = [True, f'{len(c["terms"])} terminal(s) verified']
@@ -410,7 +414,7 @@ def remove_workspace(c, head, pr, args):
     try:
         # Refresh everything, pinning the identity and HEAD chosen by the first check.
         fresh, _, _, checked = evaluate(c['workspace'], head, args.expected_pr, args.caller_terminal,
-                                        args.automatic, args.grace_min, c, args.manual_pr_state)
+                                        args.automatic, args.grace_min, c, args.manual_pr_state, watcher_of(args))
         if not checked['ok']:
             return checked
         git(c['root'], 'update-ref', recovery, head)
@@ -419,7 +423,7 @@ def remove_workspace(c, head, pr, args):
         fresh = context(c['workspace'])
         if identity(fresh) != identity(c):
             raise Refusal('workspace identity changed before worktree removal')
-        terminal_proof(fresh, args.automatic, args.grace_min, args.caller_terminal)
+        terminal_proof(fresh, args.automatic, args.grace_min, args.caller_terminal, watcher_of(args))
         local_proof(fresh, head)
         started = True
         removal = run('git', '-C', c['root'], 'worktree', 'remove', '--', c['wt'], check=False)
@@ -434,7 +438,7 @@ def remove_workspace(c, head, pr, args):
         fresh = context(c['workspace'])
         if identity(fresh) != identity(c):
             raise Refusal('workspace identity changed before archive', failed=True)
-        terminal_proof(fresh, args.automatic, args.grace_min, args.caller_terminal)
+        terminal_proof(fresh, args.automatic, args.grace_min, args.caller_terminal, watcher_of(args))
         owners(fresh)
         if not absent(c) or git(c['root'], 'rev-parse', f'refs/heads/{c["branch"]}') != head:
             raise Refusal('worktree or HEAD changed before archive; left new work intact', failed=True)
@@ -527,12 +531,18 @@ def sweep(args):
                   'sweep completed' if not blocked else 'sweep has blockers or failed cleanup; inspect results', results=outputs)
 
 
+def watcher_of(args):
+    return (args.watcher_terminal, args.watcher_since) if args.watcher_terminal else None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--workspace')
     ap.add_argument('--expected-head')
     ap.add_argument('--expected-pr')
     ap.add_argument('--caller-terminal')
+    ap.add_argument('--watcher-terminal')
+    ap.add_argument('--watcher-since', type=float)
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--automatic', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
@@ -549,6 +559,9 @@ def main():
         if not args.workspace and any((args.expected_head, args.expected_pr, args.caller_terminal,
                                         args.expected_root, args.expected_worktree, args.expected_branch)):
             raise Refusal('expected identity and caller terminal options require --workspace')
+        if (args.watcher_terminal is None) != (args.watcher_since is None) or (
+                args.watcher_terminal and not (args.workspace and args.expected_pr)):
+            raise Refusal('a watcher terminal needs --watcher-since, --workspace and --expected-pr')
         if args.grace_min < 0:
             raise Refusal('grace must be nonnegative')
         if args.manual_pr_state and (not args.workspace or not args.expected_head or args.automatic
@@ -567,7 +580,7 @@ def main():
             if args.workspace:
                 c, head, pr, out = evaluate(args.workspace, args.expected_head, args.expected_pr,
                                             args.caller_terminal, args.automatic, args.grace_min,
-                                            manual_pr_state=args.manual_pr_state)
+                                            manual_pr_state=args.manual_pr_state, watcher=watcher_of(args))
                 for key, value in (('root', args.expected_root), ('wt', args.expected_worktree), ('branch', args.expected_branch)):
                     if value is not None and c[key] != value:
                         raise Refusal(f'expected {key} does not match workspace target identity')

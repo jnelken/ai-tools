@@ -35,5 +35,10 @@ python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/automations/reap-sswts/jobs.py" submi
 
 Use `--current` in place of `--host`, `--workspace` and `--expected-head` when running in the
 exact worktree's Paradev terminal. A watch checks GitHub and retries transient gates on
-the owning host. The daily sweep covers workspaces without a job. Preserve explicit QA
+the owning host. A `--current` watch also speaks for the tab that registered it: once the
+PR merges, that tab is reaped on its finished turn even though it signed off 🟢, ⏳ or 🏁
+before the merge, unless something was typed into it after the watch was registered. A
+🙏, 🤷, ⚠️ or 🟡 sign-off, a `❖ Decisions` block or a worker block still holds it.
+Sign off honestly (🟢 while the merge is pending); a later prompt puts the tab back under
+the normal sign-off rule. The daily sweep covers workspaces without a job. Preserve explicit QA
 and follow-up holds and report an ambiguous workspace as a gate.

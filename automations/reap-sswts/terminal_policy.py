@@ -149,6 +149,42 @@ def transcript(path, provider, session=None):
     return text, max(when, os.path.getmtime(path))
 
 
+
+def last_prompt_at(path, provider):
+    """Epoch of the newest prompt typed into the session (Jake's or any injected text), or 0.
+
+    Tool results, meta rows and compaction summaries are not prompts. Anything else a
+    person or tool wrote into the conversation counts, so it errs toward holding the tab.
+    """
+    newest = 0.0
+    with open(path, 'rb') as stream:
+        size = os.fstat(stream.fileno()).st_size
+        if size > TAIL_BYTES:
+            stream.seek(size - TAIL_BYTES)
+            stream.readline()
+        for raw in stream:
+            if not raw.strip():
+                continue
+            row = json.loads(raw)
+            if not isinstance(row, dict):
+                raise ValueError('invalid transcript entry')
+            if provider == 'claude':
+                if (row.get('type') != 'user' or row.get('isSidechain') or row.get('isMeta')
+                        or row.get('isCompactSummary')):
+                    continue
+                content = (row.get('message') or {}).get('content')
+                if isinstance(content, list) and all(isinstance(b, dict) and b.get('type') == 'tool_result'
+                                                     for b in content):
+                    continue
+            elif not (row.get('type') == 'event_msg'
+                      and (row.get('payload') or {}).get('type') == 'user_message'):
+                continue
+            when = epoch(row.get('timestamp'))
+            if when is None:
+                raise ValueError('transcript prompt has no timestamp')
+            newest = max(newest, when)
+    return newest
+
 def reconcile(snapshot, listed, ws_id):
     """Join exact IDs; missing snapshot is never an empty terminal list."""
     if not isinstance(snapshot, dict) or not isinstance(snapshot.get('terminals'), list):
@@ -229,7 +265,24 @@ def settled(text, last_line):
     return '❖ Decisions' not in text or last_line.startswith('⛏')
 
 
-def classify_dormant(term, bind, home, now, grace, caller=None):
+# Sign-offs a session writes while its merge is still pending: something else (the watch,
+# the flusher) carries it from there. 🙏 🤷 ⚠️ 🟡 owe Jake something and never release.
+MERGE_PENDING = ('🟢', '⏳', '🏁')
+
+
+def watch_released(tid, path, provider, watcher, text, last_line):
+    """A merge watch registered from this tab (`jobs.py submit --watch --current`) speaks for
+    it: once the PR merged, a pre-merge 🟢/⏳/🏁 sign-off no longer holds the tab, provided
+    the reply carries no Decisions block or worker block and nothing was typed into the
+    session after the watch was registered."""
+    if not watcher or watcher[0] != tid or not last_line.startswith(MERGE_PENDING):
+        return False
+    if '❖ Decisions' in text or 'SUPERSET_WORKER_BLOCKED' in text:
+        return False
+    return last_prompt_at(path, provider) < watcher[1]
+
+
+def classify_dormant(term, bind, home, now, grace, caller=None, watcher=None):
     """A dormant tab is judged on its transcript, the same evidence as a live one.
 
     No PTY means no screen to read and no live state, so the bound transcript is the
@@ -246,14 +299,14 @@ def classify_dormant(term, bind, home, now, grace, caller=None):
     if provider not in ('claude', 'codex'):
         raise ValueError(f'dormant tab {tid} has an unknown agent')
     try:
-        text, when = transcript(transcript_path(binding, provider, home), provider,
-                                binding.get('agent_session_id'))
+        path = transcript_path(binding, provider, home)
+        text, when = transcript(path, provider, binding.get('agent_session_id'))
     except ValueError as exc:
         raise ValueError(f'dormant {provider} tab {tid} is resumable: {exc}') from exc
     if tid == caller:
         return 'caller', 'explicit caller terminal (dormant)'
     last_line = text.strip().splitlines()[-1].strip()
-    if not settled(text, last_line):
+    if not settled(text, last_line) and not watch_released(tid, path, provider, watcher, text, last_line):
         raise ValueError(f'dormant {provider} tab {tid} is resumable and not signed off reapable; '
                          'visit it to settle it first')
     if now - when < grace:
@@ -261,10 +314,10 @@ def classify_dormant(term, bind, home, now, grace, caller=None):
     return 'reapable', last_line
 
 
-def classify(term, bind, home, now, grace, read_screen, caller=None):
+def classify(term, bind, home, now, grace, read_screen, caller=None, watcher=None):
     tid = term['id']
     if term.get('dormant'):
-        return classify_dormant(term, bind, home, now, grace, caller)
+        return classify_dormant(term, bind, home, now, grace, caller, watcher)
     if tid == caller:
         return 'caller', 'explicit caller terminal'
     if any(term.get(k) for k in ('pendingInput', 'pending_input', 'queuedInput')):
@@ -285,10 +338,10 @@ def classify(term, bind, home, now, grace, read_screen, caller=None):
     binding = bind.get(tid)
     if not binding or binding.get('agent_id', provider) != provider or binding.get('ended_at'):
         raise ValueError(f'terminal {tid} has no matching live provider binding')
-    text, when = transcript(transcript_path(binding, provider, home), provider,
-                            binding.get('agent_session_id'))
+    path = transcript_path(binding, provider, home)
+    text, when = transcript(path, provider, binding.get('agent_session_id'))
     last_line = text.strip().splitlines()[-1].strip()
-    if not settled(text, last_line):
+    if not settled(text, last_line) and not watch_released(tid, path, provider, watcher, text, last_line):
         raise ValueError(f'terminal {tid} has an active follow-up or pending decision; settle it first')
     if now - when < grace:
         raise ValueError(f'terminal {tid} active within grace period')

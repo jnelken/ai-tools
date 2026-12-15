@@ -76,6 +76,8 @@ def reap_command(job):
         command += ["--expected-pr", f"{job['repo']}#{job['pr']}"]
     if job["caller"]:
         command += ["--caller-terminal", job["caller"]]
+    if job.get("watcher"):
+        command += ["--watcher-terminal", job["watcher"], "--watcher-since", str(job["created"])]
     if job["watch"]:
         command.append("--automatic")
     return command
@@ -300,6 +302,14 @@ def build_job(args, parser):
     job = dict(host=args.host, workspace=workspace, head=args.expected_head,
                repo=args.repo, pr=args.pr, watch=args.watch, caller=caller)
     job["id"] = identity(job)
+    # A watch registered from the worktree's own tab speaks for that tab once the PR merges,
+    # if nothing is typed into it afterwards (terminal_policy.watch_released). Not part of
+    # the identity, so a resubmission from the same workspace finds the existing job.
+    if args.watch and args.current:
+        try:
+            job["watcher"] = str(uuid.UUID(os.environ.get("SUPERSET_TERMINAL_ID", "")))
+        except ValueError:
+            pass
     return job
 
 

@@ -476,6 +476,69 @@ class ReapTest(unittest.TestCase):
         self.signoff('t-caller', '🏁 Done', age_min=1, complete=False)
         self.assertIn('resumable', self.targeted('--caller-terminal','t-caller',rc=1)['reason'])
 
+    def watch(self, since_min, *extra, rc=None):
+        return self.reap('--workspace', WS, '--automatic', '--expected-pr', 'acme/app#7',
+                         '--watcher-terminal', TERM, '--watcher-since', str(NOW - since_min*60), *extra, rc=rc)
+
+    def later_turn(self, term, age_min, last_line):
+        path, _, _ = self.transcripts[term]
+        stamp = dt.datetime.fromtimestamp(NOW-age_min*60, dt.timezone.utc).isoformat()
+        with open(path, 'a') as out:
+            for row in (dict(type='user', timestamp=stamp, message=dict(content='one more thing')),
+                        dict(type='user', timestamp=stamp, message=dict(content=[dict(type='tool_result')])),
+                        dict(type='assistant', timestamp=stamp, message=dict(
+                            stop_reason='end_turn', content=[dict(type='text', text=last_line)]))):
+                out.write(json.dumps(row)+'\n')
+        os.utime(path, (NOW-age_min*60, NOW-age_min*60))
+
+    def test_merge_watch_releases_the_tab_that_registered_it(self):
+        self.signoff(TERM, '🟢 Queued for the 4 PM merge; reap watch registered', age_min=120)
+        self.assertEqual(self.watch(119.5)['status'], 'reaped')
+
+    def test_merge_watch_holds_a_tab_written_to_after_registration(self):
+        self.signoff(TERM, '🟢 Queued; reap watch registered', age_min=180)
+        self.later_turn(TERM, 120, '🟢 Fixed that too; still queued')
+        out = self.watch(150, rc=1)
+        self.assertIn('active follow-up', out['reason']); self.assertFalse(self.torn_down())
+
+    def test_merge_watch_still_needs_a_finished_turn_grace_and_empty_prompt(self):
+        self.signoff(TERM, '🟢 Queued', age_min=120, complete=False)
+        self.assertIn('incomplete', self.watch(119.5, rc=1)['reason'])
+        self.signoff(TERM, '🟢 Queued', age_min=10)
+        self.assertIn('grace', self.watch(9.5, rc=1)['reason'])
+        self.signoff(TERM, '🟢 Queued', age_min=120)
+        self.screens[TERM] = dict(text='🟢 Queued\n\n❯ draft for later')
+        self.assertIn('pending input', self.watch(119.5, rc=1)['reason'])
+
+    def test_merge_watch_never_releases_a_tab_that_owes_jake_something(self):
+        for line, decisions in (('🤷 Merged; screenshot awaits Jake', False), ('🙏 Jake relaunches the driver', False),
+                                ('🟡 Queued; migration decision pending', False), ('⚠️ Merge unverified', False),
+                                ('🟢 Queued; ticket question open', True)):
+            with self.subTest(line=line):
+                self.signoff(TERM, line, age_min=120)
+                if decisions:
+                    path = self.transcripts[TERM][0]
+                    rows = [json.loads(r) for r in open(path)]
+                    rows[-1]['message']['content'][0]['text'] = '❖ Decisions\n  A Yes\n  B Drop it\n\n' + line
+                    with open(path, 'w') as out: out.write(''.join(json.dumps(r)+'\n' for r in rows))
+                    os.utime(path, (NOW-120*60, NOW-120*60))
+                self.assertIn('active follow-up', self.watch(119.5, rc=1)['reason'])
+                self.assertFalse(self.torn_down())
+
+    def test_merge_watch_does_not_release_sibling_tabs(self):
+        self.signoff(TERM, '🟢 Queued', age_min=120)
+        self.terminals.append(self.agent('t2')); self.signoff('t2', '🟢 Watching CI', age_min=120)
+        self.assertIn('t2', self.watch(119.5, rc=1)['reason'])
+
+    def test_merge_watch_releases_its_dormant_tab(self):
+        self.terminals.clear(); self.dormant(TERM, '🟢 Queued', age_min=120)
+        self.assertEqual(self.watch(119.5)['status'], 'reaped')
+
+    def test_watcher_needs_since_workspace_and_pr(self):
+        self.signoff(TERM, '🟢 Queued', age_min=120)
+        self.assertIn('watcher', self.targeted('--watcher-terminal', TERM, rc=1)['reason'])
+        self.assertIn('watcher', self.targeted('--watcher-terminal', TERM, '--watcher-since', '1', rc=1)['reason'])
+
     def test_check_needs_workspace(self):
         self.prepare()
         proc=subprocess.run([sys.executable,str(REAP),'--check'],env=self.env,capture_output=True)

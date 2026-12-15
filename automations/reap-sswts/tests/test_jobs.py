@@ -92,6 +92,15 @@ class JobsTest(unittest.TestCase):
             jobs.run_job(job_id)
             self.assertEqual(jobs.load(job_id)["status"], "reaped")
 
+    def test_watch_from_own_tab_names_that_tab_and_its_registration_time(self):
+        job = dict(self.job, repo="Acme/Example", pr=7, watch=True, watcher="own-tab", created=1234.5)
+        command = jobs.reap_command(job)
+        self.assertEqual(command[command.index("--watcher-terminal") + 1], "own-tab")
+        self.assertEqual(command[command.index("--watcher-since") + 1], "1234.5")
+        self.assertNotIn("--caller-terminal", command)
+        self.assertNotIn("--watcher-terminal", jobs.reap_command(dict(job, watcher=None)))
+        self.assertEqual(jobs.identity(job), jobs.identity(dict(job, watcher=None)))
+
     def test_permanent_blocker_is_reported_without_retry(self):
         job_id = self.enqueue()
         with mock.patch.object(jobs, "run", return_value=output(jobs.result("blocked", "HEAD changed"), 1)) as run:

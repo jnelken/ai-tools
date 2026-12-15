@@ -863,6 +863,13 @@ Automatic cleanup waits for the configured idle grace and a clean worktree whose
 exact HEAD is carried by a confirmed merge. The handoff marker can close just the old
 tab. A root checkout or an unknown state never authorizes workspace removal.
 
+Every agent tab must otherwise end on a reapable sign-off (⛏️). The one exception is a
+merge watch submitted with `--current`: it records its tab, and after the merge a 🟢, ⏳ or 🏁
+sign-off on that tab no longer holds it, if the reply has no `❖ Decisions` block and
+nothing was typed into it since the watch was registered. It
+still needs a finished turn, the idle grace and an empty prompt, and sibling tabs get no
+exemption.
+
 Enable both on each owning Mac after installing ai-tools:
 
 ```sh
