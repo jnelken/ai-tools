@@ -34,7 +34,7 @@ class InstallerTests(unittest.TestCase):
         shutil.copy2(ROOT / 'bin/install-codex-skills', self.author / 'bin/install-codex-skills')
         for name in ('self-destruct', 'handoff', 'close-out', 'pick-up',
                      'instruction-profile-maintenance', 'post-pr', 'resolve-conflict',
-                     'tighten', 'validate', 'ui-hygiene', 'session-audit'):
+                     'tighten', 'validate', 'ui-hygiene', 'session-audit', 'ux-review'):
             shutil.copytree(ROOT / 'skills' / name, self.author / 'skills' / name)
         for directory in ('agents', 'commands', 'automations/reap-sswts'):
             shutil.copytree(ROOT / directory, self.author / directory)
