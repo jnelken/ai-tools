@@ -670,15 +670,15 @@ The team's `#pr-review` capacity is limited, so `/post-pr` no longer posts a fin
 the moment review and CI pass. It appends one line to `~/.claude/state/pr-review-queue.jsonl`
 (`url`, `repo`, `pr`, the finished Slack `text`, `headSha`, `autoMerge`, `queuedAt`) and the
 PR **stays draft and unbadged**. `flush.py` releases the queue on window boundaries: each PR
-still gets its own message (`<url|[api][hygiene] title>`, unfurl off), all of a window's
-messages go out together, and only after a real post does it append
+still gets its own message (`<url|[api][hygiene] title>`, unfurl off, never a second PR link),
+all of a window's messages go out together, and only after a real post does it append
 `pr-review-posted.jsonl`, badge the body, `gh pr ready` and `gh pr merge --auto`. No model calls.
 
 `Concentro-Inc/internal-tools` PRs no longer use this queue: `/post-pr` undrafts them and
 enqueues them straight into the merge queue (below), and `merge_batch.py` posts each one to
 `#pr-review` **after** it merges, with `flush.py --post-merged <PR_URL> [--note TEXT]
-[--landed]`. That mode posts one message immediately (`<url|[tools] title>`, plus the note,
-`Merged in rollup <url|#N>` for a rollup member), records the PR in `pr-review-posted.jsonl`
+[--landed]`. That mode posts one message immediately (`<url|[tools] title>`) and, when there is
+a note (`Merged in rollup <url|#N>` for a rollup member), posts it as a thread reply, records the PR in `pr-review-posted.jsonl`
 (`mergedPost: true`, which is also its dedup) and does not badge, undraft or touch the queue.
 Exit 0 means posted or already posted, 1 means retry later (not merged yet, gh or Slack
 failed), 2 means refused for good (not an internal-tools PR, base not `main`). `--landed`
@@ -748,21 +748,22 @@ in the same window, since both flushers fire at the same boundary. `--only` skip
 `--force` keeps it. A failed sibling lookup requeues the entry until its hold would have run out,
 then posts it without the sibling line.
 
-Each PR still gets its own message; a paired one gets a second line, and the log a `paired …`
-line. Within one flush a ticket's PRs post together, api before woodrow:
+**One PR per Slack message, dependents in the thread** (Jake, 2026-12-15: two PRs in one message
+confused reviewers). The message body is only the PR's own link. A PR that depends on a sibling
+replies in the thread of the sibling it must be approved and merged after, so the thread reads
+in merge order: api first (top-level), then woodrow, then folio-platform (then PR number). The log
+gets a `paired …` line. Within one flush a ticket's PRs post together in that order:
 
 ```
 <api url|[api] Let workspace admins archive record-type memory rules (CON-4458)>
-UI follow-up: <woodrow url|woodrow #1968>, merge after this one
-
-<woodrow url|[ui] Show edit and archive on record-type memory rules for admins (CON-4458)>
-Merges after <api url|api #1770>
+  └─ thread: <woodrow url|[ui] Show edit and archive on record-type memory rules for admins (CON-4458)>
 ```
 
-Any pair involving folio-platform, a ticket in three repos, or two PRs in the sibling repo gets
-`Sibling: <url|folio-platform #N>, …` instead, with no merge-order claim. Siblings posted in an
-earlier window are still listed, for reviewers who arrive later. internal-tools and personal
-repos are never paired.
+The flusher records each message's `ts` in `pr-review-posted.jsonl` (`slackTs`, plus `threadTs`
+for a reply), so a sibling posted in a later window still replies in the first one's thread. A
+sibling with no recorded `ts` (posted before this change, or still only queued on the other
+machine) can't be threaded: the PR posts top-level. A native-stack sequel replies in its
+parent's thread the same way. internal-tools and personal repos are never paired.
 
 **Deferred PRs.** `#pr-review` is over capacity, so a PR that fixes no bug and ships no feature
 (docs, tests, refactors, lint, CI, dependencies, copy) waits for the 4 PM ET weekday release,
@@ -784,8 +785,8 @@ it goes out on the next window like any other entry, with these differences:
   pending holds it to the next window; failing holds it and logs
   `!!! <repo>#N deferred bundle held at release: CHECKS FAILING (…)`.
 - The sibling hold still applies, counted from `releaseAt` rather than `queuedAt`.
-- Its message keeps the usual first line, plus `Also includes: <url|#N>, <url|#M>` listing the
-  sub-PRs merged into its branch.
+- Its message stays just its link. Each sub-PR merged into its branch gets its own thread reply
+  (`Includes <url|#N>`), oldest first, so no message links two PRs.
 - The badge edit removes `<!-- pr-review-deferred -->` along with `<!-- pr-review-queued -->`.
 
 `--force` keeps the release hold; `--only` skips it (the checks gate still applies).

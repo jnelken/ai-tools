@@ -31,15 +31,18 @@ Order, per run (all under one flock):
      adds at enqueue) or in progress (neither). An entry with an in-progress
      sibling is held in the queue until the sibling is queued or posted, or
      siblingHoldMin minutes (default 60) after its queuedAt; then it posts
-     alone. Every paired message gets a second line naming its siblings.
+     alone. A message never links a second PR: siblings post in merge order
+     (api, woodrow, folio-platform), and each one after the first replies in
+     the thread of the first one that posted. A native-stack sequel replies in
+     its parent's thread when the parent was posted with a recorded ts.
   2c. Deferred entries ("defer": true, set by /post-pr for a PR that fixes no
      bug and ships no feature) are held, with no gh call, until "releaseAt"
      (the next weekday deferReleaseAt in deferTz, default 16:00
      America/New_York). Sub-PRs merge into a deferred bundle while it waits,
      so its head moving is expected and never drops it; instead it releases
      only when `gh pr checks` is all green on the current head (pending: held
-     to the next window; failing: held and logged loudly). Its message gets an
-     "Also includes:" line listing the sub-PRs merged into it.
+     to the next window; failing: held and logged loudly). It gets one
+     thread reply per sub-PR merged into it ("Includes <url|#N>").
   3. Post each survivor with chat.postMessage, in queued order, except that
      same-ticket entries post together, api before woodrow.
   4. On ok, append to pr-review-posted.jsonl immediately.
@@ -416,6 +419,13 @@ def posted_urls():
     return urls
 
 
+def slack_roots():
+    """url -> ts of the thread root a dependent PR replies under, for every PR
+    posted with a recorded message ts (older records carry none)."""
+    return {r["url"]: r.get("threadTs") or r["slackTs"]
+            for r in json_records(POSTED) if r.get("url") and r.get("slackTs")}
+
+
 # --- GitHub ------------------------------------------------------------------
 
 _default_branch = {}
@@ -631,24 +641,20 @@ def checks_gate(e):
     return "post", None
 
 
-def also_includes(e, pr):
-    """The "Also includes:" line for a deferred bundle: the sub-PRs merged into
-    its head branch, oldest first. None when there are none; raises
-    RuntimeError when gh fails."""
+def included_prs(e, pr):
+    """The sub-PRs merged into a deferred bundle's head branch, oldest first
+    (empty when there are none); raises RuntimeError when gh fails."""
     head = pr.get("headRefName")
     if not head:
-        return None
+        return []
     res = run("gh", "pr", "list", "--repo", e["repo"], "--base", head, "--state", "merged",
               "--json", "number,url", "--limit", "100")
     if res is None or res.returncode != 0:
         raise RuntimeError(f"gh pr list --base {head}: {err(res)}")
     try:
-        subs = sorted(json.loads(res.stdout), key=lambda p: p["number"])
+        return sorted(json.loads(res.stdout), key=lambda p: p["number"])
     except (json.JSONDecodeError, KeyError, TypeError):
         raise RuntimeError(f"gh pr list --base {head}: bad JSON")
-    if not subs:
-        return None
-    return "Also includes: " + ", ".join(f"<{p['url']}|#{p['number']}>" for p in subs)
 
 
 def badge(url):
@@ -843,13 +849,20 @@ def post_merged(url, note, landed, channel):
     if token is None:
         log(f"post-merged retry {url}: no Slack token ({token_err})")
         return 1
-    text = f"<{url}|[tools] {title}>" + (f"\n{note}" if note else "")
-    perr = post(token, channel, text)
+    text = f"<{url}|[tools] {title}>"
+    perr, ts = post(token, channel, text)
     if perr:
         log(f"post-merged retry {url}: post failed ({perr})")
         return 1
-    append_lines(POSTED, [{"url": url, "repo": "Concentro-Inc/internal-tools", "pr": int(match.group(1)),
-                            "postedAt": iso(time.time()), "mergedPost": True}], sync=True)
+    record = {"url": url, "repo": "Concentro-Inc/internal-tools", "pr": int(match.group(1)),
+              "postedAt": iso(time.time()), "mergedPost": True}
+    if ts:
+        record["slackTs"] = ts
+    append_lines(POSTED, [record], sync=True)
+    if note and ts:  # the note links a second PR (the rollup): it goes in the thread, never the message
+        nerr, _ = post(token, channel, note, thread_ts=ts)
+        if nerr:
+            log(f"post-merged {url}: thread note failed ({nerr})")
     log(f"post-merged {url}: posted to {channel}")
     return 0
 
@@ -910,15 +923,18 @@ def sib_label(s):
     return f"{s['name']}#{s['number']}"
 
 
-def sibling_line(name, sibs):
-    """The message's second line, or None. Merge order is only claimed for a
-    lone api/woodrow pair: api first, the UI follow-up after."""
-    if not sibs:
-        return None
-    links = [f"<{s['url']}|{s['name']} #{s['number']}>" for s in sibs]
-    if len(sibs) == 1 and {name, sibs[0]["name"]} == {"api", "woodrow"}:
-        return f"UI follow-up: {links[0]}, merge after this one" if name == "api" else f"Merges after {links[0]}"
-    return "Sibling: " + ", ".join(links)
+def sib_before(name, number, s):
+    """True when sibling `s` must be approved and merged before this PR: api,
+    then woodrow, then folio-platform, then PR number."""
+    return (SIBLING_REPOS.index(s["name"]), s["number"]) < (SIBLING_REPOS.index(name), number)
+
+
+def thread_note(name, number, sibs):
+    """One line for --siblings: where this PR's message goes. Never part of the message."""
+    before = [s for s in sibs if sib_before(name, number, s)]
+    if not before:
+        return "top-level message; PRs that depend on it reply in its thread"
+    return "reply in the thread of " + ", then ".join(f"{s['name']} #{s['number']} ({s['url']})" for s in before)
 
 
 class Pairing:
@@ -928,6 +944,8 @@ class Pairing:
         self.posted, self.local_queued = posted, local_queued
         self.hold, self.now, self.hold_min = hold, now, hold_min
         self.cfg = cfg or {}
+        self.deps = {}  # url -> sibling PR urls that must merge before it (thread parents)
+        self.replies = {}  # url -> thread replies to post under its message
 
     def hold_start(self, e):
         """queuedAt, or for a deferred entry its release, so the sibling hold
@@ -963,7 +981,8 @@ class Pairing:
             return "hold", f"held for sibling {', '.join(sib_label(s) for s in waiting)} (until {until})"
         why = "" if not waiting else " (--only, no hold)" if not self.hold else " (hold expired)"
         log(f"paired {label(e)} with {states}{why}")
-        return "post", f"{text}\n{sibling_line(scope[0], sibs)}"
+        self.deps[e["url"]] = [s["url"] for s in sibs if sib_before(scope[0], e["pr"], s)]
+        return "post", text
 
 
 def post_order(ready):
@@ -990,11 +1009,14 @@ def slack_token():
     return res.stdout.strip(), None
 
 
-def post(token, channel, text):
-    """None on success, else the error."""
-    payload = json.dumps({
-        "channel": channel, "text": text, "unfurl_links": False, "unfurl_media": False,
-    }).encode("utf-8")
+def post(token, channel, text, thread_ts=None):
+    """(None, ts) on success, else (error, None). One message never carries more
+    than one PR link: a dependent PR is a reply in the thread of the PR it must
+    merge after, so pass that thread's root ts as thread_ts."""
+    fields = {"channel": channel, "text": text, "unfurl_links": False, "unfurl_media": False}
+    if thread_ts:
+        fields["thread_ts"] = thread_ts
+    payload = json.dumps(fields).encode("utf-8")
     req = urllib.request.Request(
         f"{SLACK_API}/chat.postMessage", data=payload, method="POST",
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=utf-8"},
@@ -1003,8 +1025,10 @@ def post(token, channel, text):
         with urllib.request.urlopen(req, timeout=30) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, ValueError) as x:
-        return f"http: {x}"
-    return None if body.get("ok") else f"slack: {body.get('error', 'not ok')}"
+        return f"http: {x}", None
+    if not body.get("ok"):
+        return f"slack: {body.get('error', 'not ok')}", None
+    return None, body.get("ts")
 
 
 # --- Flush -------------------------------------------------------------------
@@ -1035,7 +1059,8 @@ def decide(e, posted, pair):
     """(verdict, pr, text_or_reason): verdict is post, drop, requeue or hold.
     A deferred entry is held until its release (unless --only), then must
     pass revalidation, green checks on its current head and the sibling
-    hold, and gets its "Also includes:" line. Everything else is unchanged."""
+    hold, and gets one "Includes" thread reply per merged sub-PR. Everything
+    else is unchanged."""
     deferred = bool(e.get("defer"))
     if deferred and pair.hold:
         at = release_epoch(e, pair.cfg)
@@ -1058,11 +1083,10 @@ def decide(e, posted, pair):
         return verdict, None, text
     if deferred:
         try:
-            line = also_includes(e, pr)
+            subs = included_prs(e, pr)
         except RuntimeError as x:
             return "requeue", None, f"sub-PR lookup failed ({x})"
-        if line:
-            text = f"{text}\n{line}"
+        pair.replies[e["url"]] = [f"Includes <{p['url']}|#{p['number']}>" for p in subs]
     return "post", pr, text
 
 
@@ -1088,6 +1112,10 @@ def dry_run(only, channel):
             log(f"DRY would {verdict} {label(e)}: {why}")
     for e, text, method in post_order(ready):
         log(f"DRY would post {label(e)} to {channel}: {text!r} automerge={method}")
+        for r in pair.replies.get(e["url"], []):
+            log(f"DRY   thread reply: {r!r}")
+        if pair.deps.get(e["url"]):
+            log(f"DRY   thread under: {', '.join(pair.deps[e['url']])}")
     return 0
 
 
@@ -1111,9 +1139,9 @@ def show_siblings(url):
         return 1
     for s in sibs:
         print(f"sibling {sib_label(s)} {s['state']} {s['url']}")
-    line = sibling_line(name, sibs)
     print("message:")
-    print(e["text"] + (f"\n{line}" if line else ""))
+    print(e["text"])
+    print("placement: " + thread_note(name, pr["number"], sibs))
     return 0
 
 
@@ -1209,6 +1237,7 @@ def flush(only, channel):
             log(f"channel override: posting to {channel}, not #pr-review")
         posted = posted_urls()
         pair = pairing(local, posted, hold=not only)
+        roots = slack_roots()  # url -> ts of the message whose thread a dependent PR replies in
 
         def settle(e, back):
             if back:
@@ -1265,13 +1294,21 @@ def flush(only, channel):
                     except RuntimeError as x:
                         # Preserve ordinary PR behavior when this optional lookup fails.
                         log(f"stack lookup pending {label(e)}: {x}; trying plain auto-merge")
-                perr = post(token, channel, text)
+                parents = ([f"https://github.com/{e['repo']}/pull/{stack['parent']}"]
+                           if stack and stack["member"] and stack["parent"] is not None else [])
+                thread_ts = next((roots[u] for u in pair.deps.get(e["url"], []) + parents if u in roots), None)
+                perr, ts = post(token, channel, text, thread_ts)
                 if perr:
                     log(f"requeued {label(e)}: post failed ({perr})")
                     keep.append(e)
                     continue
                 posted_record = {"url": e["url"], "repo": e.get("repo"), "pr": e.get("pr"),
                                  "postedAt": iso(time.time())}
+                if ts:
+                    posted_record["slackTs"] = ts
+                    roots[e["url"]] = thread_ts or ts
+                    if thread_ts:
+                        posted_record["threadTs"] = thread_ts
                 if e.get("defer"):
                     posted_record["defer"] = True  # a bundle's marker is removed by the badge; keep the fact
                 if is_internal_tools(e):
@@ -1284,6 +1321,10 @@ def flush(only, channel):
                 append_lines(POSTED, [posted_record], sync=is_internal_tools(e) or "stackHold" in posted_record)
                 posted.add(e["url"])
                 ok_urls.add(e["url"])
+                for reply in pair.replies.get(e["url"], []) if ts else []:
+                    rerr, _ = post(token, channel, reply, thread_ts=thread_ts or ts)
+                    if rerr:
+                        log(f"thread reply for {label(e)} failed ({rerr}): {reply}")
                 if is_internal_tools(e):
                     log(f"posted {label(e)}: internal-tools merge handoff pending")
                 else:
@@ -1328,7 +1369,7 @@ def main():
                     help="print the next deferred release after ISO (default now), as UTC; writes nothing")
     ap.add_argument("--post-merged", metavar="URL",
                     help="post an already-merged internal-tools PR to #pr-review now (merge_batch.py calls this)")
-    ap.add_argument("--note", default="", help="second line of a --post-merged message")
+    ap.add_argument("--note", default="", help="thread reply under a --post-merged message")
     ap.add_argument("--landed", action="store_true", help="--post-merged also accepts a CLOSED PR whose commits merge_batch verified on main")
     ap.add_argument("--defer-plan", metavar="URL",
                     help="print the release time and today's deferred bundle for URL's repo, as JSON; writes nothing")

@@ -201,11 +201,13 @@ class Slack(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         srv = self.server
-        srv.requests.append({"auth": self.headers["Authorization"], **body})
+        srv.counter += 1
+        ts = f"1000.{srv.counter:06d}"
+        srv.requests.append({"auth": self.headers["Authorization"], **body, "ts": ts})
         with open(os.path.join(srv.fake, "events"), "a") as f:
             f.write(f"post {body['text']}\n")
         ok = body["text"] not in srv.fail_texts
-        out = json.dumps({"ok": ok, **({} if ok else {"error": "rate_limited"})}).encode()
+        out = json.dumps({"ok": ok, **({"ts": ts} if ok else {"error": "rate_limited"})}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -243,6 +245,7 @@ class Harness(unittest.TestCase):
 
         self.srv = http.server.HTTPServer(("127.0.0.1", 0), Slack)
         self.srv.requests, self.srv.fake, self.srv.fail_texts = [], self.fake, set()
+        self.srv.counter = 0
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def tearDown(self):
@@ -306,6 +309,11 @@ class Harness(unittest.TestCase):
 
     def posted_texts(self):
         return [r["text"] for r in self.srv.requests]
+
+    def threads(self):
+        """[(text, parent text or None)] in post order: where each message went."""
+        by_ts = {r["ts"]: r["text"] for r in self.srv.requests}
+        return [(r["text"], by_ts.get(r.get("thread_ts"))) for r in self.srv.requests]
 
 class FlushTest(Harness):
     def test_boundary_tick_prunes_holds_for_finished_prs_only(self):
@@ -935,14 +943,25 @@ class SiblingTest(Harness):
         self.enqueue(self.centry(API))
         self.flush()
         self.assertEqual(self.posted_texts(),
-                         [self.text(API) + f"\nUI follow-up: <{UI}|woodrow #1968>, merge after this one"])
+                         [self.text(API)])
         self.assertIn("paired Concentro-Inc/api#1770 with woodrow#1968 queued", self.out)
 
     def test_releases_when_sibling_already_posted(self):
         self.prs[API]["body"] += f"\n\n---\n{BADGE}\n"
         self.enqueue(self.centry(UI))
         self.flush()
-        self.assertEqual(self.posted_texts(), [self.text(UI) + f"\nMerges after <{API}|api #1770>"])
+        self.assertEqual(self.threads(), [(self.text(UI), None)])  # api has no recorded ts: can't thread
+
+    def test_dependent_replies_in_the_thread_of_a_sibling_posted_earlier(self):
+        self.prs[API]["body"] += f"\n\n---\n{BADGE}\n"
+        with open(self.posted, "w") as f:
+            f.write(json.dumps({"url": API, "repo": "Concentro-Inc/api", "pr": 1770, "slackTs": "555.001"}) + "\n")
+        self.enqueue(self.centry(UI))
+        self.flush()
+        self.assertEqual(self.srv.requests[0]["thread_ts"], "555.001")
+        self.assertEqual(self.posted_texts(), [self.text(UI)])
+        rec = self.lines(self.posted)[-1]
+        self.assertEqual((rec["threadTs"], bool(rec["slackTs"])), ("555.001", True))
 
     def test_badge_wins_over_stale_marker(self):
         self.prs[API]["body"] += f"\n\n{MARKER}\n\n---\n{BADGE}\n"
@@ -953,10 +972,9 @@ class SiblingTest(Harness):
     def test_both_queued_here_post_together_api_first(self):
         self.enqueue(self.centry(UI, queued_min=1), self.centry(API, queued_min=2))
         self.flush()
-        self.assertEqual(self.posted_texts(), [
-            self.text(API) + f"\nUI follow-up: <{UI}|woodrow #1968>, merge after this one",
-            self.text(UI) + f"\nMerges after <{API}|api #1770>",
-        ])
+        self.assertEqual(self.threads(), [(self.text(API), None), (self.text(UI), self.text(API))])
+        recs = self.lines(self.posted)
+        self.assertEqual(recs[1]["threadTs"], recs[0]["slackTs"])
         self.assertEqual(self.queued_urls(), [])
 
     def test_hold_expires_after_sibling_hold_min(self):
@@ -967,7 +985,7 @@ class SiblingTest(Harness):
         self.assertIn("(until ", self.out)
         self.flush(now=T0 + 21 * 60)  # 10:21: 31 min in
         self.assertEqual(self.posted_texts(),
-                         [self.text(API) + f"\nUI follow-up: <{UI}|woodrow #1968>, merge after this one"])
+                         [self.text(API)])
         self.assertIn("woodrow#1968 in progress (hold expired)", self.out)
 
     def test_unparseable_queued_at_does_not_hold(self):
@@ -997,7 +1015,7 @@ class SiblingTest(Harness):
         self.enqueue(self.centry(API))
         self.flush("--only", API)
         self.assertEqual(self.posted_texts(),
-                         [self.text(API) + f"\nUI follow-up: <{UI}|woodrow #1968>, merge after this one"])
+                         [self.text(API)])
         self.assertIn("(--only, no hold)", self.out)
 
     def test_only_sees_sibling_queued_on_this_machine(self):
@@ -1020,31 +1038,29 @@ class SiblingTest(Harness):
 
     # -- message text --
 
-    def test_folio_platform_pair_uses_sibling_line(self):
+    def test_folio_platform_pair_posts_api_as_root(self):
         self.prs.pop(UI)
         self.add(PLAT, "Platform side (CON-4458)", body=f"x\n\n{MARKER}\n")
         self.enqueue(self.centry(API))
         self.flush()
-        self.assertEqual(self.posted_texts(), [self.text(API) + f"\nSibling: <{PLAT}|folio-platform #50>"])
+        self.assertEqual(self.threads(), [(self.text(API), None)])  # api merges first: it is the root
 
-    def test_three_repos_list_every_sibling(self):
+    def test_three_repos_thread_in_merge_order_under_the_first(self):
         self.add(PLAT, "Platform side (CON-4458)")
         self.enqueue(self.centry(API), self.centry(UI, queued_min=1), self.centry(PLAT, queued_min=2))
         self.flush()
-        self.assertEqual(self.posted_texts(), [
-            self.text(API) + f"\nSibling: <{UI}|woodrow #1968>, <{PLAT}|folio-platform #50>",
-            self.text(UI) + f"\nSibling: <{API}|api #1770>, <{PLAT}|folio-platform #50>",
-            self.text(PLAT) + f"\nSibling: <{API}|api #1770>, <{UI}|woodrow #1968>",
+        self.assertEqual(self.threads(), [
+            (self.text(API), None), (self.text(UI), self.text(API)), (self.text(PLAT), self.text(API)),
         ])
+        self.assertTrue(all(t.count("github.com") == 1 for t in self.posted_texts()))
 
-    def test_two_prs_in_sibling_repo_make_no_merge_order_claim(self):
+    def test_two_prs_in_sibling_repo_never_share_a_message(self):
         ui2 = "https://github.com/Concentro-Inc/woodrow/pull/1969"
         self.add(ui2, "More UI (CON-4458)", body=MARKER)
         self.prs[UI]["body"] = MARKER
         self.enqueue(self.centry(API))
         self.flush()
-        self.assertEqual(self.posted_texts(),
-                         [self.text(API) + f"\nSibling: <{UI}|woodrow #1968>, <{ui2}|woodrow #1969>"])
+        self.assertEqual(self.threads(), [(self.text(API), None)])
 
     # -- marker --
 
@@ -1078,7 +1094,8 @@ class SiblingTest(Harness):
         self.prs[UI]["body"] = MARKER
         self.enqueue(self.centry(API))
         self.flush("--dry-run")
-        self.assertIn(repr(self.text(API) + f"\nUI follow-up: <{UI}|woodrow #1968>, merge after this one"), self.out)
+        self.assertIn(repr(self.text(API)), self.out)
+        self.assertNotIn("UI follow-up", self.out)
 
     def test_sibling_hold_starts_at_release(self):
         # Queued 10h before release; the 60-minute sibling hold runs from the release, not queuedAt.
@@ -1091,7 +1108,8 @@ class SiblingTest(Harness):
     def test_siblings_flag_reports_and_writes_nothing(self):
         out = self.flush("--siblings", UI)
         self.assertIn("sibling api#1770 in progress " + API, out)
-        self.assertIn(self.text(UI) + f"\nMerges after <{API}|api #1770>", out)
+        self.assertIn(self.text(UI), out)
+        self.assertIn(f"placement: reply in the thread of api #1770 ({API})", out)
         self.assertFalse(os.path.exists(self.queue))
         self.assertFalse(any(e.startswith(("badge", "ready", "merge")) for e in self.events()))
 
@@ -1119,9 +1137,10 @@ class PostMergedTest(Harness):
     def post_merged(self, *args, url=M, expect=0):
         return self.flush("--post-merged", url, *args, expect=expect)
 
-    def test_posts_the_merged_pr_once_with_its_note_and_records_it(self):
+    def test_posts_the_merged_pr_once_with_its_note_in_the_thread_and_records_it(self):
         self.post_merged("--note", "Merged in rollup <x|#8>")
-        self.assertEqual(self.posted_texts(), [f"<{M}|[tools] Fix the thing (CON-1)>\nMerged in rollup <x|#8>"])
+        self.assertEqual(self.threads(), [(f"<{M}|[tools] Fix the thing (CON-1)>", None),
+                                          ("Merged in rollup <x|#8>", f"<{M}|[tools] Fix the thing (CON-1)>")])
         self.assertEqual(self.srv.requests[0]["channel"], "C0APAAD3PP0")
         [rec] = self.lines(self.posted)
         self.assertEqual((rec["url"], rec["pr"], rec["mergedPost"]), (M, 9, True))
@@ -1130,7 +1149,7 @@ class PostMergedTest(Harness):
         self.assertEqual(self.lines(self.queue), [])
         self.assertEqual(self.lines(self.handoff), [])
         self.post_merged()
-        self.assertEqual(len(self.srv.requests), 1)  # already posted: exit 0, no second message
+        self.assertEqual(len(self.srv.requests), 2)  # already posted: exit 0, nothing new
         self.assertIn("already in pr-review-posted.jsonl", self.out)
 
     def test_without_a_note_the_message_is_one_line(self):
@@ -1326,8 +1345,11 @@ class DeferTest(Harness):
         self.sub(6, state="OPEN")  # not merged in yet: not included
         self.enqueue(self.deferred())
         self.flush()
-        self.assertEqual(self.posted_texts(),
-                         [f"<{A}|[api] PR 1>\nAlso includes: <{SUB(4)}|#4>, <{SUB(5)}|#5>"])
+        self.assertEqual(self.threads(), [
+            (f"<{A}|[api] PR 1>", None),
+            (f"Includes <{SUB(4)}|#4>", f"<{A}|[api] PR 1>"),
+            (f"Includes <{SUB(5)}|#5>", f"<{A}|[api] PR 1>"),
+        ])
         self.assertIn(f"list {REPO} base=docs-bundle MERGED", self.events())
 
     def test_sub_pr_lookup_failure_requeues(self):
