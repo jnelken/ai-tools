@@ -5,7 +5,7 @@
 # Lives in ai-tools (skills/agenton); ~/dotfiles/zsh/lib/45-agenton.zsh sources it
 # from the deploy clone. Edit it in the dev checkout, never via ~/.ai-tools.
 #
-#   agenton [MINUTES]   disable lid sleep for N minutes (default 5), then restore
+#   agenton [MINUTES]   disable lid sleep for N minutes (default 15), then restore
 #   agentoff            restore normal sleep immediately
 #   AGENTON_IDLE_MINUTES=N  sleep early after N idle minutes (default 3, 0 = off)
 #   agentlog [N]        tail the last N lines of the log (default 60)
@@ -202,7 +202,7 @@ _agenton_abort() {
 }
 
 agent_timed() {
-    local MINUTES=${1:-5}
+    local MINUTES=${1:-15}
     # End time comes from the clock, not a decrementing counter, so the
     # timer can't run long if the machine dozes anyway.
     local END_TS=$(( $(date +%s) + MINUTES * 60 ))
