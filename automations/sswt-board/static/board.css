@@ -190,7 +190,7 @@ a { color: inherit; }
 .replybox { display: flex; align-items: flex-end; gap: 6px; margin-bottom: 4px; } /* Send keeps its own height, like the Decisions Send */
 .reply-input { flex: 1 1 auto; min-width: 0; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 3px 8px; resize: vertical; min-height: 3.2em; max-height: 14em; line-height: 1.35; }
 .reply-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.sendbar { display: flex; align-items: center; gap: 6px; }
+.sendbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .sendbar .hint { flex: 1 1 auto; font-size: 11px; color: var(--muted); }
 .acts { position: relative; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; container-type: inline-size; }
 .ph + .acts { flex-wrap: nowrap; } /* the pane's action row stays one row (pane.js fitActs) */

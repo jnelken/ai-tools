@@ -6,6 +6,53 @@
   const h = SB.h;
   const P = (SB.pane = { confirm: null, result: null, busy: false, drafts: {}, answered: {}, debugOpen: false });
 
+  // Unsent work survives a reload: reply drafts and letter picks are kept in this browser's
+  // localStorage (a draft belongs to the tab it was typed in, so it is not a server pref), each with the
+  // time it last changed, and dropped after a week. A pick only applies while its Decisions block is
+  // the same one (picks() checks the hash).
+  const DRAFT_KEY = "sswt-board-drafts", KEEP_MS = 7 * 864e5;
+  P.stamps = { drafts: {}, picks: {} };
+  let saved = "";
+
+  function restore() {
+    let o = null;
+    try { o = JSON.parse(SB.store.get(DRAFT_KEY) || "null"); } catch (e) { o = null; }
+    const now = Date.now(), fresh = (v) => v && typeof v === "object" && now - (v.at || 0) < KEEP_MS;
+    for (const [id, d] of Object.entries((o && o.drafts) || {})) {
+      if (fresh(d) && typeof d.text === "string" && d.text) { P.drafts[id] = d.text; P.stamps.drafts[id] = { v: d.text, at: d.at }; }
+    }
+    for (const [id, p] of Object.entries((o && o.picks) || {})) {
+      if (fresh(p) && p.hash && p.sel && typeof p.sel === "object") { SB.picks[id] = { hash: p.hash, sel: p.sel }; P.stamps.picks[id] = { v: JSON.stringify(SB.picks[id]), at: p.at }; }
+    }
+  }
+
+  restore();
+
+  P.persist = function () {
+    const now = Date.now(), out = { drafts: {}, picks: {} };
+    const stamp = (kind, id, value) => {
+      const prev = P.stamps[kind][id];
+      return prev && prev.v === value ? prev : { v: value, at: now };
+    };
+    const stamps = { drafts: {}, picks: {} };
+    for (const [id, text] of Object.entries(P.drafts)) {
+      if (!text) continue;
+      const st = stamp("drafts", id, text);
+      stamps.drafts[id] = st;
+      out.drafts[id] = { text, at: st.at };
+    }
+    for (const [id, p] of Object.entries(SB.picks)) {
+      if (!p || !Object.values(p.sel || {}).some((l) => l && l.length)) continue;
+      const v = JSON.stringify(p);
+      const st = stamp("picks", id, v);
+      stamps.picks[id] = st;
+      out.picks[id] = { hash: p.hash, sel: p.sel, at: st.at };
+    }
+    P.stamps = stamps;
+    const json = JSON.stringify(out);
+    if (json !== saved) { saved = json; SB.store.set(DRAFT_KEY, json); }
+  };
+
   // A decision (or Next's go) that was sent stays answered for as long as the card still shows the
   // same block; a new reply from the session changes the hash and it clears itself.
   function answeredOf(c) {
@@ -36,6 +83,12 @@
     const c = SB.card(SB.selected);
     const qi = questions(c).findIndex((q) => q.opts.some((o) => o.letter === letter));
     if (qi >= 0) { SB.sections.show(c, "decisions"); P.toggle(c, qi, letter); }
+  };
+
+  P.clearPicks = function (c) {
+    if (answeredOf(c)) return;
+    picks(c).sel = {};
+    P.render();
   };
 
   P.go = function (c) {
@@ -158,7 +211,7 @@
     const dialog = c.state === "blocked" && !!c.ask_user, idle = !c.state || c.state === "idle" || dialog;  // a question dialog takes a typed answer
     const input = h("textarea", { id: "reply-text", class: "reply-input", rows: "3", maxlength: "2000", autocomplete: "off", spellcheck: "true",
       placeholder: "Reply to " + (c.agent || "the agent") + "…", disabled: ro, "aria-label": "Reply to this session" }, P.drafts[c.id] || "");
-    input.addEventListener("input", () => { P.drafts[c.id] = input.value; });
+    input.addEventListener("input", () => { P.drafts[c.id] = input.value; P.persist(); });
     input.addEventListener("keydown", (e) => {  // Enter sends; Shift+Enter adds a line
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); P.sendReply(c); }
       else if (e.key === "Escape") input.blur();
@@ -221,6 +274,7 @@
         h("span", { class: "hint" }, `Sent ${(done.letters || []).join(" ")} · stale until the session replies`), answeredReset(c))
       : h("div", { class: "sendbar" },
         h("span", { class: "hint" }, ro ? "Read-only here" : "Type a letter to pick · Enter sends · Esc closes"),
+        h("button", { type: "button", class: "btn", disabled: ro || !reply.length, onclick: () => P.clearPicks(c) }, "Clear selection"),
         h("button", { type: "button", class: "btn", "data-enter": "send", disabled: ro, onclick: () => P.go(c) }, "go"),
         h("button", { type: "button", class: "btn primary", disabled: ro || !reply.length || P.busy, onclick: P.send },
           "Send ", h("span", { class: "mono" }, reply.join(" ") || "…"))));
@@ -250,6 +304,7 @@
   }
 
   P.render = function () {
+    P.persist();
     const pane = document.getElementById("pane");
     const c = SB.card(SB.selected);
     if (!c) { pane.hidden = true; pane.replaceChildren(); return; }
