@@ -14,6 +14,12 @@ ln -s ~/.ai-tools/automations/<name>/<plist>.plist ~/Library/LaunchAgents/
 launchctl load ~/Library/LaunchAgents/<plist>.plist
 ```
 
+**Named trampoline (hard rule):** `ProgramArguments[0]` must be
+`~/.local/libexec/jake-agents/<short-name>`, never `python3`/`bash`/`node`/`uv`.
+Add the agent to `dotfiles/libexec/jake-agents/manifest.json`, run
+`sync-jake-agents.sh`, then point the plist at the trampoline. See
+`~/.claude/instructions/launchd-named-agents.md`.
+
 Each automation keeps its own `logs/` locally under `~/.claude/automations/<name>/logs/`
 — a real directory outside the deploy clone, which is why it's runtime output and never
 makes the deploy clone dirty.

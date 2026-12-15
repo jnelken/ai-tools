@@ -15,8 +15,7 @@
 	<string>Background</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/opt/homebrew/bin/python3</string>
-		<string>/Users/jake/.claude/automations/advance-roadmap/scheduler.py</string>
+		<string>/Users/jake/.local/libexec/jake-agents/advance-roadmap-shadow</string>
 	</array>
 	<key>RunAtLoad</key>
 	<false/>
