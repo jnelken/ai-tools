@@ -71,9 +71,14 @@ class Reply(unittest.TestCase):
         self.assertIn("T1", cmds[0])
 
     def test_refuses_unsafe_or_empty_text(self):
-        for bad in (None, 5, "", "   ", "a\nb", "a\rb", "x\x1b[31m", "-v", "x" * 2001):
+        for bad in (None, 5, "", "   ", "a\rb", "a\x00b", "x\x1b[31m", "-v", "x" * 2001):
             with self.assertRaises(actions.Refused, msg=repr(bad)):
                 self.plan(bad)
+
+    def test_line_breaks_are_typed_as_newlines_in_one_text_argument(self):
+        cmds, note = self.plan("first line\r\nsecond line\n\nthird")
+        self.assertEqual(note, "first line\nsecond line\n\nthird")
+        self.assertEqual(cmds[0][-3:], ["--text", note, "--no-submit"])
 
     def test_only_an_idle_tab_takes_a_reply(self):
         for state in ("working", "blocked", None):

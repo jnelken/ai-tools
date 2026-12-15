@@ -151,23 +151,22 @@
           cf.action === "reap" ? "Reap workspace" : "Release now")));
   }
 
-  // A hand-written reply typed into this session's agent tab (one line; only an idle agent takes it).
+  // A hand-written reply typed into this session's agent tab (a few lines; only an idle agent takes it).
   function replyBox(c) {
     if (!(c.actions || []).includes("reply")) return null;
     const ro = SB.data.readOnly;
     const dialog = c.state === "blocked" && !!c.ask_user, idle = !c.state || c.state === "idle" || dialog;  // a question dialog takes a typed answer
-    const input = h("input", { type: "text", id: "reply-text", class: "reply-input", maxlength: "2000", autocomplete: "off", spellcheck: "true",
-      placeholder: "Reply to " + (c.agent || "the agent") + "…", value: P.drafts[c.id] || "", disabled: ro,
-      "aria-label": "Reply to this session" });
+    const input = h("textarea", { id: "reply-text", class: "reply-input", rows: "3", maxlength: "2000", autocomplete: "off", spellcheck: "true",
+      placeholder: "Reply to " + (c.agent || "the agent") + "…", disabled: ro, "aria-label": "Reply to this session" }, P.drafts[c.id] || "");
     input.addEventListener("input", () => { P.drafts[c.id] = input.value; });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); P.sendReply(c); }
+    input.addEventListener("keydown", (e) => {  // Enter sends; Shift+Enter adds a line
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); P.sendReply(c); }
       else if (e.key === "Escape") input.blur();
     });
     return h("section", null, h("h3", null, "Reply"),
       h("div", { class: "replybox" }, input,
         h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle, onclick: () => P.sendReply(c) }, "Send")),
-      h("div", { class: "note" }, ro ? "Read-only here" : dialog ? "Typed into the question dialog in the agent's tab and submitted · one line" : idle ? "Typed into the agent's tab and submitted · one line"
+      h("div", { class: "note" }, ro ? "Read-only here" : dialog ? "Typed into the question dialog in the agent's tab and submitted · Enter sends, Shift+Enter adds a line" : idle ? "Typed into the agent's tab and submitted · Enter sends, Shift+Enter adds a line"
         : `The agent is ${c.state}; only an idle tab takes typed input`));
   }
 

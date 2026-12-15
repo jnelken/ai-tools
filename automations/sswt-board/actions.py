@@ -148,14 +148,15 @@ def focus_commands(card):
 
 
 def clean_reply(text):
-    """A hand-written reply: one line of printable text. A leading '-' could be read as a CLI flag."""
+    """A hand-written reply: printable text, line breaks allowed (typed as a newline, not Enter).
+    A leading '-' could be read as a CLI flag."""
     if not isinstance(text, str) or not text.strip():
         raise Refused("nothing to send")
-    text = text.strip()
+    text = text.replace("\r\n", "\n").strip()
     if len(text) > MAX_REPLY:
         raise Refused(f"replies are limited to {MAX_REPLY} characters")
-    if re.search(r"[\x00-\x1f\x7f]", text):
-        raise Refused("one line only: no line breaks or control characters")
+    if re.search(r"[\x00-\x09\x0b-\x1f\x7f]", text):
+        raise Refused("no control characters")
     if text.startswith("-"):
         raise Refused("a reply can't start with '-'")
     return text
