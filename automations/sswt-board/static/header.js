@@ -16,7 +16,7 @@
   }
 
   function counts(cards) {
-    return { total: cards.length, starred: cards.filter(SB.marks.on).length, failed: cards.filter(c => c.turn_failed).length, needs_jake: cards.filter((c) => (c.needs_jake || []).length).length,
+    return { total: cards.length, starred: cards.filter(SB.marks.on).length, failed: cards.filter(c => c.turn_failed).length, needs_jake: cards.filter(SB.needsYou).length,
       reapable: SB.groups?.on() ? SB.groups.partition(cards).filter(g => g.item?.actions.includes("reap")).length : cards.filter((c) => (c.actions || []).includes("reap")).length, manual: cards.filter((c) => c.manual).length };
   }
 

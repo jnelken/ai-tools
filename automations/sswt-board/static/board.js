@@ -175,6 +175,8 @@
   // text didn't land), the card un-greys after NEVER_STARTED_MS so it can't stay grey for good.
   const NEVER_STARTED_MS = 2 * 60 * 1000;
   const blockHash = (c) => (c.decisions && c.decisions.hash) || (c.tail && c.tail.hash) || "";
+  // "Needs you" for the header count and the filter: a card you just answered is waiting on the agent.
+  SB.needsYou = (c) => !!(c.needs_jake || []).length && !SB.submitted[c.id];
   SB.markSubmitted = function (c) {
     SB.submitted[c.id] = { at: Date.now(), hash: blockHash(c), working: false };
   };

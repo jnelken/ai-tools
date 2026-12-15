@@ -66,7 +66,7 @@
     const types = F.types.size || F.xtypes.size ? F.typesOf(c) : [];
     if (F.types.size && !types.some(t => F.types.has(t))) return false;
     if (types.some(t => F.xtypes.has(t))) return false;
-    if (F.focus !== F.nfocus && !!(c.needs_jake || []).length !== F.focus) return false;
+    if (F.focus !== F.nfocus && SB.needsYou(c) !== F.focus) return false;
     if (F.failed !== F.nfailed && !!c.turn_failed !== F.failed) return false;
     if (F.reap !== F.nreap && reapable(c) !== F.reap) return false;
     if (F.star !== F.nstar && SB.marks.on(c) !== F.star) return false;
