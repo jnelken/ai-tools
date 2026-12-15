@@ -1,0 +1,174 @@
+#!/bin/sh
+# sleep-guard: root-side safety net for `pmset -a disablesleep`.
+#
+# `disablesleep 1` greys out Apple menu -> Sleep and survives reboots, so a
+# helper that dies before restoring it leaves the Mac unable to sleep. Every
+# way of turning it on goes through `arm`, which records a deadline and starts
+# a detached root watcher that restores sleep at the deadline even if the
+# caller's terminal closed or its sudo ticket expired. An optional LaunchDaemon
+# (`install`) runs `tick` at boot and every 5 minutes as the last resort: it
+# clears an expired deadline, and clears a flag that has no deadline at all
+# after 4 hours.
+#
+#   sudo sleep-guard arm MINUTES   disable sleep, restore after MINUTES
+#   sudo sleep-guard off           restore sleep now
+#   sleep-guard status             show the flag, deadline and watcher
+#   sudo sleep-guard install       install the root-owned copy + LaunchDaemon
+#   sudo sleep-guard uninstall     remove them
+#   (internal) watch | tick
+#
+# Test hooks: SLEEP_GUARD_STATE, SLEEP_GUARD_PMSET, SLEEP_GUARD_NOW,
+# SLEEP_GUARD_POLL, SLEEP_GUARD_FALLBACK_SECS, SLEEP_GUARD_ALLOW_NONROOT.
+
+set -u
+
+STATE_DIR=${SLEEP_GUARD_STATE:-/var/db/sleep-guard}
+PMSET=${SLEEP_GUARD_PMSET:-/usr/bin/pmset}
+POLL=${SLEEP_GUARD_POLL:-15}
+FALLBACK_SECS=${SLEEP_GUARD_FALLBACK_SECS:-14400}
+INSTALL_BIN=/usr/local/libexec/sleep-guard
+INSTALL_PLIST=/Library/LaunchDaemons/com.jake.sleep-guard.plist
+LABEL=com.jake.sleep-guard
+
+DEADLINE=$STATE_DIR/deadline
+SEEN=$STATE_DIR/seen
+WATCHER_PID=$STATE_DIR/watcher.pid
+
+self() { cd "$(dirname "$0")" && printf '%s/%s' "$(pwd)" "$(basename "$0")"; }
+now() { if [ -n "${SLEEP_GUARD_NOW:-}" ]; then echo "$SLEEP_GUARD_NOW"; else date +%s; fi; }
+die() { echo "sleep-guard: $*" >&2; exit 1; }
+
+need_root() {
+  [ "${SLEEP_GUARD_ALLOW_NONROOT:-}" = 1 ] && return 0
+  [ "$(id -u)" = 0 ] || die "must run as root (use sudo)"
+}
+
+is_disabled() { [ "$("$PMSET" -g 2>/dev/null | awk '/SleepDisabled/ {print $2}')" = 1 ]; }
+
+stop_watcher() {
+  if [ -r "$WATCHER_PID" ]; then
+    kill "$(cat "$WATCHER_PID")" 2>/dev/null
+    rm -f "$WATCHER_PID"
+  fi
+}
+
+restore() {
+  "$PMSET" -a disablesleep 0
+  rm -f "$DEADLINE" "$SEEN"
+}
+
+cmd_arm() {
+  need_root
+  case "${1:-}" in ''|*[!0-9]*|0) die "arm needs MINUTES as a positive integer" ;; esac
+  mkdir -p "$STATE_DIR"
+  stop_watcher
+  "$PMSET" -a disablesleep 1 || die "pmset failed"
+  echo $(( $(now) + $1 * 60 )) > "$DEADLINE.tmp" && mv "$DEADLINE.tmp" "$DEADLINE"
+  rm -f "$SEEN"
+  nohup "$(self)" watch </dev/null >/dev/null 2>&1 &
+  echo $! > "$WATCHER_PID"
+}
+
+cmd_off() {
+  need_root
+  stop_watcher
+  restore
+}
+
+# Detached root watcher: restores sleep once the deadline passes. Exits quietly
+# if the deadline file is gone (someone ran `off`) or a newer watcher took over.
+cmd_watch() {
+  me=$$
+  while :; do
+    [ -r "$DEADLINE" ] || exit 0
+    [ "$(cat "$WATCHER_PID" 2>/dev/null)" = "$me" ] || [ ! -r "$WATCHER_PID" ] || exit 0
+    if [ "$(now)" -ge "$(cat "$DEADLINE")" ]; then
+      rm -f "$WATCHER_PID"
+      restore
+      exit 0
+    fi
+    sleep "$POLL"
+  done
+}
+
+# LaunchDaemon entry point. A flag with a live deadline is left alone; an
+# expired one is cleared; one with no deadline (set by hand or by a pre-guard
+# helper) is cleared once it has been seen for FALLBACK_SECS.
+cmd_tick() {
+  need_root
+  mkdir -p "$STATE_DIR"
+  if ! is_disabled; then
+    rm -f "$DEADLINE" "$SEEN"
+    return 0
+  fi
+  if [ -r "$DEADLINE" ]; then
+    [ "$(now)" -ge "$(cat "$DEADLINE")" ] && { stop_watcher; restore; }
+    return 0
+  fi
+  if [ ! -r "$SEEN" ]; then
+    now > "$SEEN"
+    return 0
+  fi
+  [ $(( $(now) - $(cat "$SEEN") )) -ge "$FALLBACK_SECS" ] && restore
+  return 0
+}
+
+cmd_status() {
+  if is_disabled; then echo "SleepDisabled: 1"; else echo "SleepDisabled: 0"; fi
+  if [ -r "$DEADLINE" ]; then
+    echo "deadline: $(cat "$DEADLINE") ($(( $(cat "$DEADLINE") - $(now) ))s from now)"
+  else
+    echo "deadline: none"
+  fi
+  if [ -r "$WATCHER_PID" ] && kill -0 "$(cat "$WATCHER_PID")" 2>/dev/null; then
+    echo "watcher: running (pid $(cat "$WATCHER_PID"))"
+  else
+    echo "watcher: none"
+  fi
+  if [ -r "$SEEN" ]; then echo "no-deadline since: $(cat "$SEEN")"; fi
+  if [ -f "$INSTALL_PLIST" ]; then echo "daemon: installed"; else echo "daemon: not installed"; fi
+}
+
+# The daemon runs without a password, so it must not execute a file Jake's
+# user can edit: install a root-owned copy outside the home directory.
+cmd_install() {
+  need_root
+  mkdir -p "$(dirname "$INSTALL_BIN")" "$STATE_DIR"
+  install -m 755 -o root -g wheel "$(self)" "$INSTALL_BIN"
+  cat > "$INSTALL_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array><string>$INSTALL_BIN</string><string>tick</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>300</integer>
+  <key>StandardErrorPath</key><string>/var/log/sleep-guard.log</string>
+</dict>
+</plist>
+PLIST
+  chown root:wheel "$INSTALL_PLIST"
+  chmod 644 "$INSTALL_PLIST"
+  launchctl bootout "system/$LABEL" 2>/dev/null
+  launchctl bootstrap system "$INSTALL_PLIST" || die "launchctl bootstrap failed"
+  echo "sleep-guard: daemon installed (boot + every 5 min; clears an expired or deadline-less flag after 4h)"
+}
+
+cmd_uninstall() {
+  need_root
+  launchctl bootout "system/$LABEL" 2>/dev/null
+  rm -f "$INSTALL_PLIST" "$INSTALL_BIN"
+  echo "sleep-guard: daemon removed"
+}
+
+case "${1:-}" in
+  arm) shift; cmd_arm "$@" ;;
+  off) cmd_off ;;
+  watch) cmd_watch ;;
+  tick) cmd_tick ;;
+  status) cmd_status ;;
+  install) cmd_install ;;
+  uninstall) cmd_uninstall ;;
+  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

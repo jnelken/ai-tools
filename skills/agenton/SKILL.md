@@ -5,13 +5,17 @@ description: Use when the user asks about the `agenton` lid-sleep keeper or its 
 
 # agenton
 
-`agenton [MINUTES]` is a zsh function the user runs in their own terminal. It disables lid sleep (`sudo pmset -a disablesleep 1`) for N minutes so background agents keep running with the lid closed, appends one line per wall-clock minute to `~/Library/Logs/agenton.log`, then restores sleep. `agentoff` restores sleep immediately; `agentlog [N]` tails the log.
+`agenton [MINUTES]` is a zsh function the user runs in their own terminal. It disables lid sleep for N minutes (through `bin/sleep-guard arm`, which wraps `sudo pmset -a disablesleep 1`) so background agents keep running with the lid closed, appends one line per wall-clock minute to `~/Library/Logs/agenton.log`, then restores sleep. `agentoff` restores sleep immediately; `agentlog [N]` tails the log.
+
+**Idle auto-sleep:** when no Claude, Codex or other agent has been busy for `AGENTON_IDLE_MINUTES` consecutive minutes (default 3, `0` disables), agenton restores sleep and runs `pmset sleepnow` instead of waiting out the timer. The log gets `😴 agenton idle Nm, no busy agents: sleeping now`. It is skipped when `jq` is missing, because every busy count would read 0. Superset-only agents (e.g. Cursor) are invisible when the Superset host service is down.
+
+**Safety net:** `sleep-guard` (`bin/sleep-guard`) records a deadline and starts a detached root timer, so a closed tab, a `kill` or an expired sudo ticket can't leave `SleepDisabled 1` on (that greys out Apple menu → Sleep and survives reboot). `sudo ~/.ai-tools/bin/sleep-guard install` adds a root-owned LaunchDaemon that clears an expired flag at boot and every 5 minutes, and clears a flag with no deadline after 4 hours. `sleep-guard status` shows the flag, deadline and watcher. `keepawake` in dotfiles uses the same guard. See ADR 0008.
 
 The script is `agenton.zsh` in this skill directory. `~/dotfiles/zsh/lib/45-agenton.zsh` sources it from the deploy clone (`~/.ai-tools/skills/agenton/agenton.zsh`), guarded so a machine without ai-tools still starts a shell.
 
 ## Do not run it
 
-`agenton` needs the user's Touch ID/password for `sudo`, blocks its terminal for the whole duration, and changes machine sleep behavior. Tell the user to run it in a real terminal tab; never invoke `agenton` or `agentoff` from Claude. (Tried 2026-10-28: from Claude's shell `sudo pmset` has no way to authenticate and hangs at the prompt until killed — with `kill -9`, since sudo ignores SIGTERM while waiting. Nothing had changed at that point, but a hung run holds the terminal.) Reading the log and sourcing the script to test a single function (e.g. `zsh -c 'source agenton.zsh; _agenton_network'`) is fine. To exercise the whole loop safely, stub sudo and point the log at the scratchpad: `AGENTON_LOG=<scratch>/t.log perl -e 'alarm 6; exec @ARGV' zsh -c 'sudo(){ return 0; }; source agenton.zsh; agent_timed 1'`.
+`agenton` needs the user's Touch ID/password for `sudo` (and may put the Mac to sleep), blocks its terminal for the whole duration, and changes machine sleep behavior. Tell the user to run it in a real terminal tab; never invoke `agenton` or `agentoff` from Claude. (Tried 2026-10-28: from Claude's shell `sudo pmset` has no way to authenticate and hangs at the prompt until killed — with `kill -9`, since sudo ignores SIGTERM while waiting. Nothing had changed at that point, but a hung run holds the terminal.) Reading the log and sourcing the script to test a single function (e.g. `zsh -c 'source agenton.zsh; _agenton_network'`) is fine. To exercise the whole loop safely, stub sudo and `pmset` (idle auto-sleep calls `pmset sleepnow`) and point the log at the scratchpad: `AGENTON_LOG=<scratch>/t.log perl -e 'alarm 6; exec @ARGV' zsh -c 'sudo(){ return 0; }; source agenton.zsh; agent_timed 1'`.
 
 ## Reading the log
 
@@ -26,7 +30,7 @@ Oct 27 - 11:07am     📱      WiFi ✓  64ms     claude: ⚡1/12  codex: ⚡1/1
 - **A switch shows as the icon changing** between consecutive lines (🏢 → 📱 is the building Wi-Fi falling back to the phone hotspot). That is the answer to "did it switch to the hotspot, and when"; there is no separate marker.
 - **WiFi ✓ 101ms** is a ping to 1.1.1.1; `(http)` means ping was blocked but an HTTP fetch worked; `✗` means neither.
 - **claude / codex `⚡busy/total`**: busy sessions out of live sessions.
-- A **missing minute** means the Mac was asleep or the process was killed. Start/end markers (`▶ agenton start`, `■ agenton finished`, `✖ agenton interrupted`) bracket each run.
+- A **missing minute** means the Mac was asleep or the process was killed. Start/end markers (`▶ agenton start`, `■ agenton finished`, `✖ agenton interrupted`, `😴 agenton idle`) bracket each run.
 
 To answer a question, read the relevant slice of the log (`agentlog 200`, or grep by date) and quote the lines.
 

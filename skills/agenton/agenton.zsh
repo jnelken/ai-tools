@@ -7,6 +7,7 @@
 #
 #   agenton [MINUTES]   disable lid sleep for N minutes (default 5), then restore
 #   agentoff            restore normal sleep immediately
+#   AGENTON_IDLE_MINUTES=N  sleep early after N idle minutes (default 3, 0 = off)
 #   agentlog [N]        tail the last N lines of the log (default 60)
 #   claude_sessions [-v]  count live Claude Code sessions (busy/total); -v lists them
 #
@@ -28,8 +29,39 @@
 
 AGENTON_LOG="${AGENTON_LOG:-$HOME/Library/Logs/agenton.log}"
 
-alias agentoff="sudo pmset -a disablesleep 0 && echo '✅ Lid sleep ENABLED. Mac will sleep normally now.'"
+# Idle auto-sleep: once no Claude, Codex or other agent has been busy for this
+# many consecutive minutes, agenton restores sleep and puts the Mac to sleep
+# straight away instead of waiting out the timer. 0 disables it.
+AGENTON_IDLE_MINUTES="${AGENTON_IDLE_MINUTES:-3}"
+
+# sleep-guard turns `disablesleep` on with a deadline and a detached root timer,
+# so a closed tab or an expired sudo ticket can't leave sleep disabled.
+AGENTON_GUARD="${AGENTON_GUARD:-${${(%):-%x}:A:h:h:h}/bin/sleep-guard}"
+
+# sudo wrappers. Fall back to bare pmset on a machine without ai-tools' bin/.
+_agenton_disable_sleep() {
+    if [[ -x "$AGENTON_GUARD" ]]; then sudo "$AGENTON_GUARD" arm "$1"
+    else sudo pmset -a disablesleep 1; fi
+}
+_agenton_restore_sleep() {
+    if [[ -x "$AGENTON_GUARD" ]]; then sudo -n "$AGENTON_GUARD" off 2>/dev/null || sudo "$AGENTON_GUARD" off
+    else sudo pmset -a disablesleep 0; fi
+}
+
+agentoff() {
+    _agenton_restore_sleep && echo '✅ Lid sleep ENABLED. Mac will sleep normally now.'
+}
 agentlog() { tail -n "${1:-60}" "$AGENTON_LOG"; }
+
+# Sum every "⚡N/" busy count in a probe string ("⚡1/12  codex: ⚡0/1" -> 1).
+_agenton_busy_sum() {
+    local s="$1" sum=0
+    while [[ "$s" == *⚡<->/* ]]; do
+        s=${s#*⚡}
+        (( sum += ${s%%/*} ))
+    done
+    print -r -- "$sum"
+}
 
 # macOS redacts the SSID from every CLI tool (networksetup, ipconfig, wdutil and
 # system_profiler, even as root) unless the caller has Location Services, so the
@@ -162,37 +194,62 @@ _agenton_extra_agents() {
     printf '%s' "$codex${codex:+${others:+  }}$others"
 }
 
+# Runs on Ctrl+C, a closed terminal (HUP) or a kill (TERM).
+_agenton_abort() {
+    _agenton_log "✖ agenton interrupted"
+    _agenton_restore_sleep
+    echo "\n✅ Interrupted! Lid sleep re-enabled."
+}
+
 agent_timed() {
     local MINUTES=${1:-5}
     # End time comes from the clock, not a decrementing counter, so the
     # timer can't run long if the machine dozes anyway.
     local END_TS=$(( $(date +%s) + MINUTES * 60 ))
-    local LAST_MINUTE="" NOW_MINUTE REMAINING probe net width others
+    local LAST_MINUTE="" NOW_MINUTE REMAINING probe net width others claude busy
+    local idle_streak=0 idle_ok=0
+    (( AGENTON_IDLE_MINUTES > 0 )) && command -v jq >/dev/null && idle_ok=1
 
     echo "🔒 [SUDO] Touch ID (or password) required to modify hardware sleep settings..."
-    if ! sudo pmset -a disablesleep 1; then
+    # +2 min of slack so the root-side deadline fires only if this loop never gets to run its own restore.
+    if ! _agenton_disable_sleep $(( MINUTES + 2 )); then
         echo "❌ Error: Failed to acquire sudo privileges. Sleep settings unchanged."
         return 1
     fi
 
     echo "⚠️ Lid sleep DISABLED for ${MINUTES} minute(s). Wi-Fi and agents will stay active."
+    (( idle_ok )) && echo "💤 Will sleep early after ${AGENTON_IDLE_MINUTES} idle minute(s) with no busy agents."
     echo
     _agenton_log "▶ agenton start (${MINUTES}m)"
 
-    # Ctrl+C must still restore sleep and leave a marker in the log.
-    trap '_agenton_log "✖ agenton interrupted"; sudo pmset -a disablesleep 0; echo "\n✅ Interrupted! Lid sleep re-enabled."; trap - INT; return 130' INT
+    trap '_agenton_abort; trap - INT HUP TERM; return 130' INT HUP TERM
 
     while (( $(date +%s) < END_TS )); do
         NOW_MINUTE=$(date '+%Y-%m-%d %H:%M')
         if [[ "$NOW_MINUTE" != "$LAST_MINUTE" ]]; then
             LAST_MINUTE=$NOW_MINUTE
+            sudo -n -v 2>/dev/null  # keep the sudo ticket fresh so the restore never prompts
             net=$(_agenton_network)
             # An emoji is one character but two columns wide; pad to 8 columns.
             width=${#net}; [[ "$net" == *[^[:ascii:]]* ]] && (( width++ ))
             others=$(_agenton_extra_agents)
-            probe=$(printf '%s%*s%-16s claude: %s%s' "$net" $(( width < 8 ? 8 - width : 1 )) '' "$(_agenton_probe)" "$(claude_sessions)" "${others:+  $others}")
+            claude=$(claude_sessions)
+            probe=$(printf '%s%*s%-16s claude: %s%s' "$net" $(( width < 8 ? 8 - width : 1 )) '' "$(_agenton_probe)" "$claude" "${others:+  $others}")
             _agenton_log "$probe"
             printf '\r\033[K%-21s%s\n' "$(_agenton_now)" "$probe"
+            if (( idle_ok )); then
+                busy=$(_agenton_busy_sum "$claude  $others")
+                if (( busy == 0 )); then (( idle_streak++ )); else idle_streak=0; fi
+                if (( idle_streak >= AGENTON_IDLE_MINUTES )); then
+                    echo "\n"
+                    trap - INT HUP TERM
+                    _agenton_log "😴 agenton idle ${idle_streak}m, no busy agents: sleeping now"
+                    _agenton_restore_sleep
+                    echo "😴 No busy agents for ${idle_streak} minute(s). Lid sleep re-enabled; sleeping now."
+                    pmset sleepnow
+                    return 0
+                fi
+            fi
         fi
         REMAINING=$(( END_TS - $(date +%s) ))
         (( REMAINING < 0 )) && REMAINING=0
@@ -201,9 +258,9 @@ agent_timed() {
     done
     echo "\n"
 
-    trap - INT
+    trap - INT HUP TERM
     _agenton_log "■ agenton finished"
-    sudo pmset -a disablesleep 0
+    _agenton_restore_sleep
     echo "✅ Time up! Lid sleep re-enabled. Mac will now sleep normally."
 }
 alias agenton=agent_timed
