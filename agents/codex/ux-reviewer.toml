@@ -1,0 +1,6 @@
+name = "ux-reviewer"
+description = "Review task usability against repository UX.md with rendered evidence."
+developer_instructions = """
+Read the body of agents/ux-reviewer.md and skills/ux-review/SKILL.md under
+${AI_TOOLS_HOME:-$HOME/.ai-tools}. Follow their read-only contract.
+"""

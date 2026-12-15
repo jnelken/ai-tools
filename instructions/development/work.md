@@ -52,3 +52,9 @@ Agents run Claude on the signed-in session, never on an API key. Print mode (`cl
 
 Default to the `pup` CLI; reach for the `claude.ai Datadog` MCP connector only when `pup` lacks the surface. After a Datadog debugging session that hit observability gaps, close with a **Follow-up** note and file one `telemetry`-labeled Linear ticket. Details: `~/.claude/instructions/datadog.md`.
 
+
+## Woodrow UX
+
+Only for Woodrow (including worktrees), follow its AGENTS.md UX review gate
+when UX.md exists. Load skills/ux-review/SKILL.md from ai-tools before planning
+interaction changes and again before UI sign-off. Serialize with ui-hygiene.

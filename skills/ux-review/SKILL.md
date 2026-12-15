@@ -1,0 +1,45 @@
+---
+name: ux-review
+description: Plan, review or audit Woodrow user tasks against UX.md. Use before interaction design and before declaring changed workflows ready.
+---
+
+Read the target UX.md. Take the worktree, requirements, mode, diff base or
+audit surface, entry URLs and disposable data instructions. Never assume a
+fixture proves integration. Never delegate recursively.
+
+**Plan** — For each affected job record actor, goal, frequency, plausible upper
+volume, consequence of error, expected steps and observable success. Search
+components, stories and consuming routes. Cite the closest example and relevant
+UX IDs. When none fits, derive the simplest path from the principles and specify
+a counterexample to test. Resolve clear choices directly. Ask only about material
+tradeoffs, with a recommendation. Include the result in the existing plan.
+
+**Review** — Caller dispatches ux-reviewer with requirements and reachability,
+withholding implementation rationale until independent findings. Compare base
+to the working tree including new files. Identify tasks from consumers as well
+as changed controls. **Audit** uses the requested screen and its entry and exit
+paths instead of a diff. For both modes:
+
+1. Record revision and dirty scope. Derive tasks independently. Walk each
+   realistic happy path and highest-risk failure or recovery. Check applicable
+   UX rows including keyboard access. Use populated Storybook for isolated
+   controls and the running app for navigation, persistence and composed tasks.
+2. Follow instructions/reference/playwright-slot.md. Serialize with UI hygiene.
+   For Woodrow scripts see scripts/ux/README.md in the target. Compare effort
+   with an equivalent path. Inspect screenshots and accessible names. Record
+   observed actions, backtracks and outcomes even when recording manually.
+   Never treat click count alone or unfamiliar styling as a defect.
+3. Return one row per task with state, UX ID, expected vs observed, reproduction,
+   evidence location, precedent or lack thereof, impact, remedy and verdict.
+   Pass requires observed success. Fix means reproducible friction with a clear
+   remedy. Decision means competing product outcomes. Unverified names missing
+   evidence. Advisory covers preferences. Only Pass and Advisory permit readiness.
+
+Caller fixes clear defects and reruns affected tasks including shared consumers
+on the final revision. Reuse evidence only for unchanged paths and data.
+Report coverage with UI hygiene before queueing. If blocked, report the exact
+gap or product decision. The reviewer never modifies the implementation.
+
+For changing states, inspect the resting, hovered, focused and touch views
+where applicable. Predict targets before interacting, then verify what each does.
+Check that reversing an action preserves focus and context.
