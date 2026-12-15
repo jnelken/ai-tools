@@ -14,8 +14,7 @@
 	       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.sswt-board.plist -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/bin/python3</string>
-		<string>/Users/jake/.claude/automations/sswt-board/serve.py</string>
+		<string>/Users/jake/.local/libexec/jake-agents/sswt-board</string>
 	</array>
 
 	<key>EnvironmentVariables</key>

@@ -8,9 +8,7 @@
 	<!-- Only jake1 loads this plist. $HOME is expanded by sh. -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/bin/sh</string>
-		<string>-c</string>
-		<string>exec "$HOME/.ai-tools/bin/script-automation" internal-tools-merge-batch merge_batch.py</string>
+		<string>/Users/jake/.local/libexec/jake-agents/internal-tools-merge-batch</string>
 	</array>
 
 	<!-- Tick every 5 minutes. slotMin (default 15) and settleMin (default 3)

@@ -11,9 +11,7 @@
 	     Logs: ~/.claude/automations/weekly-standup/logs/. Install on ONE Mac only, or it posts twice. -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/bin/sh</string>
-		<string>-c</string>
-		<string>exec "$HOME/.ai-tools/bin/skill-automation" weekly-standup --once-per day</string>
+		<string>/Users/jake/.local/libexec/jake-agents/weekly-standup</string>
 	</array>
 
 	<!-- Mondays 9:28 AM and Wednesdays 2:58 PM local (ET). A sleeping Mac runs the missed job on wake. -->

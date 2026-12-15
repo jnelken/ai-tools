@@ -10,9 +10,7 @@
 	     ~/.claude/automations/instruction-audit/logs/. -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/bin/sh</string>
-		<string>-c</string>
-		<string>exec "$HOME/.ai-tools/bin/skill-automation" instruction-audit --once-per month</string>
+		<string>/Users/jake/.local/libexec/jake-agents/instruction-audit</string>
 	</array>
 
 	<!-- 3:15 am local time on days 1-7 of each month. skill-automation skips once the month has

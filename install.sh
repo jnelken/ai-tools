@@ -822,6 +822,18 @@ section_personal() {
   link_one "$dir/JAKE.md" "$CLAUDE_DIR/JAKE.md" "personal context file"
 }
 
+# ── named LaunchAgent trampolines (built from dotfiles) ──
+# Plists in automations/ point launchd at ~/.local/libexec/jake-agents/<name> so
+# Login Items shows the agent's name, not sh/python3. Those Mach-O trampolines
+# come from dotfiles' manifest; rebuild them here so a pull that changes a plist
+# never leaves a machine pointing at a binary that doesn't exist yet. No dotfiles
+# checkout, no clang, or a non-Mac = nothing to do; a failure only warns.
+section_trampolines() {
+  local sync="${DOTFILES:-$HOME/dotfiles}/libexec/jake-agents/sync-jake-agents.sh"
+  [ "$(uname -s)" = Darwin ] && [ -x "$sync" ] || return 0
+  "$sync" >/dev/null 2>&1 || echo "⚠ sync-jake-agents.sh failed; run it by hand ($sync)"
+}
+
 # ── prune: dangling ~/.claude/* symlinks left by renamed/removed ai-tools content ──
 # install.sh only ever links names that exist in the source tree, so a skill or
 # automation that was renamed upstream leaves an orphan behind (and would trip
@@ -875,6 +887,7 @@ run_section "── hooks ──" section_hooks
 run_section "── automations ──" section_automations
 run_section "── statusline ──" section_statusline
 run_section "── personal context ──" section_personal
+run_section "── launchd trampolines ──" section_trampolines
 CODEX_INSTALL_STATUS=0
 AI_TOOLS_HOME="$SRC_ROOT" python3 "$SRC_ROOT/bin/install-codex-skills" || CODEX_INSTALL_STATUS=$?
 python3 "$SRC_ROOT/bin/install-agent-profiles"
