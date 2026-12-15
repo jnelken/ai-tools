@@ -8,6 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
+    'ux-review': 'skills/ux-review',
     'self-destruct': 'skills/self-destruct/codex',
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
@@ -54,7 +55,7 @@ class CodexSkillTests(unittest.TestCase):
         self.assert_installed()
         roles = self.codex / 'agents'
         self.assertCountEqual((p.name for p in roles.iterdir()),
-                              ['researcher.toml', 'ui-hygiene.toml', 'implementer.toml'])
+                              ['researcher.toml', 'ui-hygiene.toml', 'implementer.toml', 'ux-reviewer.toml'])
         for role in roles.iterdir():
             self.assertEqual(role.resolve(), self.deploy / 'agents/codex' / role.name)
         # Mirror recursive discovery, following skill links. Each name appears once.

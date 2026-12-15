@@ -84,9 +84,12 @@ from the deploy clone (`${AI_TOOLS_HOME:-$HOME/.ai-tools}`):
 
 The [Codex bootstrap](instructions/bootstrap/AGENTS.md) uses [Zen](output-styles/zen.md)
 for interactive development replies. Explicit runtime profiles stay isolated. The
-[agent catalog](agents/codex/README.md) describes the three native roles and the
+[agent catalog](agents/codex/README.md) describes the native roles and the
 Claude roles available for future ports. Dotfiles owns Codex settings defaults and
-the native hook registrations.
+the native hook registrations. After installing ai-tools, run the dotfiles
+`bin/seed-codex-defaults` command to register the linked `ux-reviewer` role with
+Codex. It preserves an existing local role of the same name. Start a fresh
+session to pick up new role registrations.
 
 The public subdirectories expose one skill each, avoiding discovery of both personal
 and public entrypoints with the same name. This installation does not build or publish
