@@ -684,6 +684,18 @@ class ReapTest(unittest.TestCase):
                 self.assertFalse(out['retryable'])
                 self.assertIn('follow-up',out['reason'])
 
+    def test_decisions_block_does_not_block_a_pickaxe_signoff(self):
+        # ⛏️ means nothing is left, so a Decisions block above it is optional and droppable.
+        block='❖ Decisions ─────\nClose the tab?\n  **`P`** Yes\n  **`Q`** Drop it\n\n'
+        self.signoff(TERM,block+'⛏️ Reapable; decision optional')
+        self.assertTrue(self.targeted('--automatic','--check').get('ok'))
+        # The same block under any other reapable-looking line still blocks.
+        self.signoff(TERM,block+'✅ Done')
+        self.assertIn('follow-up',self.targeted('--automatic','--check',rc=1)['reason'])
+        # SUPERSET_WORKER_BLOCKED is never droppable, even above ⛏️.
+        self.signoff(TERM,'SUPERSET_WORKER_BLOCKED\n⛏️ Reapable')
+        self.assertIn('follow-up',self.targeted('--automatic','--check',rc=1)['reason'])
+
     def test_missing_or_unknown_shell_title_blocks(self):
         self.terminals.append(dict(id='shell',title=None,agent=None))
         self.targeted('--check',rc=1)

@@ -213,6 +213,18 @@ def empty_prompt(screen, provider=None):
 REAPABLE = ('⛏', 'SUPERSET_WORKER_DONE', '✅', '💬')
 
 
+def settled(text, last_line):
+    """True when the final message leaves nothing that must be settled first.
+
+    A `❖ Decisions` block normally keeps the tab. Under ⛏️ the questions are optional
+    and droppable by definition (nothing is left that needs this context), so the
+    block alone no longer blocks a reap. SUPERSET_WORKER_BLOCKED always does.
+    """
+    if 'SUPERSET_WORKER_BLOCKED' in text or not last_line.startswith(REAPABLE):
+        return False
+    return '❖ Decisions' not in text or last_line.startswith('⛏')
+
+
 def classify_dormant(term, bind, home, now, grace, caller=None):
     """A dormant tab is judged on its transcript, the same evidence as a live one.
 
@@ -237,8 +249,7 @@ def classify_dormant(term, bind, home, now, grace, caller=None):
     if tid == caller:
         return 'caller', 'explicit caller terminal (dormant)'
     last_line = text.strip().splitlines()[-1].strip()
-    if ('❖ Decisions' in text or 'SUPERSET_WORKER_BLOCKED' in text
-            or not last_line.startswith(REAPABLE)):
+    if not settled(text, last_line):
         raise ValueError(f'dormant {provider} tab {tid} is resumable and not signed off reapable; '
                          'visit it to settle it first')
     if now - when < grace:
@@ -273,8 +284,7 @@ def classify(term, bind, home, now, grace, read_screen, caller=None):
     text, when = transcript(transcript_path(binding, provider, home), provider,
                             binding.get('agent_session_id'))
     last_line = text.strip().splitlines()[-1].strip()
-    if ('❖ Decisions' in text or 'SUPERSET_WORKER_BLOCKED' in text
-            or not last_line.startswith(REAPABLE)):
+    if not settled(text, last_line):
         raise ValueError(f'terminal {tid} has an active follow-up or pending decision; settle it first')
     if now - when < grace:
         raise ValueError(f'terminal {tid} active within grace period')
