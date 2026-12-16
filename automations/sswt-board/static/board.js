@@ -56,15 +56,12 @@
 
   const ACTION_LABEL = (SB.ACTION_LABEL = { focus: "Focus", reap: "Reap", release: "Release", post_pr: "/post-pr", clear_hold: "Clear hold", open_pr: "Open PR" });
 
-  // The card's stage action (Reap, Release, /post-pr, Open PR, Clear hold) plus a neutral
+  // The card's priority star, its stage action (Reap, Release, /post-pr, Clear hold; Open PR is in the pane) and a neutral
   // Focus whenever the card has a workspace to open (worktree cards open their root's).
   function cardButtons(c, placement = "") {
     const acts = (c.actions || []).filter(a => a !== "reap" || !SB.groups?.on());
-    const stage = acts.find((a) => a !== "send" && a !== "reply" && a !== "focus");
+    const stage = acts.find((a) => a !== "send" && a !== "reply" && a !== "focus" && a !== "open_pr");  // Open PR lives in the pane only
     const button = (act) => {
-      if (act === "open_pr") {
-        return h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", onclick: (e) => e.stopPropagation() }, "Open PR");
-      }
       const btn = h("button", {
         type: "button", class: act === "reap" ? "btn reap" : "btn", "data-act": act, "data-card": c.id, disabled: SB.data.readOnly,
         onclick: (e) => {
@@ -76,7 +73,7 @@
       if (act === "focus") SB.focusBtn.apply(btn, c.id);
       return btn;
     };
-    return h("span", { class: "card-acts" }, stage ? button(stage) : null, acts.includes("focus") ? button("focus") : null);
+    return h("span", { class: "card-acts" }, SB.marks.star(c, placement), stage ? button(stage) : null, acts.includes("focus") ? button("focus") : null);
   }
 
   function renderCard(c, placement = "") {
@@ -93,7 +90,7 @@
     },
       h("div", { class: "l1" },
         h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name)),
-      h("div", { class: "chips" }, SB.marks.chip(c), SB.snooze.chip(c), (SB.priority.on() || (SB.groups?.on() && SB.layout === "rows")) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
+      h("div", { class: "chips" }, SB.snooze.chip(c), (SB.priority.on() || (SB.groups?.on() && SB.layout === "rows")) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
         (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
         h("span", { class: "spacer" }), cardButtons(c, placement)),
       SB.groups?.on() && c.role === "orchestrator" ? h("div", { class: "note" }, "Shared session") : null,

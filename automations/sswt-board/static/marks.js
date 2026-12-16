@@ -68,7 +68,23 @@
     return h("span", { class: "menu-wrap mark-wrap" }, btn, menu);
   };
 
-  // The card's ★ chip.
+  // The star in a card's button group (next to Focus): ☆ stars the card by its session (the pane's Priority menu picks
+  // other keys), ★ clears every star on it.
+  M.star = function (c, placement = "") {
+    const keys = c.mark_keys || [];
+    const on = M.on(c);
+    if (!keys.length && !on) return null;
+    const label = on ? "Priority (starred): click to clear" : "Mark as priority";
+    return h("button", { type: "button", class: "btn card-star" + (on ? " on" : ""), title: label, "aria-label": label, "aria-pressed": String(on),
+      "data-k": "cardstar:" + c.id + ":" + placement, disabled: !!SB.data?.readOnly,
+      onclick: async (e) => {
+        e.stopPropagation();
+        if (!on) return M.toggle(keys[0].key, true, keys[0].label);
+        for (const k of keys.filter((k) => (c.starred || []).includes(k.key))) await M.toggle(k.key, false, k.label);
+      } }, on ? "★" : "☆");
+  };
+
+  // The star chip, kept for places that want a read-only mark.
   M.chip = (c) => (M.on(c) ? h("span", { class: "chip star", title: "Priority: " + c.starred.join(", ") }, "★") : null);
 
   document.addEventListener("click", (e) => {

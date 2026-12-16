@@ -21,7 +21,7 @@ module.exports = async function (page) {
   await rows.last().locator('input').check();
   await page.waitForFunction(i => SB.marks.on(SB.card(i)), id);
   await page.waitForFunction(() => !SB.marks.busy);
-  assert.equal(await page.locator(`.card[data-id="${id}"] .chip.star`).count(), 1, 'the card shows a star chip');
+  assert.equal(await page.locator(`.card[data-id="${id}"] .card-star.on`).count(), 1, 'the card shows its star filled');
   assert(await page.locator(`.card[data-id="${id}"]`).evaluate(e => e.classList.contains('starred')));
   assert.equal(await page.evaluate(i => SB.view.find(l => l.cards.some(c => c.id === i)).cards[0].id, id), id, 'a starred card leads its lane');
   await page.evaluate(() => SB.priority.set('priority'));

@@ -124,6 +124,9 @@ a { color: inherit; }
 .card.stale .name { color: var(--muted); }
 .card.submitted { opacity: .45; filter: grayscale(1); }
 .card .l1 { min-width: 0; }
+.btn.card-star { padding: 3px 7px; font-size: 13px; line-height: 1.1; color: var(--muted); }
+.btn.card-star.on { color: var(--amber); border-color: var(--amber); }
+.btn.card-star:not(:disabled):hover { color: var(--amber); }
 .card-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
 .card .name { display: block; min-width: 0; overflow-wrap: anywhere; white-space: normal; line-height: 1.45; font-family: var(--mono); font-weight: 600; font-size: 12px; }
 .status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; white-space: nowrap; color: var(--muted); }

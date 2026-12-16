@@ -31,7 +31,6 @@
     const w = g.item, sessions = g.cards.filter(c => c.kind === "session").length;
     const stage = w && SB.data.columns.find(col => col.id === w.column);
     const acts = w ? h("span", { class: "card-acts" },
-      w.pr?.url ? h("a", { class: "btn", href: w.pr.url, target: "_blank", rel: "noopener" }, "Open PR") : null,
       (w.actions || []).includes("reap") ? h("button", { type: "button", class: "btn reap", "data-act": "reap",
         disabled: SB.data.readOnly, onclick: () => { SB.select(w.id); SB.pane.startAction(w.id, "reap"); } }, "Reap") : null) : null;
     return h("header", { class: "group-head" },
