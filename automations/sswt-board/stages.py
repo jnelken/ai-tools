@@ -247,6 +247,8 @@ def actions_for(card):
         acts.append("send")
     if card.get("pr") and card["pr"].get("url"):
         acts.append("open_pr")
+    if card.get("preview_url"):
+        acts.append("open_preview")  # a link, like open_pr: nothing to POST
     if "focus" not in acts:
         acts.append("focus")
     return acts

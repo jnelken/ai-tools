@@ -211,7 +211,7 @@
     const dialog = c.state === "blocked" && !!c.ask_user, working = c.state === "working";
     const idle = !c.state || c.state === "idle" || dialog || working;  // a question dialog takes a typed answer; a working agent queues the follow-up
     const input = h("textarea", { id: "reply-text", class: "reply-input", rows: "3", maxlength: "2000", autocomplete: "off", spellcheck: "true",
-      placeholder: "Reply to " + (c.agent || "the agent") + "…", disabled: ro, "aria-label": "Reply to this session" }, P.drafts[c.id] || "");
+      placeholder: "Reply to " + (c.agent || "the agent") + "…", disabled: ro, readonly: P.busy, "aria-busy": P.busy ? "true" : null, "aria-label": "Reply to this session" }, P.drafts[c.id] || "");
     input.addEventListener("input", () => { P.drafts[c.id] = input.value; P.persist(); });
     input.addEventListener("keydown", (e) => {  // Enter sends; Shift+Enter adds a line
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); P.sendReply(c); }
@@ -233,7 +233,7 @@
     const go = t.kind === "next" && (c.actions || []).includes("reply");
     const done = answeredOf(c);
     return h("div", { class: done ? "answered" : null },
-      h("div", { class: "tail" }, t.text),
+      h("div", { class: "tail md" }, SB.markdown(t.text)),
       go ? h("div", { class: "sendbar" },
         h("span", { class: "hint" }, done ? "Sent go · stale until the session replies" : ro ? "Read-only here" : idle ? "go does all of Next" : `The agent is ${c.state}; only an idle tab takes go`),
         done ? answeredReset(c) : h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle,
@@ -268,22 +268,22 @@
         h("div", { class: "qtext" }, SB.inline(q.text, true)),
         q.opts.map((o) => h("button", {
           type: "button", class: "opt", "data-enter": "send", "aria-pressed": String(chosen(qi, o.letter)),
-          disabled: ro || !!done, onclick: () => P.toggle(c, qi, o.letter),
+          disabled: ro || !!done || P.busy, onclick: () => P.toggle(c, qi, o.letter),
         }, h("span", { class: "key" }, o.letter), h("span", { class: "ot" }, SB.inline(o.text)),
           o.recommended ? h("span", { class: "rec" }, "recommended") : null)))),
       done ? h("div", { class: "sendbar" },
         h("span", { class: "hint" }, `Sent ${(done.letters || []).join(" ")} · stale until the session replies`), answeredReset(c))
       : h("div", { class: "sendbar" },
         h("span", { class: "hint" }, ro ? "Read-only here" : "Type a letter to pick · Enter sends · Esc closes"),
-        h("button", { type: "button", class: "btn", disabled: ro || !reply.length, onclick: () => P.clearPicks(c) }, "Clear selection"),
-        h("button", { type: "button", class: "btn", "data-enter": "send", disabled: ro, onclick: () => P.go(c) }, "go"),
+        h("button", { type: "button", class: "btn", disabled: ro || P.busy || !reply.length, onclick: () => P.clearPicks(c) }, "Clear selection"),
+        h("button", { type: "button", class: "btn", "data-enter": "send", disabled: ro || P.busy, onclick: () => P.go(c) }, "go"),
         h("button", { type: "button", class: "btn primary", disabled: ro || !reply.length || P.busy, onclick: P.send },
           "Send ", h("span", { class: "mono" }, reply.join(" ") || "…"))));
   }
 
   // One monochrome glyph per action (\ufe0e keeps a glyph that has an emoji form as text). The
   // labels hide when the row would wrap: Priority's and Snooze's first, then all (fitActs).
-  const ACTION_ICON = { focus: "\u25ce", reap: "\u232b", release: "\u25b6\ufe0e", post_pr: "\u21ea", open_pr: "\u2197", clear_hold: "\u21ba" };
+  const ACTION_ICON = { focus: "\u25ce", reap: "\u232b", release: "\u25b6\ufe0e", post_pr: "\u21ea", open_pr: "\u2197", open_preview: "\u29c9", clear_hold: "\u21ba" };
 
   function fitActs(acts) {
     if (!acts) return;
@@ -298,6 +298,8 @@
     const inner = (a) => [h("span", { class: "ico", "aria-hidden": "true" }, ACTION_ICON[a] || "\u2022"), h("span", { class: "lbl" }, label(a))];
     const btns = (c.actions || []).filter((a) => a !== "send" && a !== "reply" && (a !== "reap" || !SB.groups.on() || c.kind === "worktree")).map((a) => a === "open_pr"
       ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", title: label(a), "aria-label": label(a) }, ...inner(a))
+      : a === "open_preview"
+      ? h("a", { class: "btn", href: /^https?:\/\//.test(c.preview_url || "") ? c.preview_url : null, target: "_blank", rel: "noopener noreferrer", title: "Open preview: " + c.preview_url, "aria-label": label(a) }, ...inner(a))
       : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""), title: label(a), "aria-label": label(a),
         disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, ...inner(a)));
     const mine = [SB.marks.button(c), SB.snooze.button(c)].filter(Boolean);
@@ -322,7 +324,7 @@
       c.ask_user ? h("section", null, h("h3", null, "Question dialog"), h("div", { class: "question" }, h("div", { class: "qtext" }, SB.inline(c.ask_user, true))),
         h("div", { class: "note" }, "Answer it in the tab: Focus brings it forward.")) : null,
       SB.sections.block(c, { decisions: decisionsBody, tail: tailBody }),
-      res && (res.running || !res.ok) ? h("div", { class: "note" + (res.ok ? "" : " red") }, res.ok ? res.text : res.text.split("\n")[0]) : null,
+      res && (res.running || !res.ok) ? h("div", { class: "note" + (res.ok ? "" : " red") }, res.ok ? res.text : SB.reloadLinks(res.text.split("\n")[0])) : null,
       confirmBox(c),
       replyBox(c),
       h("section", null, h("h3", null, "Facts"), SB.facts.block(c)),

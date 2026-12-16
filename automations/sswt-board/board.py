@@ -139,6 +139,17 @@ def enrich(card, host, binds):
             or [t for t in agents if t["agent"] == "claude" and t["state"] == "idle"]
             or [t for t in agents if t["agent"] == "claude"] or agents)
     card["agent_terminal"] = pick[0]["id"] if pick else None
+    # a deploy-preview link from any turn of this card's Claude sessions, else from the PR body
+    pr_number = (card.get("pr") or {}).get("number")
+    urls = []
+    if host.local:
+        for t in agents:
+            b = binds.get(t["id"]) or {}
+            if t["agent"] == "claude" and b.get("path"):
+                urls += C.preview_urls(b.get("session"), b["path"])
+    url = C.pick_preview(urls, pr_number) or C.pick_preview(C.body_preview_urls((card.get("pr") or {}).get("body")), pr_number)
+    if url:
+        card["preview_url"] = url
     return card
 
 

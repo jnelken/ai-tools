@@ -17,6 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import decisions
+import state
 
 PARADEV = os.environ.get("SSWT_BOARD_PARADEV", "paradev")
 HOME = os.path.expanduser("~")
@@ -242,6 +243,92 @@ def git_facts(wt, branch, need_net_new):
                     if run(["git", "-C", wt, "rev-parse", "--verify", "-q", r], timeout=5)[0] == 0), None)
         facts["net_new"] = net_new_vs_main(wt, branch, ref) if ref else "error"
     return facts
+
+
+# ── preview links ────────────────────────────────────────────────────────────
+# A deploy-preview URL (Netlify deploy-preview-N--site / branch--site, Vercel) mentioned in ANY turn
+# of a session is kept as its own value in the `previews` state file, so the card and pane can offer
+# it as a button long after the turn that mentioned it scrolled out of the tail window. Scans are
+# incremental: only bytes past the last offset (less a small overlap) are read.
+PREVIEW_RE = re.compile(rb"https://(?:[a-z0-9-]*--[a-z0-9-]+\.netlify\.app|[a-z0-9-]+\.vercel\.app)"
+                        rb"(?:[/?#][^\s\"'\\<>)\]`*]*)?", re.I)
+DEPLOY_N = re.compile(r"deploy-preview-(\d+)--")
+PREVIEW_CHUNK = 8 * 1024 * 1024
+PREVIEW_OVERLAP = 512
+PREVIEW_KEEP = 8
+_previews = None   # {session: {path, offset, urls}}, loaded once from the state file
+_previews_lock = threading.Lock()
+
+
+def preview_matches(data, final=True):
+    """Preview URLs in bytes, in order. A match touching the end of a block may be cut off by it,
+    so it is left for the next scan (which starts PREVIEW_OVERLAP bytes back)."""
+    out = []
+    for m in PREVIEW_RE.finditer(data):
+        if m.end() == len(data) and not final:
+            continue
+        url = m.group(0).decode("ascii", "ignore").rstrip(".,;:!?")
+        if url:
+            out.append(url)
+    return out
+
+
+def scan_preview_urls(path, rec=None, chunk=PREVIEW_CHUNK):
+    """The record {path, offset, urls} for a transcript after scanning what it gained since `rec`."""
+    size = os.path.getsize(path)
+    if not rec or rec.get("path") != path or size < rec.get("offset", 0):
+        rec = {"path": path, "offset": 0, "urls": []}
+    if size == rec["offset"]:
+        return rec
+    urls = list(rec["urls"])
+    pos = max(0, rec["offset"] - PREVIEW_OVERLAP)
+    with open(path, "rb") as f:
+        while pos < size:
+            f.seek(pos)
+            data = f.read(chunk)
+            last = pos + len(data) >= size
+            for url in preview_matches(data, final=False):
+                if url in urls:
+                    urls.remove(url)
+                urls.append(url)  # newest last
+            if last:
+                break
+            pos += max(1, len(data) - PREVIEW_OVERLAP)
+    return {"path": path, "offset": size, "urls": urls[-PREVIEW_KEEP:]}
+
+
+def preview_urls(session, path, chunk=PREVIEW_CHUNK):
+    """Stored preview URLs for a session (newest last), refreshed from its transcript when it grew."""
+    global _previews
+    if not session or not path:
+        return []
+    with _previews_lock:
+        if _previews is None:
+            _previews = state.load("previews")
+        rec = _previews.get(session)
+    try:
+        new = scan_preview_urls(path, rec, chunk)
+    except OSError:
+        return (rec or {}).get("urls", [])
+    if new != rec:
+        with _previews_lock:
+            _previews[session] = new
+            state.save("previews", _previews)
+    return new["urls"]
+
+
+def pick_preview(urls, pr_number=None):
+    """The newest URL fit for a card: a deploy-preview-N URL only counts for PR N."""
+    for url in reversed(urls or []):
+        m = DEPLOY_N.search(url)
+        if m and pr_number is not None and int(m.group(1)) != pr_number:
+            continue
+        return url
+    return None
+
+
+def body_preview_urls(body):
+    return preview_matches((body or "").encode("utf-8", "ignore"), final=True)
 
 
 # tail_entries: copied from automations/reap-sswts/reap.py

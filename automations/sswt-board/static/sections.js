@@ -55,8 +55,8 @@
       const interactive = s.kind === "decisions" ? body.decisions(c)
         : c.tail && c.tail.kind === s.kind && !(c.decisions && c.decisions.questions && c.decisions.questions.length) ? body.tail(c) : null;
       const d = h("details", { class: "sec " + s.kind },
-        h("summary", null, h("span", { class: "st" }, s.title), h("span", { class: "snip" }, S.snippet(s.text))),
-        interactive || h("div", { class: "tail" }, s.text));
+        h("summary", null, h("span", { class: "st" }, s.title), h("span", { class: "snip" }, SB.inline ? SB.inline(S.snippet(s.text), false) : S.snippet(s.text))),
+        interactive || h("div", { class: "tail md" }, SB.markdown ? SB.markdown(s.text) : s.text));
       d.open = S.isOpen(c, list, s);
       d.addEventListener("toggle", () => { st.open[s.kind] = d.open; });
       return d;

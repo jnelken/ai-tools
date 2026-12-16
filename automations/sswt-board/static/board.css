@@ -125,6 +125,7 @@ a { color: inherit; }
 .card.submitted { opacity: .45; filter: grayscale(1); }
 .card .l1 { min-width: 0; }
 .btn[data-act="focus"][data-card] { padding: 3px 7px; font-size: 13px; line-height: 1.1; }
+.btn.card-preview { padding: 3px 7px; font-size: 13px; line-height: 1.1; text-decoration: none; }
 .btn.card-star { padding: 3px 7px; font-size: 13px; line-height: 1.1; color: var(--muted); }
 .btn.card-star.on { color: var(--amber); border-color: var(--amber); }
 .btn.card-star:not(:disabled):hover { color: var(--amber); }
@@ -193,6 +194,7 @@ a { color: inherit; }
 .opt .rec { flex: 0 0 auto; font-size: 11px; color: var(--green); }
 .replybox { display: flex; align-items: flex-end; gap: 6px; margin-bottom: 4px; } /* Send keeps its own height, like the Decisions Send */
 .reply-input { flex: 1 1 auto; min-width: 0; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 3px 8px; resize: vertical; min-height: 3.2em; max-height: 14em; line-height: 1.35; }
+.reply-input[readonly] { opacity: .6; cursor: progress; }
 .reply-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sendbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .sendbar .hint { flex: 1 1 auto; font-size: 11px; color: var(--muted); }
@@ -220,6 +222,23 @@ a { color: inherit; }
 .answered .opt:disabled { cursor: default; opacity: 1; } /* the question dims instead */
 .tab { display: flex; gap: 6px; font-size: 11px; }
 .tail { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 8px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line); }
+.tail.md { white-space: normal; line-height: 1.5; }
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md p, .md ul, .md ol, .md pre, .md blockquote, .md table, .md .md-h { margin: 0 0 6px; }
+.md ul, .md ol { padding-left: 1.3em; } .md li > ul, .md li > ol { margin: 2px 0 0; } .md li { margin: 1px 0; }
+.md code { font-family: var(--mono); font-size: 11px; padding: 1px 4px; border-radius: var(--r-xs); background: var(--chip); color: var(--purple); }
+.md pre.md-code { padding: 6px 8px; border-radius: var(--r-sm); background: var(--panel); border: 1px solid var(--line); overflow-x: auto; white-space: pre; }
+.md pre.md-code code { padding: 0; background: transparent; color: var(--text); font-size: 11px; }
+.md strong, .md .md-h { font-weight: 700; } .md .md-h1 { text-decoration: underline; } .md .md-h1, .md .md-h2 { font-size: 13px; }
+.md em, .md .md-h3 { font-style: italic; } .md del { opacity: .7; }
+.md a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.md blockquote { padding-left: 8px; border-left: 3px solid var(--line); color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.md table { border-collapse: collapse; font-size: 11px; display: block; overflow-x: auto; }
+.md th, .md td { border: 1px solid var(--line); padding: 2px 6px; text-align: left; vertical-align: top; } .md th { background: var(--chip); }
+.qtext code, .ot code, .qt code, .snip code, .note code { font-family: var(--mono); font-size: 0.92em; padding: 0 3px; border-radius: var(--r-xs); background: var(--chip); color: var(--purple); }
+.note a.reload-link { color: inherit; text-decoration: underline; cursor: pointer; font-weight: 600; }
+.qtext a, .ot a { color: var(--accent); text-decoration: underline; }
 .where { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 8px; }
 .tab.l1 { padding-left: 12px; } .tab.l2 { padding-left: 24px; }
 .tab.self .tt { font-weight: 600; }

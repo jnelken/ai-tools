@@ -29,7 +29,7 @@
     const [first, ...rest] = err.split("\n");
     const stop = (e) => e.stopPropagation();
     return h("div", { class: "focus-err", onclick: stop },
-      h("div", { class: "note red" }, "Focus failed: " + first, " ",
+      h("div", { class: "note red" }, "Focus failed: ", SB.reloadLinks(first), " ",
         h("button", { type: "button", class: "fclear", "data-k": "focus-dismiss:" + id, onclick: () => F.clear(id) }, "Dismiss")),
       rest.join("\n").trim() ? h("details", { class: "debug", open: true }, h("summary", null, "Details"), h("pre", { class: "result err" }, err)) : null);
   };

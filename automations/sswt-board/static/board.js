@@ -54,13 +54,13 @@
     return ["no agent", ""];
   });
 
-  const ACTION_LABEL = (SB.ACTION_LABEL = { focus: "Focus", reap: "Reap", release: "Release", post_pr: "/post-pr", clear_hold: "Clear hold", open_pr: "Open PR" });
+  const ACTION_LABEL = (SB.ACTION_LABEL = { focus: "Focus", reap: "Reap", release: "Release", post_pr: "/post-pr", clear_hold: "Clear hold", open_pr: "Open PR", open_preview: "Preview" });
 
   // The card's priority star, its stage action (Reap, Release, /post-pr, Clear hold; Open PR is in the pane) and a neutral
   // Focus whenever the card has a workspace to open (worktree cards open their root's).
   function cardButtons(c, placement = "") {
     const acts = (c.actions || []).filter(a => a !== "reap" || !SB.groups?.on());
-    const stage = acts.find((a) => a !== "send" && a !== "reply" && a !== "focus" && a !== "open_pr");  // Open PR lives in the pane only
+    const stage = acts.find((a) => a !== "send" && a !== "reply" && a !== "focus" && a !== "open_pr" && a !== "open_preview");  // Open PR lives in the pane only; Preview is its own icon link
     const button = (act) => {
       const btn = h("button", {
         type: "button", class: act === "reap" ? "btn reap" : "btn", "data-act": act, "data-card": c.id, disabled: SB.data.readOnly,
@@ -73,7 +73,10 @@
       if (act === "focus") SB.focusBtn.apply(btn, c.id);
       return btn;
     };
-    return h("span", { class: "card-acts" }, SB.marks.star(c, placement), stage ? button(stage) : null, acts.includes("focus") ? button("focus") : null);
+    const preview = acts.includes("open_preview") && /^https?:\/\//.test(c.preview_url || "")
+      ? h("a", { class: "btn card-preview", href: c.preview_url, target: "_blank", rel: "noopener noreferrer", title: "Open preview", "aria-label": "Open preview",
+        onclick: (e) => e.stopPropagation() }, h("span", { "aria-hidden": "true" }, "\u29c9")) : null;
+    return h("span", { class: "card-acts" }, preview, SB.marks.star(c, placement), stage ? button(stage) : null, acts.includes("focus") ? button("focus") : null);
   }
 
   function renderCard(c, placement = "") {
