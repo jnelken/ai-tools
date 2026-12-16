@@ -80,8 +80,13 @@ class Reply(unittest.TestCase):
         self.assertEqual(note, "first line\nsecond line\n\nthird")
         self.assertEqual(cmds[0][-3:], ["--text", note, "--no-submit"])
 
-    def test_only_an_idle_tab_takes_a_reply(self):
-        for state in ("working", "blocked", None):
+    def test_a_working_tab_takes_a_reply_as_a_queued_follow_up(self):
+        cmds, note = self.plan("also check the tests", "working")
+        self.assertEqual(note, "also check the tests")
+        self.assertEqual(cmds[1][-2:], ["--keys", "enter"])
+
+    def test_blocked_and_missing_states_refuse_a_reply(self):
+        for state in ("blocked", "starting", None):
             with self.assertRaises(actions.Refused):
                 self.plan("hi", state)
 
@@ -89,7 +94,7 @@ class Reply(unittest.TestCase):
         with mock.patch.object(actions, "question_open", return_value=True):
             cmds, note = self.plan("try again", "blocked")
             self.assertEqual(note, "try again")
-            for state in ("working", None):  # only the blocked state is opened up
+            for state in ("starting", None):  # a working tab is covered by its own test
                 with self.assertRaises(actions.Refused):
                     self.plan("hi", state)
         with mock.patch.object(actions, "question_open", return_value=False), self.assertRaises(actions.Refused):

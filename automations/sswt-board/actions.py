@@ -106,10 +106,12 @@ def question_open(card, term):
     return bool(facts and facts["ask_user"])
 
 
-def typed_into(card, term_id, text, need_hash=None, need_tail=None, dialog_ok=False):
+def typed_into(card, term_id, text, need_hash=None, need_tail=None, dialog_ok=False, queue_ok=False):
     term = fresh_terminal(card, term_id)
     if term["state"] == "blocked" and dialog_ok and question_open(card, term):
         pass  # a hand-written reply may answer a question dialog; permission prompts stay refused
+    elif term["state"] == "working" and queue_ok:
+        pass  # the agent's own input queue takes a follow-up: Enter while it works queues or steers it
     elif term["state"] != "idle":
         # A blocked tab has a dialog open: typed text plus Enter would answer it, not the session.
         raise Refused(f"the agent is {term['state'] or 'not running'}; only an idle tab takes typed input")
@@ -180,7 +182,7 @@ def plan(card, action, payload):
         tail = payload.get("tail")
         if tail and (not isinstance(tail, str) or text != "go" or (card.get("tail") or {}).get("kind") != "next"):
             raise Refused("go needs the Next list the page rendered")
-        cmds, _ = typed_into(card, card["tail"]["terminal"] if tail else card["agent_terminal"], text, need_tail=tail, dialog_ok=not tail)
+        cmds, _ = typed_into(card, card["tail"]["terminal"] if tail else card["agent_terminal"], text, need_tail=tail, dialog_ok=not tail, queue_ok=not tail)
         return cmds, text
     if action == "reap":
         return [[PYTHON, REAP_PY, "--workspace", workspace_of(card)]], "reap"

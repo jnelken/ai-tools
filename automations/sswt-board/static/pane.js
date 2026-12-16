@@ -208,7 +208,8 @@
   function replyBox(c) {
     if (!(c.actions || []).includes("reply")) return null;
     const ro = SB.data.readOnly;
-    const dialog = c.state === "blocked" && !!c.ask_user, idle = !c.state || c.state === "idle" || dialog;  // a question dialog takes a typed answer
+    const dialog = c.state === "blocked" && !!c.ask_user, working = c.state === "working";
+    const idle = !c.state || c.state === "idle" || dialog || working;  // a question dialog takes a typed answer; a working agent queues the follow-up
     const input = h("textarea", { id: "reply-text", class: "reply-input", rows: "3", maxlength: "2000", autocomplete: "off", spellcheck: "true",
       placeholder: "Reply to " + (c.agent || "the agent") + "…", disabled: ro, "aria-label": "Reply to this session" }, P.drafts[c.id] || "");
     input.addEventListener("input", () => { P.drafts[c.id] = input.value; P.persist(); });
@@ -219,7 +220,7 @@
     return h("section", null, h("h3", null, "Reply"),
       h("div", { class: "replybox" }, input,
         h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle, onclick: () => P.sendReply(c) }, "Send")),
-      h("div", { class: "note" }, ro ? "Read-only here" : dialog ? "Typed into the question dialog in the agent's tab and submitted · Enter sends, Shift+Enter adds a line" : idle ? "Typed into the agent's tab and submitted · Enter sends, Shift+Enter adds a line"
+      h("div", { class: "note" }, ro ? "Read-only here" : dialog ? "Typed into the question dialog in the agent's tab and submitted · Enter sends, Shift+Enter adds a line" : working ? "The agent is working: Enter queues this behind its current turn · Shift+Enter adds a line" : idle ? "Typed into the agent's tab and submitted · Enter sends, Shift+Enter adds a line"
         : `The agent is ${c.state}; only an idle tab takes typed input`));
   }
 
