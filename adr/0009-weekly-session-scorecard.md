@@ -22,3 +22,7 @@ The automatic report is useful before review. Task rates require evidence from t
 ## References
 
 [Operations and schema](../automations/session-scorecard/README.md) · [Session audit](../skills/session-audit/SKILL.md)
+
+## December 16 extension
+
+Refresh a rolling 12-week board view daily at 09:15 on jake1. Keep the Markdown review on Monday boundaries. GitHub search pages supply merge dates and elapsed hours, cached locally by date range. ActivityWatch supplies daily non-idle minutes. Each Mac computes its own window summaries, including distinct session counts, before transfer. The board exposes only the derived history to the local browser. Possible corrections are a transcript heuristic. Reviewed task outcomes retain their denominators and week boundaries.

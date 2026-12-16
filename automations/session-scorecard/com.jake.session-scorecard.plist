@@ -6,7 +6,6 @@
     <string>/Users/jake/.local/libexec/jake-agents/session-scorecard</string>
   </array>
   <key>StartCalendarInterval</key><dict>
-    <key>Weekday</key><integer>1</integer>
     <key>Hour</key><integer>9</integer>
     <key>Minute</key><integer>15</integer>
   </dict>

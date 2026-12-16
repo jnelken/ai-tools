@@ -170,6 +170,10 @@ def main():
         tmp.symlink_to(target.name)
         tmp.replace(latest)
     print(target)
+    if not args.until:
+        from history import build
+        if not build(now.replace(hour=0, minute=0, second=0, microsecond=0), args.peer):
+            sys.exit(1)
     if other is None or local[1] or other[1] or None in rows[1]:
         sys.exit(1)
 

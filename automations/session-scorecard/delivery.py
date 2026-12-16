@@ -79,3 +79,20 @@ def table(rows):
     return body + ['', 'Proxy only. GitHub includes all authored merges, even unattended ones. '
                    'ActivityWatch counts recorded non-idle time across all apps on jake1. '
                    'Offline gaps can undercount time. The first partial installation day is excluded.', '']
+
+
+def daily_activity(start, end):
+    """Exclude the installation day. Include unattended merges in the same date range."""
+    with urlopen(AFK, timeout=5) as response:
+        created = parse_timestamp(json.load(response)['created']).astimezone(start.tzinfo)
+    start = max(start, (created + timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0))
+    params = urlencode(dict(start=utc(start-timedelta(days=1)), end=utc(end), limit=-1))
+    with urlopen(AFK + '/events?' + params, timeout=15) as response:
+        events = json.load(response)
+    days = {}
+    while start < end:
+        following = start + timedelta(days=1)
+        minutes = active_minutes(events, start, following)
+        days[start.date().isoformat()] = minutes
+        start = following
+    return days
