@@ -326,7 +326,7 @@ Files that are OK to be local (not symlinked) are listed in the `allowlist` arra
 
 Nudges repo conventions at session start, inside any directory with git history. Four best-effort checks, never blocking:
 
-1. Plan-looking `*.md` files (filename matches `/plan/i`, or opens with a `**Suggested execution:**` line) sitting outside `docs/plans/`/`docs/plans/archive/` — nudge to relocate.
+1. Plan-looking `*.md` files (filename matches `/plan/i`, or opens with a `**Suggested execution:**` line) sitting outside `docs/plans/`/`docs/plans/archive/` — nudge to relocate (in Concentro repos the target is the gitignored `.in-progress/plans/`, so agent-written plans never block `git pull`).
 2. If a `docs/adr/`, `docs/decisions/`, or `adr/` dir already exists, flag entries that don't follow `NNNN-title.md` + a `Status:` field. Silent if no ADR dir exists at all — this doesn't force ADR adoption on every repo.
 3. `PRODUCT.md` **and** `DESIGN.md` both missing from the repo root — suggest `/impeccable`.
 4. `.superset/config.json` missing — suggest `/superset-config`.

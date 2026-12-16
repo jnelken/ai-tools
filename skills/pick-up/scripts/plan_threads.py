@@ -2,7 +2,8 @@
 """List the open plan threads this machine can act on, for /pick-up.
 
 Collects unchecked `- [ ]` items under `## Open threads` in a repo's top-level
-`docs/plans/*.md` (never `archive/`) and in harness plans (`~/.claude/plans/*.md`)
+`docs/plans/*.md` (never `archive/`), the primary checkout's gitignored `.in-progress/plans/*.md`
+(scratch plans in Concentro repos) and in harness plans (`~/.claude/plans/*.md`)
 modified in the last N days. In ai-tools and dotfiles (by origin), the only repos checked
 out on both work and personal machines, it then drops plans and threads scoped to other
 machines (ADR 0005). Other repos and harness plans are listed whole, tags or not:
@@ -112,6 +113,11 @@ def collect(workspace, harness_dir, days, show_all=False, ident=None):
                             capture_output=True, text=True).stdout.strip() if root else ''
     scoped = bool(SCOPED_REPO.search(origin)) and not show_all
     sources = [(p, scoped) for p in sorted((Path(root) / 'docs' / 'plans').glob('*.md'))] if root else []
+    if root:  # gitignored scratch plans live in the primary checkout, even from a worktree
+        common = subprocess.run(['git', '-C', str(workspace), 'rev-parse', '--path-format=absolute', '--git-common-dir'],
+                                capture_output=True, text=True).stdout.strip()
+        primary = Path(common).parent if common else Path(root)
+        sources += [(p, False) for p in sorted((primary / '.in-progress' / 'plans').glob('*.md'))]
     cutoff = time.time() - days * 86400
     if harness_dir.is_dir():  # per-machine already: never filtered
         sources += [(p, False) for p in sorted(harness_dir.glob('*.md')) if p.stat().st_mtime >= cutoff]

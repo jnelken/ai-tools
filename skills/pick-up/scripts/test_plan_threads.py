@@ -42,6 +42,22 @@ def texts(result):
     return [t['text'] for t in result['threads']]
 
 
+class ScratchPlans(unittest.TestCase):
+    def test_in_progress_plans_are_listed_from_the_primary_checkout_even_in_a_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp, 'repo')
+            subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+            subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x'], check=True)
+            plans = repo / '.in-progress' / 'plans'
+            plans.mkdir(parents=True)
+            (plans / 's.md').write_text(UNSCOPED, encoding='utf8')
+            worktree = Path(tmp, 'wt')
+            subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-q', '-b', 'b', str(worktree)], check=True)
+            for workspace in (repo, worktree):
+                result = pt.collect(workspace, Path(tmp, 'none'), 7, ident=('work', {'x'}, ''))
+                self.assertEqual(texts(result), ['Everyone sees this'])
+
+
 class Scope(unittest.TestCase):
     def test_tokens_ignore_reason(self):
         self.assertEqual(pt.tokens('personal — runs on Dropbox'), {'personal'})

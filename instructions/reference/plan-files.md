@@ -4,7 +4,8 @@ Loaded on demand from `instructions/development/shared.md` — read when startin
 
 ### Running planning docs
 
-- **Open it early.** After orientation, any planning or investigation session opens a running doc: `docs/plans/<slug>.md` in the target repo, or the harness plan file in plan mode, copied to `docs/plans/` on exit.
+- **Where it lives depends on the repo.** In Concentro repos (woodrow, api, folio-platform, internal-tools) the running doc is scratch: write it to `.in-progress/plans/<slug>.md` in the repo's root checkout, never `docs/plans/`. Those repos track `docs/plans/`, so an agent-written file there shows up as untracked in the root checkout and blocks `git pull` (Jake, 2026-12-16: "i shouldn't have to think about it"). Copy a plan into `docs/plans/` only when Jake asks for a team-visible copy. In ai-tools, dotfiles and other `jnelken` repos, plans stay committed under `docs/plans/`, because ADR 0005, advance-roadmap and `/pick-up` read them there.
+- **Open it early.** After orientation, any planning or investigation session opens a running doc at the location above, or uses the harness plan file in plan mode, copied there on exit.
 - **Use these sections:** Status, Decisions, Findings (with evidence), Open threads (checkbox list), Approach.
 - **Keep it current:** update it after each finding or agent result.
 - **In ai-tools and dotfiles only, scope it when only some machines can act on it.** These two repos are checked out on both work and personal machines, and there `/pick-up` hides plan threads this machine can't act on (ADR 0005). Don't tag plans in any other repo: they live on one kind of machine, and `/pick-up` ignores tags there. Two ways to scope:
@@ -14,11 +15,11 @@ Loaded on demand from `instructions/development/shared.md` — read when startin
   - **Default:** leave a plan or thread untagged when it applies everywhere or you're unsure. A misspelled value hides it on every machine.
 - **Close threads visibly:** answer and tick with an annotation, or move the thread to a ticket or `.in-progress/open.md` and note where. Never delete one silently.
 - **Commit:** in personal repos, commit and push it under the existing commit rules.
-- **Scratch plans live in the root checkout.** A repo's gitignored `docs/plans/tmp/` belongs to its root checkout (the first entry of `git worktree list`, e.g. `~/code/api`), never to a worktree: deleting a worktree deletes its untracked plans, and agents in other worktrees can't see them. In a worktree, make `docs/plans/tmp` a symlink to the root's: `root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); mkdir -p "$root/docs/plans/tmp"`, move any files from a real `docs/plans/tmp` there first, then `ln -s "$root/docs/plans/tmp" docs/plans/tmp`. A symlink isn't matched by the `tmp/` ignore rule, so make sure the repo's shared `.git/info/exclude` lists `docs/plans/tmp`. In briefs, handoffs and tickets, reference scratch plans by their root-checkout path.
+- **`.in-progress/plans/` lives in the root checkout.** `.in-progress/` is gitignored and belongs to the repo's root checkout (the first entry of `git worktree list`), never a worktree: deleting a worktree deletes its untracked plans, and agents in other worktrees can't see them. From a worktree, write by absolute root path: `root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); mkdir -p "$root/.in-progress/plans"`. No symlink is needed. In briefs, handoffs and tickets, reference these plans by their root-checkout path. `/pick-up` and `/close-out` sweep `.in-progress/plans/*.md` for unchecked threads like `docs/plans/*.md`.
 
 ### Suggested execution header
 
-Every plan file you write (under `docs/plans/` in a project repo, or anywhere else when asked to create a plan) must begin with a **Suggested execution** block right after the title, recommending which Claude model and reasoning effort would best execute the plan, and why. Format:
+Every plan file you write (under `docs/plans/` or `.in-progress/plans/` in a project repo, or anywhere else when asked to create a plan) must begin with a **Suggested execution** block right after the title, recommending which Claude model and reasoning effort would best execute the plan, and why. Format:
 
 ```markdown
 # Plan Title
@@ -30,4 +31,4 @@ Pick a tier: Opus, Sonnet or Haiku. Name the tier, not a version: it means the l
 
 ### Claude Code plan mode
 
-Outside harness plan mode, write the running plan directly to `docs/plans/<slug>.md` in the project repo (for team visibility and version control). During harness plan mode, the harness plan file **is** the running plan; do not also write `docs/plans/` while plan mode is active. As the first action after exiting plan mode, copy that plan file to `docs/plans/<slug>.md` in the target repo, then continue the work.
+Outside harness plan mode, write the running plan directly to its location above: `.in-progress/plans/<slug>.md` in a Concentro repo, `docs/plans/<slug>.md` in a personal repo (for team visibility and version control). During harness plan mode, the harness plan file **is** the running plan; do not also write a repo copy while plan mode is active. As the first action after exiting plan mode, copy that plan file to the same location in the target repo, then continue the work.

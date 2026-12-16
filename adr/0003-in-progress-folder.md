@@ -52,6 +52,10 @@ Jake ruled (2026-12-14/15) that an item a live session owns is leased to it, not
 
 Matching is deliberately narrow. In a dry run over woodrow's four hand-leased items, any session id in the section prose leased one item to the wrong (coordinating) session, while the anchored rule found two of the four correctly and none wrongly. The other two named only Superset workspace ids. Writers (shared rule, close-out, handoff) must therefore name owners with the anchor, or lease directly.
 
+### Update, 2026-12-16: scratch plans live in `.in-progress/plans/`
+
+In Concentro repos (woodrow, api, folio-platform, internal-tools) `docs/plans/` is tracked, so every plan an agent wrote there appeared as untracked in the root checkout and blocked `git pull` (woodrow: three untracked plans plus one modified, 163 commits behind). Running plan docs in those repos now go to `.in-progress/plans/<slug>.md` in the root checkout, which is gitignored and never committed. `plan_threads.py` (the `/pick-up` sweep) and `/close-out` read that folder like `docs/plans/`, from the primary checkout even when run in a worktree, which replaces the old `docs/plans/tmp` symlink. `inprogress.py` is unchanged: it only reads and writes its four named files, so the subfolder is inert to it. Personal repos (ai-tools, dotfiles, other `jnelken` repos) keep committed `docs/plans/`, since ADR 0005 and advance-roadmap read plans there.
+
 ## Alternatives considered
 
 - **Keep one file and filter by tag.** This was the existing design with a shared parser added. It was rejected because the reader still sees every hidden item, so "ignore it" stays a prose rule a model can break. With separate files, the boundary between files does the filtering.

@@ -295,7 +295,7 @@ hygiene_scan_repo_collect() {
     esac
     [ "$hit" -eq 1 ] && plan_hits="$plan_hits ${f#"$repo_root"/}"
   done
-  [ -n "$plan_hits" ] && _hygiene_emit "PROBLEM:plan-looking doc(s) outside docs/plans/:$plan_hits"
+  [ -n "$plan_hits" ] && _hygiene_emit "PROBLEM:plan-looking doc(s) outside docs/plans/ (Concentro repos: .in-progress/plans/, gitignored):$plan_hits"
 
   # --- Tier 2: ADR convention (only if already adopted) --------------------
   local adr_dir=""

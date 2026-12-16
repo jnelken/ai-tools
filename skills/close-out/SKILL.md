@@ -58,7 +58,7 @@ Re-read the **whole** session, start to finish — not the last few exchanges. B
 | **Deferred promise** | Any "I'll do that after…", "worth doing later", "next step is…" you wrote and never came back to. | `.in-progress/open.md` (step 4) |
 | **Running plan thread** | An unchecked item in `## Open threads` of a top-level repo or recent harness plan file that this session touched. | Answer and tick with an annotation, move to a ticket or `.in-progress/open.md` (noting where), or explicitly leave open with a reason |
 
-Inspect top-level `docs/plans/*.md` files, excluding `archive/`. Only threads touched in this
+Inspect top-level `docs/plans/*.md` files, excluding `archive/`, and the root checkout's `.in-progress/plans/*.md`. Only threads touched in this
 session are in this close-out sweep. Before the session counts as closed, account for each one:
 record its answer and tick it with an annotation, move it to a ticket or `.in-progress/open.md` and
 note where, or leave it unchecked with a specific reason it remains open. Never silently remove
@@ -66,7 +66,7 @@ a touched thread.
 
 Also inspect top-level `~/.claude/plans/*.md` files modified in the last 7 days for unchecked
 items under `## Open threads`. Include threads touched this session in the same close-out
-accounting. Offer to copy a relevant harness plan into the target repo's `docs/plans/` so its
+accounting. Offer to copy a relevant harness plan into the target repo (`.in-progress/plans/` in Concentro repos, `docs/plans/` in personal ones) so its
 open threads are durable there; copy only if the user accepts. Mention eligible recent plans
 that were not touched as copy candidates, without treating them as this session's unfinished
 work. If a plan is copied, account for its unchecked threads as touched in this session.

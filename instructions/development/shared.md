@@ -122,7 +122,7 @@ Breaking one file into several, whether for a size limit or any other reason, is
 
 ## Plan Files
 
-When starting a planning or investigation session, writing any plan file, or leaving harness plan mode, read `~/.ai-tools/instructions/reference/plan-files.md` first. It holds the running-doc rules, the scratch-plan worktree symlink and the required **Suggested execution** header. Two rules apply even before you read it: open a running doc early (`docs/plans/<slug>.md`, or the harness plan file in plan mode), and as the first action after exiting plan mode, copy the harness plan file to `docs/plans/<slug>.md` in the target repo.
+When starting a planning or investigation session, writing any plan file, or leaving harness plan mode, read `~/.ai-tools/instructions/reference/plan-files.md` first. It holds the running-doc rules, the scratch-plan worktree symlink and the required **Suggested execution** header. Two rules apply even before you read it: open a running doc early, and as the first action after exiting plan mode copy the harness plan file next to it. The location is `.in-progress/plans/<slug>.md` in the root checkout of a Concentro repo (woodrow, api, folio-platform, internal-tools: never `docs/plans/`, which would block `git pull`), and `docs/plans/<slug>.md` in personal repos (ai-tools, dotfiles and other `jnelken` repos).
 
 ## Golden Paths
 

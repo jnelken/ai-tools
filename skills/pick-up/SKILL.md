@@ -76,7 +76,7 @@ python3 ~/.ai-tools/skills/pick-up/scripts/plan_threads.py --workspace "$PWD"
 ```
 
 It lists the unchecked `- [ ]` items under `## Open threads` in the repo's top-level
-`docs/plans/*.md` (never `archive/`) and in top-level `~/.claude/plans/*.md` files modified in
+`docs/plans/*.md` (never `archive/`), the root checkout's gitignored `.in-progress/plans/*.md` and in top-level `~/.claude/plans/*.md` files modified in
 the last 7 days, each with its plan path and line. In ai-tools and dotfiles only (the repos
 checked out on both work and personal machines), it leaves out plans and threads scoped to
 other machines: a `**Machines:**` line in a plan's preamble, or a `[work]`, `[personal]` or
@@ -90,8 +90,8 @@ If `open.md` has no items, these plan threads still form a valid pickup list. Ke
 as their own source of truth; reconcile them when an item is answered or moved, rather than
 copying them into `open.md`.
 
-For each harness plan in the list, offer to copy it into the target repo's `docs/plans/` so it
-survives outside the harness. If accepted, make that copy the first action after the user's
+For each harness plan in the list, offer to copy it into the target repo so it survives outside
+the harness: `.in-progress/plans/` in a Concentro repo, `docs/plans/` in a personal one. If accepted, make that copy the first action after the user's
 reply, before resuming work.
 
 Both [[close-out]] and [[wrapup-repos]] write `open.md`. Items under `## Ticket candidates`
@@ -143,7 +143,7 @@ One reply, in the Zen layout and order, with no table and no plan:
     landed in a1b2c3d"; "Remove Y: CON-1234 is Done"). Leaving a number out of the user's
     reply is their one chance to say "no, that isn't done" before a wrong verdict is
     applied;
-  - the offer to copy a recent harness plan into `docs/plans/`;
+  - the offer to copy a recent harness plan into the repo (`.in-progress/plans/` in Concentro repos, `docs/plans/` in personal ones);
   - `## Ticket candidates` items as "File X in Linear" (never plan their implementation).
 - **Decisions**: **first, a defer offer**, then **every still-open item, each as its own decision**,
   tagged `[in-progress]` for `open.md` items and with the source path for plan threads. Use the
@@ -186,7 +186,7 @@ in the reply is the failure mode this skill exists to prevent.
 
 ## 5. Reconcile open.md
 
-When the user replies, first copy any accepted recent harness plan into `docs/plans/`. Do
+When the user replies, first copy any accepted recent harness plan into the repo (`.in-progress/plans/` in Concentro repos, `docs/plans/` in personal ones). Do
 this even if no handoff reconciliation is needed. Apply only the Next numbers they
 selected (`go` selects all) and delete the entries they `Drop it`-ed.
 
