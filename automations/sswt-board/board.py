@@ -171,11 +171,12 @@ def collect_cards(now):
         for h in hosts:
             try:
                 if not h.online:
-                    raise RuntimeError("offline")
+                    raise RuntimeError("offline" if h.online is False else "status unknown")
                 datas[h.id] = futs[h.id].result(timeout=60)
                 C._host_cache[h.id] = datas[h.id]
             except Exception as e:  # one bad host must not take the board down
-                banners.append({"kind": "host", "host": h.name, "error": str(e)[:200]})
+                if h.online is not False:  # an offline host has no banner: the board shows its pill struck through
+                    banners.append({"kind": "host", "host": h.name, "error": str(e)[:200]})
                 if h.id in C._host_cache:
                     datas[h.id] = dict(C._host_cache[h.id], stale=True)
             hosts_info.append({"name": h.name, "local": h.local, "online": h.online, "ok": h.id in datas and not datas[h.id].get("stale")})
@@ -280,6 +281,11 @@ def find_card(workspace_id):
             if c["id"] == workspace_id:
                 return c
     return next((w for w in board.get("worktrees", []) if w["id"] == workspace_id), None)
+
+
+def host_offline(name):
+    """True when the last collection found this host offline (its cards are last-known ones; nothing can be sent to it)."""
+    return any(h.get("name") == name and h.get("online") is False for h in (_state["board"] or {}).get("hosts", []))
 
 
 def get(wait_s=90):

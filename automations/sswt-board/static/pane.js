@@ -61,6 +61,9 @@
     return a && hash && a.hash === hash ? a : null;
   }
 
+  // Why this card's reply UI is off, or null: the page is read-only, or the card's host is offline (its cards are last known ones).
+  const lockWhy = (c) => SB.data.readOnly ? "Read-only here" : SB.cardOffline(c) ? `${c.host} is offline: replies can't be sent` : null;
+
   function questions(c) { return (c && c.decisions && c.decisions.questions) || []; }
 
   function picks(c) {
@@ -152,18 +155,18 @@
   P.send = function () {
     const c = SB.card(SB.selected);
     const letters = c ? P.reply(c) : [];
-    if (!c || !letters.length || SB.data.readOnly || P.busy || answeredOf(c)) return;
+    if (!c || !letters.length || lockWhy(c) || P.busy || answeredOf(c)) return;
     P.run(c.id, "send", { letters, hash: c.decisions.hash });
   };
 
   P.sendReply = function (c) {
     const text = (P.drafts[c.id] || "").trim();
-    if (!text || SB.data.readOnly || P.busy) return;
+    if (!text || lockWhy(c) || P.busy) return;
     P.run(c.id, "reply", { text });
   };
 
   P.startAction = async function (id, action) {
-    if (SB.data.readOnly) return;
+    if (SB.data.readOnly || SB.cardOffline(SB.card(id), action)) return;
     if (action !== "reap" && action !== "release") return P.run(id, action);
     P.confirm = { id, action, preview: null };
     P.render();
@@ -207,7 +210,7 @@
   // A hand-written reply typed into this session's agent tab (a few lines; only an idle agent takes it).
   function replyBox(c) {
     if (!(c.actions || []).includes("reply")) return null;
-    const ro = SB.data.readOnly;
+    const why = lockWhy(c), ro = !!why;
     const dialog = c.state === "blocked" && !!c.ask_user, working = c.state === "working";
     const idle = !c.state || c.state === "idle" || dialog || working;  // a question dialog takes a typed answer; a working agent queues the follow-up
     const input = h("textarea", { id: "reply-text", class: "reply-input", rows: "3", maxlength: "2000", autocomplete: "off", spellcheck: "true",
@@ -220,7 +223,7 @@
     return h("section", null, h("h3", null, "Reply"),
       h("div", { class: "replybox" }, input,
         h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle, onclick: () => P.sendReply(c) }, "Send")),
-      h("div", { class: "note" }, ro ? "Read-only here" : dialog ? "Typed into the question dialog in the agent's tab and submitted · Enter sends, Shift+Enter adds a line" : working ? "The agent is working: Enter queues this behind its current turn · Shift+Enter adds a line" : idle ? "Typed into the agent's tab and submitted · Enter sends, Shift+Enter adds a line"
+      h("div", { class: "note" }, ro ? why : dialog ? "Typed into the question dialog in the agent's tab and submitted · Enter sends, Shift+Enter adds a line" : working ? "The agent is working: Enter queues this behind its current turn · Shift+Enter adds a line" : idle ? "Typed into the agent's tab and submitted · Enter sends, Shift+Enter adds a line"
         : `The agent is ${c.state}; only an idle tab takes typed input`));
   }
 
@@ -228,14 +231,14 @@
   // Notes are read-only text with the open-ended Reply box below.
   function tailBody(c) {
     const t = c.tail;
-    const ro = SB.data.readOnly;
+    const why = lockWhy(c), ro = !!why;
     const idle = !c.state || c.state === "idle";
     const go = t.kind === "next" && (c.actions || []).includes("reply");
     const done = answeredOf(c);
     return h("div", { class: done ? "answered" : null },
       h("div", { class: "tail md" }, SB.markdown(t.text)),
       go ? h("div", { class: "sendbar" },
-        h("span", { class: "hint" }, done ? "Sent go · stale until the session replies" : ro ? "Read-only here" : idle ? "go does all of Next" : `The agent is ${c.state}; only an idle tab takes go`),
+        h("span", { class: "hint" }, done ? "Sent go · stale until the session replies" : ro ? why : idle ? "go does all of Next" : `The agent is ${c.state}; only an idle tab takes go`),
         done ? answeredReset(c) : h("button", { type: "button", class: "btn primary", disabled: ro || P.busy || !idle,
           onclick: () => P.run(c.id, "reply", { text: "go", tail: t.hash }) }, "go"))
         : h("div", { class: "note" }, t.kind === "next" ? null : "Nothing to pick here. Reply below with anything."));
@@ -260,7 +263,7 @@
     const qs = questions(c);
     const sel = picks(c).sel;
     const reply = P.reply(c);
-    const ro = SB.data.readOnly;
+    const why = lockWhy(c), ro = !!why;
     const done = answeredOf(c);
     const chosen = (qi, letter) => done ? (done.letters || []).includes(letter) : (sel[qi] || []).includes(letter);
     return h("div", { class: done ? "answered" : null },
@@ -283,7 +286,7 @@
       done ? h("div", { class: "sendbar" },
         h("span", { class: "hint" }, `Sent ${(done.letters || []).join(" ")} · stale until the session replies`), answeredReset(c))
       : h("div", { class: "sendbar" },
-        h("span", { class: "hint" }, ro ? "Read-only here" : "Type a letter to pick · Enter sends · Esc closes"),
+        h("span", { class: "hint" }, ro ? why : "Type a letter to pick · Enter sends · Esc closes"),
         h("button", { type: "button", class: "btn", disabled: ro || P.busy || !reply.length, onclick: () => P.clearPicks(c) }, "Clear selection"),
         h("button", { type: "button", class: "btn", "data-enter": "send", disabled: ro || P.busy, onclick: () => P.go(c) }, "go"),
         h("button", { type: "button", class: "btn primary", disabled: ro || !reply.length || P.busy, onclick: P.send },
@@ -309,8 +312,8 @@
       ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", title: label(a), "aria-label": label(a) }, ...inner(a))
       : a === "open_preview"
       ? h("a", { class: "btn", href: SB.previews.list(c)[0].url, target: "_blank", rel: "noopener noreferrer", title: SB.previews.title(SB.previews.list(c)[0]), "aria-label": label(a) }, ...inner(a))
-      : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""), title: label(a), "aria-label": label(a),
-        disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, ...inner(a)));
+      : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""), title: SB.cardOffline(c, a) ? `${label(a)}: ${c.host} is offline` : label(a), "aria-label": label(a),
+        disabled: ro || P.busy || SB.cardOffline(c, a), onclick: () => P.startAction(c.id, a) }, ...inner(a)));
     const mine = [SB.marks.button(c), SB.snooze.button(c)].filter(Boolean);
     return btns.length || mine.length ? h("div", { class: "acts" }, mine, btns) : null;
   }

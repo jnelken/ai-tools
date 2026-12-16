@@ -8,6 +8,7 @@ const checkSort = require('./check_sort.cjs');
 const checkRefresh = require('./check_refresh.cjs');
 const checkHygiene = require('./check_hygiene.cjs');
 const checkAgent = require('./check_agent.cjs');
+const checkOfflineHost = require('./check_offline_host.cjs');
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -125,7 +126,7 @@ const checkAgent = require('./check_agent.cjs');
     if (stale) { assert(stale.closed && stale.opts && stale.folded); assert.match(stale.hint, /stale/); }
     await page.evaluate(() => { SB.pane.answered = {}; SB.selected = null; SB.pane.render(); });
     // A card's Focus runs without opening the pane and says so on the button for 3s.
-    const focus = page.locator('.card [data-act="focus"]').first();
+    const focus = page.locator('.card [data-act="focus"]:enabled').first();  // an offline host's Focus is disabled
     await focus.click();
     await page.waitForFunction(() => document.querySelector('.card [data-act="focus"].done'));
     assert.equal(await page.locator('#pane').isHidden(), true);
@@ -226,6 +227,7 @@ const checkAgent = require('./check_agent.cjs');
     await checkRefresh(page);
     await checkHygiene(page);
     await checkAgent(page);
+    await checkOfflineHost(page);
     await checkMarks(page);
     assert.deepEqual(errors, []);
     console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows/Columns, failed-turn filters, wrapped cards and UI hygiene');

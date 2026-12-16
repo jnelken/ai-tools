@@ -59,7 +59,7 @@
       SB.pane.send();
     } else if (/^[a-zA-Z]$/.test(k) && SB.selected) {
       const c = SB.card(SB.selected);
-      if (c && c.decisions && !SB.data.readOnly) {
+      if (c && c.decisions && !SB.data.readOnly && !SB.cardOffline(c)) {
         e.preventDefault();
         SB.pane.pickLetter(k.toUpperCase());
       }

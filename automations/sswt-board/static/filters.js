@@ -152,23 +152,33 @@
   };
 
   // n is the pill's number within its group; keys the group's keys, for drag-to-reorder (order.js).
+  // A host that is offline (header.js SB.hostOffline) gets a struck-through, aria-disabled pill that does nothing when
+  // clicked: nothing can be sent to it, and its cards are its last known ones. A filter already on it keeps its state
+  // (shown by the border and the name) and still applies; Clear resets it, and the pill works again once the host is back.
   function chip(kind, key, label, n, keys) {
     const st = F.state(kind, key);
-    const btn = h("button", { type: "button", class: "fchip", "aria-pressed": String(st !== "off"), "data-state": st, "aria-label": F.named(label, st), "data-k": kind + ":" + key,
-      title: F.hint(label, st) + ". Drag to reorder, or Alt+←/→", onclick: () => F.cycle(kind, key) },
+    const off = kind === "host" && hostOff(key);
+    const set = st === "on" ? "included" : st === "not" ? "excluded" : null;
+    const btn = h("button", { type: "button", class: "fchip" + (off ? " host-off" : ""), "aria-pressed": String(st !== "off"), "data-state": st, "aria-disabled": off ? "true" : null,
+      "aria-label": off ? `${label}, offline${set ? ", " + set : ""}` : F.named(label, st), "data-k": kind + ":" + key,
+      title: off ? SB.hostOfflineTitle(key) + (set ? `. Its filter stays ${set}: Clear resets it` : "") : F.hint(label, st) + ". Drag to reorder, or Alt+←/→",
+      onclick: off ? null : () => F.cycle(kind, key) },
       h("span", { class: "fnum", "aria-hidden": "true" }, String(n)), label);
     SB.order.attach(btn, kind, key, keys);
     return btn;
   }
 
   // The chip row shows only the filters that are on (host, repo, type and agent chips that include or exclude,
-  // plus the agent family and model chips and the search text), behind a "Show all filters" toggle that unfolds every chip; "Hide inactive"
+  // plus the agent family and model chips and the search text, and every offline host: it replaces the old banner), behind a "Show all filters" toggle that unfolds every chip; "Hide inactive"
   // folds it back. F.open ("show all") is remembered per browser in localStorage. Before the first data
   // lands the row is built from what this browser saw last time, the saved prefs (the hosts and repos a
   // filter or the pill order names) and every type, so the header already has its height on first paint.
   F.open = SB.store.get("sswt-board-filters-open") === "1";
   const seen = (kind) => { try { return JSON.parse(SB.store.get("sswt-board-seen-" + kind) || "[]"); } catch { return []; } };
   const remember = (kind, keys) => { if (JSON.stringify(keys) !== JSON.stringify(seen(kind))) SB.store.set("sswt-board-seen-" + kind, JSON.stringify(keys)); };
+
+  // Offline hosts are remembered like the other chips, so the first paint (before data) already has their pills and the header keeps its height.
+  const hostOff = (name) => (SB.data ? SB.hostOffline(name) : seen("offline").includes(name));
 
   F.toggleAll = function () {
     F.open = !F.open;
@@ -181,7 +191,7 @@
     const known = (kind) => [...new Set([...seen(kind), ...SB.order.saved[kind], ...F[SETS[kind][0]], ...F[SETS[kind][1]]])];
     const hosts = d ? (d.hosts || []).map((x) => x.name) : known("host");
     const repos = d ? [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort() : known("repo").sort();
-    if (d) { remember("host", hosts); remember("repo", repos); }
+    if (d) { remember("host", hosts); remember("repo", repos); remember("offline", hosts.filter(SB.hostOffline)); }
     const types = Object.keys(TYPES);
     // Agent chips come from the cards present (families in a fixed order, models grouped by family), plus any
     // that a filter still names, so a filter on a model nobody runs any more keeps its chip to clear it.
@@ -198,7 +208,7 @@
     const all = F.open;
     // A pill keeps its real position number (and group order) when its inactive neighbours are folded away.
     const group = (kind, keys, label) => SB.order.sorted(kind, keys)
-      .map((k, i) => (all || F.state(kind, k) !== "off" ? chip(kind, k, label(k), i + 1, keys) : null)).filter(Boolean);
+      .map((k, i) => (all || F.state(kind, k) !== "off" || (kind === "host" && hostOff(k)) ? chip(kind, k, label(k), i + 1, keys) : null)).filter(Boolean);
     const groups = [group("host", hosts, (k) => k), group("repo", repos, (k) => k), group("type", types, (k) => TYPES[k]),
       group("family", families, (k) => k), group("model", modelKeys, (k) => k)].filter((g) => g.length);
     const q = F.q.trim();

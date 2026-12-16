@@ -63,7 +63,7 @@
     const stage = acts.find((a) => a !== "send" && a !== "reply" && a !== "focus" && a !== "open_pr" && a !== "open_preview");  // Open PR lives in the pane only; Preview is its own icon link
     const button = (act) => {
       const btn = h("button", {
-        type: "button", class: act === "reap" ? "btn reap" : "btn", "data-act": act, "data-card": c.id, disabled: SB.data.readOnly,
+        type: "button", class: act === "reap" ? "btn reap" : "btn", "data-act": act, "data-card": c.id, disabled: SB.data.readOnly || SB.cardOffline(c, act),
         onclick: (e) => {
           e.stopPropagation();
           if (act === "focus") return SB.focusBtn.click(c.id);  // focuses Paradev; the pane stays as it is

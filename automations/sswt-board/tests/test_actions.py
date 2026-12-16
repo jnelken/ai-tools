@@ -135,5 +135,28 @@ class Reply(unittest.TestCase):
         run.assert_not_called()
 
 
+class OfflineHost(unittest.TestCase):
+    """Nothing can be sent to a host the last collection found offline; an unknown status is not offline."""
+    CARD = dict(CARD, actions=["focus", "reply", "send", "clear_hold"], host="JMIV", host_id="h2", local=False)
+    ID = "00000000-0000-4000-8000-000000000001"
+
+    def board_with(self, online):
+        return {"hosts": [{"name": "jake1", "online": True}, {"name": "JMIV", "online": online}]}
+
+    def test_every_host_action_is_refused_with_the_reason(self):
+        with mock.patch.object(actions.board, "find_card", return_value=self.CARD), \
+                mock.patch.dict(actions.board._state, {"board": self.board_with(False)}):
+            for act in ("reply", "send", "focus"):
+                with self.assertRaisesRegex(actions.Refused, "JMIV is offline"):
+                    actions.check(self.ID, act)
+            self.assertEqual(actions.check(self.ID, "clear_hold")["host"], "JMIV")  # board-local state: still allowed
+
+    def test_online_and_unknown_hosts_are_not_refused(self):
+        for online in (True, None):
+            with mock.patch.object(actions.board, "find_card", return_value=self.CARD), \
+                    mock.patch.dict(actions.board._state, {"board": self.board_with(online)}):
+                self.assertEqual(actions.check(self.ID, "reply")["host"], "JMIV")
+
+
 if __name__ == "__main__":
     unittest.main()

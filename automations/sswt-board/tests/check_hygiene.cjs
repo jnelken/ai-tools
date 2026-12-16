@@ -82,7 +82,7 @@ module.exports = async function (page) {
   await page.evaluate(() => SB.pane.close());
   // A failed Focus leaves its reason on the card after the button's 3s.
   focusError = 'paradev: workspace not found';
-  await page.locator('.card [data-act="focus"]').first().click();
+  await page.locator('.card [data-act="focus"]:enabled').first().click();
   await page.waitForTimeout(3300);
   assert.match(await page.locator('.card .focus-err').first().innerText(), /Focus failed: paradev: workspace not found/);
   await page.locator('.card .focus-err button').first().click();

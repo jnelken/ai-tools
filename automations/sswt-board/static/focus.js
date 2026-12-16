@@ -19,7 +19,9 @@
     btn.classList.toggle("failed", !!s && s.kind === "err");
     btn.setAttribute("aria-live", "polite");
     btn.title = s && s.error ? s.error : s ? LABEL[s.kind] : SB.ACTION_LABEL.focus;
-    btn.disabled = !!SB.data.readOnly || (!!s && s.kind === "busy");
+    const card = SB.card(id);  // no Focus on an offline host: its Paradev can't be reached
+    btn.disabled = !!SB.data.readOnly || SB.cardOffline(card, "focus") || (!!s && s.kind === "busy");
+    if (SB.cardOffline(card, "focus")) btn.title = `${SB.ACTION_LABEL.focus}: ${card.host} is offline`;
   };
 
   // The card's note for a failed Focus, or null.

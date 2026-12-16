@@ -230,6 +230,8 @@ def check(workspace_id, action):
         raise Refused("no such card; refreshed")
     if action not in card.get("actions", []):
         raise Refused(f"{action} isn't available on this card")
+    if action != "clear_hold" and board.host_offline(card.get("host")):
+        raise Refused(f"{card.get('host')} is offline: {action} can't be sent to it")
     if action == "reap" and card.get("worktree_kind", card.get("kind")) == "git_worktree":
         raise Refused("reap only removes sswts; a plain git worktree is removed by hand")
     if action in ("reap", "release") and not card["local"]:
