@@ -41,7 +41,9 @@ Context (self-contained; dispatched by the sparky-repins automation): you are on
   Never run the superset CLI, ssh, or memex remote.
   Never read .env files or any secret.
   Never edit the pinned folio-platform SHAs in .github/workflows/.
-- When done, print the step 7 report block and stop. Do not reap this workspace.
+- Before you stop, register merge-driven cleanup from this terminal (post-pr completion.md, "When a merge is queued"):
+  python3 "${{AI_TOOLS_HOME:-$HOME/.ai-tools}}/automations/reap-sswts/jobs.py" submit --current --repo {repo} --pr {number} --watch
+  Then print the step 7 report block, sign off 🟢 while the merge is pending, and stop. Do not reap this workspace yourself.
 """
 
 
