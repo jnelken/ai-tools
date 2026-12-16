@@ -112,6 +112,11 @@ Prefer a stable assertion on the visible behavior, such as matching date edges,
 or a focused visual comparison for appearance. Run the story check in a browser
 and record the result. Use an app check when the bug depends on integration.
 
+When a row swaps metadata for actions, inspect the moment hover or focus leaves
+the row as well as the settled state. Check whether an outgoing control still
+obscures text as that text reappears. Capture the transition or measure both
+elements immediately after the interaction.
+
 For the style count, fold a value used once into its neighbour unless a source says it is deliberate.
 
 ### 5. Report honestly

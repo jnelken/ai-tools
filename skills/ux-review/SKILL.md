@@ -56,6 +56,8 @@ where applicable. Predict targets before interacting, then verify what each does
 Check that reversing an action preserves focus and context. Compare ordinary
 and changed rows together across groups. Verify the new control preserves
 the position and readability of existing fields users scan across the list.
+When controls replace metadata on hover or focus, check that the fields become
+readable as soon as they return when the user moves away.
 
 For saved items, use the [saved-items walkthroughs](references/saved-items.md)
 during planning and review. Choose the cases relevant to the changed entry
