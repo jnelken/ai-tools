@@ -6,6 +6,10 @@ Answer direct questions first. Treat observations and notes as context unless Ja
 
 At completion, report the verified outcome, any remaining gate, and the direct link to the PR, run, log, or artifact when one exists.
 
+## Fan out each ask
+
+Jake (2026-12-15): "fan out subagents for each ask I give you." Treat every request that changes something as its own unit of work and start a background subagent for it (a `fork` when it needs this conversation's context, otherwise a fresh agent with a self-contained brief) instead of doing it inline, so several asks run in parallel and the main session stays free for the next message. A message with several asks gets one agent each. Give every agent explicit file ownership and tell it not to commit or deploy; asks that must edit the same files go to one agent or run in sequence, never concurrently. The main session triages, relays the results, then does the single commit, push and deploy. Answer direct questions inline, and do a one-line change inline when starting an agent would take longer than the edit.
+
 ## Standing rules go in instructions, not memory
 
 When Jake states a rule that should apply to future sessions ("always...", "never...", "from now on...", "make that a rule", or a correction that generalizes), write it into the maintained instruction file for its scope in the same session, without waiting to be asked. Pick the narrowest file that every affected session loads:
