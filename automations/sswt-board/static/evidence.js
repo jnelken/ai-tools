@@ -4,13 +4,15 @@
   const SB = window.SB, h = SB.h;
   const E = (SB.evidence = {});
   const labels = () => Object.fromEntries(SB.data.columns.map(c => [c.id, c.label]));
+  // A shared (orchestrator) session links several worktrees or PRs: one table row each, in the same
+  // grey chips a worker card uses (repo, #PR or branch, stage), placed to the right in the chip row.
   E.targets = function (c) {
     if (c.role !== "orchestrator") return null;
     const stages = labels();
-    return h("div", { class: "chips targets" }, (c.targets || []).map(t =>
-      h("span", { class: "chip b", title: t.branch },
-        (t.repo || t.project || "?").split("/").pop() + ((t.pr || {}).number ? "#" + t.pr.number : " · " + (t.branch || "unlinked")),
-        " · ", stages[t.column] || t.column)));
+    return h("table", { class: "targets-table" }, h("tbody", null, (c.targets || []).map(t => h("tr", { title: t.branch },
+      h("td", null, h("span", { class: "chip" }, (t.repo || t.project || "?").split("/").pop())),
+      h("td", null, h("span", { class: "chip" }, (t.pr || {}).number ? "#" + t.pr.number : t.branch || "unlinked")),
+      h("td", null, h("span", { class: "chip stage" }, stages[t.column] || t.column))))));
   };
   E.block = function (c) {
     if (c.kind !== "session") return null;

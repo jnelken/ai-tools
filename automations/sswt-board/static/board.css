@@ -241,7 +241,10 @@ a { color: inherit; }
 .group-head { padding: 8px 2px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
 .group-title { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 5px; }
 
-.targets .chip { white-space: normal; overflow-wrap: anywhere; }
+.targets-table { border-collapse: separate; border-spacing: 0 3px; margin: -3px 0; align-self: flex-start; max-width: 100%; }
+.targets-table td { padding: 0 0 0 4px; vertical-align: middle; }
+.targets-table td:first-child { padding-left: 0; }
+.targets-table .chip { white-space: normal; overflow-wrap: anywhere; display: inline-block; }
 
 #refresh { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; border: 0; border-radius: var(--r-sm); background: transparent; padding: 0 6px; color: inherit; font: inherit; cursor: pointer; }
 #refresh:hover:not(:disabled) { color: var(--text); }
