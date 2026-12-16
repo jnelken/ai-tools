@@ -140,6 +140,23 @@
     SB.selected = null;
   }
 
+  // The selected card (and which copy of it, in grouped views) survives a page reload: kept in this
+  // tab's sessionStorage, so a new tab starts with nothing selected. A card that is gone or filtered
+  // out clears it through keepSelectionVisible like any other selection.
+  const SEL_KEY = "sswt-board-selected";
+  let toScroll = false;
+  try {
+    const o = JSON.parse(sessionStorage.getItem(SEL_KEY) || "null");
+    if (o && typeof o.id === "string") { SB.selected = o.id; SB.placement = o.place || ""; toScroll = true; }
+  } catch (e) { /* storage blocked */ }
+  let savedSel = "";
+  function persistSelection() {
+    const v = SB.selected ? JSON.stringify({ id: SB.selected, place: SB.placement || "" }) : "";
+    if (v === savedSel) return;
+    savedSel = v;
+    try { if (v) sessionStorage.setItem(SEL_KEY, v); else sessionStorage.removeItem(SEL_KEY); } catch (e) { /* storage blocked */ }
+  }
+
   SB.render = function () {
     if (!SB.data) return;
     SB.data.columns.forEach((col) => col.cards.forEach((c) => { c.column_label = col.label; }));
@@ -151,10 +168,15 @@
     SB.view = SB.filters.view(SB.lanes);
     if (SB.groups.on()) SB.view = SB.groups.view(SB.view);
     keepSelectionVisible();
+    persistSelection();
     SB.header.render();
     SB.filters.renderChips();
     renderBoard();
     SB.pane.render();
+    if (toScroll && SB.selected) {  // once, after a reload: bring the restored card into view
+      toScroll = false;
+      document.querySelector(".card.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   };
 
   SB.select = function (id, opts) {

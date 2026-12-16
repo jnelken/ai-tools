@@ -1,6 +1,6 @@
 // sswt board: a card's Focus button. It focuses Paradev without opening the detail pane, and
-// shows what happened on the button itself for 3s: Focusing…, Focused ✓ (Dry run in dry-run
-// mode) or Failed. A failure also leaves a red note on the card with the error's first line
+// shows what happened on the button itself for 3s (an icon: … ✓ !, with Focusing…, Focused ✓,
+// Dry run or Failed as its accessible text). A failure also leaves a red note on the card with the error's first line
 // (the rest folded under it) until it is dismissed or an action on that card next succeeds.
 // The state outlives board re-renders.
 (function () {
@@ -10,14 +10,15 @@
   const F = (SB.focusBtn = { states: {}, timers: {}, failed: {} });
   const HOLD_MS = 3000;
   const LABEL = { busy: "Focusing…", ok: "Focused ✓", dry: "Dry run", err: "Failed" };
+  const ICON = { idle: "\u25ce", busy: "\u2026", ok: "\u2713", dry: "\u2713", err: "!" };  // the card's button is icon-only; the label stays for screen readers
 
   F.apply = function (btn, id) {
     const s = F.states[id];
-    btn.textContent = s ? LABEL[s.kind] : SB.ACTION_LABEL.focus;
+    btn.replaceChildren(h("span", { class: "ico", "aria-hidden": "true" }, ICON[s ? s.kind : "idle"]), h("span", { class: "sr" }, s ? LABEL[s.kind] : SB.ACTION_LABEL.focus));
     btn.classList.toggle("done", !!s && (s.kind === "ok" || s.kind === "dry"));
     btn.classList.toggle("failed", !!s && s.kind === "err");
     btn.setAttribute("aria-live", "polite");
-    btn.title = s && s.error ? s.error : "";
+    btn.title = s && s.error ? s.error : s ? LABEL[s.kind] : SB.ACTION_LABEL.focus;
     btn.disabled = !!SB.data.readOnly || (!!s && s.kind === "busy");
   };
 
