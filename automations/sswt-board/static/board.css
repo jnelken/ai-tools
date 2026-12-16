@@ -3,8 +3,8 @@
   --accent: #7aaeff; --accent-soft: #7aaeff22; --red: #ff7b7b; --red-soft: #ff7b7b22;
   --amber: #f2bf4a; --amber-soft: #f2bf4a22; --green: #4fd69c; --green-soft: #4fd69c1f;
   --purple: #b9a2ff; --purple-soft: #b9a2ff22; --on-purple: #14101f; --on-accent: #0b1322;
-  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: Geist, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --r-lg: 10px; --r-md: 8px; --r-sm: 6px; --r-xs: 4px;
   --shadow: rgba(0, 0, 0, .45);
   color-scheme: dark;
@@ -38,6 +38,8 @@ a { color: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .app { display: flex; height: 100vh; }
+/* A scroller must also contain its absolutely positioned descendants (.sr text, menus), or they extend the page's own scroll height and the page scrolls under the pane. */
+.main, .pane { position: relative; }
 .main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 24px; overflow: auto; }
 
 .top { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--line); }
