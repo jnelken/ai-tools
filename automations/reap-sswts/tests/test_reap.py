@@ -360,6 +360,33 @@ class ReapTest(unittest.TestCase):
         self.screens['shell']=dict(text='jake@mac:~/wt % ')
         self.targeted(); self.assertTrue(self.torn_down())
 
+    def renamed_shell(self, screen, title='🏁 Codex review rubric'):
+        # An agent renamed the tab, then exited back to the shell; Paradev keeps the name.
+        self.terminals.append(dict(id='shell',title=title,agent=None))
+        self.list_overrides[WS]=dict(sessions=[dict(terminalId=TERM,workspaceId=WS,exited=False,title='agent'),
+            dict(terminalId='shell',workspaceId=WS,exited=False,title=title,customTitle='🏁 Codex review rubric')])
+        self.screens['shell']=dict(text=screen)
+
+    def test_renamed_tab_at_an_idle_shell_prompt_is_fine(self):
+        for right in ('12:21:59 PM', 'х 254 19s 03:11:31 PM'):
+            with self.subTest(right=right):
+                self.tearDown(); self.setUp(); self.renamed_shell(f'END\n~/w/feat feat *2 ❯                              {right}\n')
+                self.targeted(); self.assertTrue(self.torn_down())
+
+    def test_renamed_tab_needs_the_shells_own_idle_prompt(self):
+        for screen in ('~/w/feat feat ❯ pnpm dev                          12:21:59 PM\n',  # typed or running
+                       'Progress: resolved 1200, downloaded 1200, 100%\n',               # output, no prompt
+                       'jake@mac:~/wt % ',                                               # no clock segment
+                       'stash@{0}: lint-staged automatic backup\n(END)\n'):              # pager
+            with self.subTest(screen=screen):
+                self.tearDown(); self.setUp(); self.renamed_shell(screen)
+                self.assertIn('not at an idle shell prompt',self.targeted('--check',rc=1)['reason'])
+
+    def test_renamed_tab_running_a_command_keeps_the_title_gate(self):
+        # The shell's own title (the running command) differs from the custom name.
+        self.renamed_shell('~/w/feat feat ❯                              12:21:59 PM\n', title='pnpm dev')
+        self.assertIn('non-agent tab',self.targeted('--check',rc=1)['reason'])
+
     def test_root_checkout_only_closes_the_tab(self):
         self.terminals=[]; self.root_terminals=[self.agent(ROOT_TERM)]
         self.signoff(ROOT_TERM,'⛏️ Reapable',120)
@@ -639,9 +666,65 @@ class ReapTest(unittest.TestCase):
         (self.root/'IN_PROGRESS.md').write_text('- [ ] Follow-up on feat\n')
         self.assertIn('pending owner',self.targeted('--check',rc=1)['reason'])
 
-    def test_unclassified_primary_lease_blocks(self):
+    LEASE_TAIL = ' | codex | jake1 | expected 2026-12-08T01:26Z'
+
+    def claimed(self, item, session='01a24195-0000-4000-8000-000000000000', rel='.in-progress/claimed.md'):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'# Claimed\n\n## Follow-ups\n\n- [ ] {item}\n  - Lease: {session}{self.LEASE_TAIL}\n')
+
+    def test_unrelated_lease_in_claimed_does_not_block(self):
+        self.claimed('Datadog naming follow-up for the billing service')
+        self.assertTrue(self.targeted('--check')['ok'])
+
+    def test_unrelated_legacy_lease_does_not_block(self):
         (self.root/'IN_PROGRESS.md').write_text('- [ ] Pending\n  - Lease: remote | codex | elsewhere | expected 2026-12-07T19:30Z\n')
-        self.assertIn('lease',self.targeted('--check',rc=1)['reason'])
+        self.assertTrue(self.targeted('--check')['ok'])
+
+    def test_expired_lease_naming_nothing_here_is_ignored_and_one_naming_us_still_blocks(self):
+        self.claimed('Naming follow-up')  # expected time long past; the clock never releases or blocks
+        self.assertTrue(self.targeted('--check')['ok'])
+        self.claimed('Follow-up on feat')
+        self.assertIn('lease', self.targeted('--check', rc=1)['reason'])
+
+    def test_lease_naming_branch_blocks(self):
+        self.claimed('Follow-up on feat')
+        out = self.targeted('--check', rc=1)
+        self.assertIn('lease', out['reason']); self.assertIn('claimed.md', out['reason'])
+
+    def test_legacy_lease_naming_branch_blocks(self):
+        (self.root/'IN_PROGRESS.md').write_text('- [ ] Follow-up on feat\n  - Lease: remote | codex | elsewhere | expected 2026-12-07T19:30Z\n')
+        self.assertIn('lease', self.targeted('--check', rc=1)['reason'])
+
+    def test_lease_held_by_bound_session_blocks(self):
+        self.claimed('Datadog naming follow-up', session='session-' + TERM)
+        self.assertIn('lease', self.targeted('--check', rc=1)['reason'])
+
+    def test_lease_naming_workspace_path_blocks(self):
+        self.claimed(f'Finish the work in {self.wt}')
+        self.assertIn('lease', self.targeted('--check', rc=1)['reason'])
+
+    def test_lease_naming_workspace_id_blocks(self):
+        self.claimed(f'Superset workspace {WS} follow-up')
+        self.assertIn('lease', self.targeted('--check', rc=1)['reason'])
+
+    def test_unparseable_lease_still_blocks(self):
+        (self.root/'.in-progress').mkdir()
+        (self.root/'.in-progress/claimed.md').write_text('- [ ] Datadog naming\n  - Lease: broken lease line\n')
+        out = self.targeted('--check', rc=1)
+        self.assertIn('lease', out['reason']); self.assertIn('unparseable', out['reason'])
+
+    def test_unreadable_owner_file_blocks(self):
+        (self.root/'.in-progress').mkdir()
+        (self.root/'.in-progress/claimed.md').write_bytes(b'\xff\xfe- [ ] \x80')
+        self.assertIn('pending owner', self.targeted('--check', rc=1)['reason'])
+
+    def test_open_item_naming_branch_blocks_but_unrelated_open_item_does_not(self):
+        (self.root/'.in-progress').mkdir()
+        (self.root/'.in-progress/open.md').write_text('- [ ] Unrelated chore\n')
+        self.assertTrue(self.targeted('--check')['ok'])
+        (self.root/'.in-progress/open.md').write_text('- [ ] Unrelated chore\n- [ ] Follow-up on feat\n')
+        self.assertIn('pending owner', self.targeted('--check', rc=1)['reason'])
 
     def test_pending_queue_owner_blocks(self):
         queue=self.home/'.claude/automations/advance-roadmap'; queue.mkdir(parents=True)

@@ -870,6 +870,12 @@ nothing was typed into it since the watch was registered. It
 still needs a finished turn, the idle grace and an empty prompt, and sibling tabs get no
 exemption.
 
+A plain shell tab, such as the one Paradev's setup script (`just install`) leaves behind,
+never holds a reap while it sits at an empty prompt, even after a failed install. A tab
+an agent renamed keeps that name after the agent exits, which hides the shell's own title.
+It passes only at the shell's own idle prompt with its right-aligned clock. Typed input,
+a pager or program output still holds it.
+
 Enable both on each owning Mac after installing ai-tools:
 
 ```sh

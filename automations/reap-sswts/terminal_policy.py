@@ -216,6 +216,7 @@ def reconcile(snapshot, listed, ws_id):
             if entry.get(key):
                 term[key] = entry[key]
         term['_listed_title'] = entry.get('title')
+        term['_custom_title'] = entry.get('customTitle')
         terms.append(term)
     return terms
 
@@ -244,6 +245,16 @@ def empty_prompt(screen, provider=None):
         return False
     last = SHELL_RIGHT_PROMPT.sub('', lines[-1])
     return bool(re.search(r'(?:^|\s|\S@\S)[^\n]*[$%#❯]\s*$', last))
+
+
+def idle_shell(screen):
+    """An empty shell prompt the shell itself drew: the right-aligned clock segment is
+    only rendered while the shell waits for input, so program output ending in `%` or
+    `$` cannot pass for it."""
+    if not empty_prompt(screen):
+        return False
+    lines = [line.rstrip() for line in screen['text'].splitlines() if line.strip()]
+    return bool(SHELL_RIGHT_PROMPT.search(lines[-1]))
 
 
 # Only ⛏️ says nothing is left (🏁 may carry follow-ups); a headless worker says it
@@ -325,6 +336,14 @@ def classify(term, bind, home, now, grace, read_screen, caller=None, watcher=Non
     agent = term.get('agent')
     if not agent:
         titles = [term.get('title'), term.get('_listed_title')]
+        custom = term.get('_custom_title')
+        if custom and all(title in (None, custom) for title in titles):
+            # An agent, a hook or Jake renamed the tab. Paradev shows that name instead of
+            # the shell's own title and keeps it after the agent exits, so the title says
+            # nothing about the foreground. Only the shell's own idle prompt proves it empty.
+            if not idle_shell(read_screen(tid)):
+                raise ValueError(f'renamed tab {tid} {custom!r} is not at an idle shell prompt')
+            return 'shell', None
         if not titles[0] or any(title and not SHELL_PROMPT.match(title) for title in titles):
             raise ValueError(f'other tab not reapable: non-agent tab {titles[0]!r}')
         if not empty_prompt(read_screen(tid)):
