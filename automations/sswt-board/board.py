@@ -111,6 +111,8 @@ def enrich(card, host, binds):
         facts = C.transcript_facts(b.get("path")) if host.local and t["agent"] == "claude" and b.get("path") else None
         if facts:
             card["plan"] = card.get("plan") or facts["plan"]
+            if facts.get("error") and card.get("turn_failed"):
+                card["turn_error"] = facts["error"]
             if facts["ask_user"] and t["state"] != "working":
                 card["ask_user"] = facts["ask_user"]
         if t["state"] not in ("idle", "blocked"):

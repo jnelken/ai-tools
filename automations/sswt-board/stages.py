@@ -137,7 +137,7 @@ def needs_jake(card):
     if any(t.get("state") == "blocked" for t in terms):
         why.append("agent blocked")
     if card.get("turn_failed"):
-        why.append("turn failed")
+        why.append("turn failed: " + card["turn_error"] if card.get("turn_error") else "turn failed")
     if card.get("permission_request"):
         why.append("permission prompt")
     if card.get("ask_user"):

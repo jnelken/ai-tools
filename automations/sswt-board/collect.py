@@ -279,8 +279,12 @@ def transcript_facts(path):
         if (e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta")
                 and not e.get("isCompactSummary")):
             last = e
-    facts = {"decisions": None, "tail": None, "sections": [], "ask_user": None, "plan": plan, "at": st.st_mtime}
-    if last and last.get("type") == "assistant":
+    facts = {"decisions": None, "tail": None, "sections": [], "ask_user": None, "error": None, "plan": plan, "at": st.st_mtime}
+    if last and last.get("type") == "assistant" and last.get("isApiErrorMessage"):
+        # A failed turn ends in a synthetic assistant entry holding the API's error text.
+        blocks = [b for b in last.get("message", {}).get("content") or [] if isinstance(b, dict) and b.get("type") == "text"]
+        facts["error"] = " ".join(" ".join(b.get("text", "") for b in blocks).split())[:300] or last.get("error") or "API error"
+    elif last and last.get("type") == "assistant":
         blocks = [b for b in last.get("message", {}).get("content") or [] if isinstance(b, dict)]
         said = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
         facts["decisions"], facts["tail"], facts["sections"] = decisions.parse(said), decisions.tail_section(said), decisions.reply_sections(said)

@@ -124,3 +124,22 @@ class Compacted(unittest.TestCase):
         summary = {"type": "user", "isCompactSummary": True, "message": {"content": "summary"}}
         prompt = {"type": "user", "message": {"content": "go"}}
         self.assertIsNone(collect.transcript_facts(self.write([reply, summary, prompt]))["decisions"])
+
+
+class FailedTurn(unittest.TestCase):
+    def test_the_api_error_text_becomes_the_failure_reason(self):
+        import json
+        import tempfile
+        import collect
+        import stages
+        err = {"type": "assistant", "isApiErrorMessage": True, "error": "server_error",
+               "message": {"content": [{"type": "text", "text": "API Error: Can't reach the API server\n  (ENOTFOUND)"}]}}
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+            f.write(json.dumps(err))
+        self.addCleanup(lambda: Path(f.name).unlink())
+        facts = collect.transcript_facts(f.name)
+        self.assertEqual(facts["error"], "API Error: Can't reach the API server (ENOTFOUND)")
+        self.assertIsNone(facts["decisions"])
+        card = {"turn_failed": True, "turn_error": facts["error"]}
+        self.assertEqual(stages.needs_jake(card), ["turn failed: API Error: Can't reach the API server (ENOTFOUND)"])
+        self.assertEqual(stages.needs_jake({"turn_failed": True}), ["turn failed"])
