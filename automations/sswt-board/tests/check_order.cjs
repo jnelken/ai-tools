@@ -19,7 +19,7 @@ module.exports = async function (page) {
   const rank = await page.evaluate(() => SB.prefs.values.order.host);
   assert.equal(rank[0], second);
   await page.waitForTimeout(700); // the debounced POST to api/prefs lands
-  await page.evaluate(() => localStorage.clear()); // the order comes back from the server
+  await page.evaluate(() => localStorage.removeItem('sswt-board-order')); // preserve the filter drawer's open state
   await page.reload();
   await page.waitForFunction(() => SB.data);
   assert.equal((await pills('host'))[0], '1' + second, 'the order survives a reload');

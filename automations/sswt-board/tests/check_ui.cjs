@@ -91,7 +91,8 @@ const checkAgent = require('./check_agent.cjs');
       c.tail = null; SB.selected = c.id; SB.pane.render();
       const [a, b] = [...document.querySelectorAll('#pane .sec.decisions .opt')];
       const links = [...a.querySelectorAll('a')];
-      const pressed = () => [a, b].map(o => o.getAttribute('aria-pressed')).join();
+      // Toggling rebuilds the pane. Read the newly rendered options after each click.
+      const pressed = () => [...document.querySelectorAll('#pane .sec.decisions .opt')].map(o => o.getAttribute('aria-pressed')).join();
       const out = { tags: [a.tagName, a.getAttribute('role')], hrefs: links.map(l => l.href + '|' + l.target + '|' + l.rel), noRec: !document.querySelector('#pane .opt .rec'),
         recBorder: getComputedStyle(a.querySelector('.key')).borderTopColor !== getComputedStyle(b.querySelector('.key')).borderTopColor, sr: a.querySelector('.sr').textContent };
       links[0].addEventListener('click', e => e.preventDefault());
@@ -130,7 +131,7 @@ const checkAgent = require('./check_agent.cjs');
     assert.equal(await page.locator('#pane').isHidden(), true);
     assert.match(await focus.innerText(), /Dry run/);
     await page.waitForFunction(() => !document.querySelector('.card [data-act="focus"].done'), null, { timeout: 5000 });
-    assert.equal(await focus.innerText(), 'Focus');
+    assert.equal(await focus.locator('.sr').textContent(), 'Focus');
     await page.selectOption('#sort', 'priority');
     assert(await page.evaluate(() => {
       const cs = SB.view.flatMap(c => c.cards);
@@ -176,7 +177,7 @@ const checkAgent = require('./check_agent.cjs');
     }
     if (await page.evaluate(() => !!SB.evidence)) {
       await page.locator('.card').first().click();
-      assert(await page.getByRole('heading', { name: 'Attribution', exact: true }).isVisible());
+      assert.equal(await page.locator('.attribution > summary .st').textContent(), 'Attribution');
       await page.getByRole('button', { name: 'Close', exact: true }).click();
       const fixture = await page.evaluate(() => {
         const data = structuredClone(SB.data);
@@ -205,6 +206,7 @@ const checkAgent = require('./check_agent.cjs');
       assert.equal(await page.locator('.sec.facts').evaluate(e => e.open), false, 'Facts starts folded');
       await page.locator('.attribution > summary').click();
       assert.equal(await page.locator('.attribution').evaluate(e => e.open), true);
+      await page.waitForFunction(() => SB.sections.foldOpen('attribution')); // details dispatches toggle asynchronously
       assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('sswt-board-pane-folds'))), { attribution: true }, 'the choice is remembered');
       assert.match(await page.locator('.attribution').innerText(), /transcript.*high confidence/s);
       assert.match(await page.locator('.attribution').innerText(), /command \(\+3\)/);
