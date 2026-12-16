@@ -92,7 +92,7 @@
       h("div", { class: "l1" },
         h("span", { class: "name", title: c.branch }, (c.glyph ? c.glyph + " " : "") + c.name)),
       h("div", { class: "chips" }, SB.snooze.chip(c), (SB.priority.on() || (SB.groups?.on() && SB.layout === "rows")) ? h("span", { class: "chip stage" }, c.column_label || c.column) : null,
-        (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)),
+        (c.chips || []).map(([label, tone]) => h("span", { class: "chip " + tone }, label)), SB.agent.chip(c),
         h("span", { class: "spacer" }), SB.evidence ? SB.evidence.targets(c) : null, cardButtons(c, placement)),
       SB.groups?.on() && c.role === "orchestrator" ? h("div", { class: "note" }, "Shared session") : null,
       note, SB.focusBtn.note(c.id),
@@ -113,7 +113,7 @@
     if (none) return board.replaceChildren(h("div", { class: "empty" }, none));  // in place of the lanes, so Columns can't push it off-screen
     if (SB.groups.on()) SB.groups.render(board, renderCard);
     else if (SB.priority.on()) {
-      board.replaceChildren(h("section", { class: "lane", "data-col": "priority" }, SB.view[0].cards.map(c => renderCard(c))));
+      board.replaceChildren(h("section", { class: "lane", "data-col": SB.view[0].id }, SB.view[0].cards.map(c => renderCard(c))));
     } else board.replaceChildren(...SB.view.map((col) => {
       const n = F.active() ? col.cards.length + " of " + col.total : col.total;
       return h("section", { class: "lane" + (col.cards.length ? "" : " empty-lane"), "data-col": col.id },
@@ -161,7 +161,7 @@
     if (!SB.data) return;
     SB.data.columns.forEach((col) => col.cards.forEach((c) => { c.column_label = col.label; }));
     // base: what the settings let on the board (agent worktrees hidden by default); lanes:
-    // Stage columns, or one Priority list in Rows; view: lanes after search and filters.
+    // Stage columns, or one flat Priority/Activity list in Rows; view: lanes after search and filters.
     const cols = SB.data.columns.map((col) => Object.assign({}, col, { cards: SB.order.sort(col.cards.filter(SB.settings.shows)) }));
     SB.base = cols.flatMap((c) => c.cards);
     SB.lanes = SB.priority.lanes(cols);

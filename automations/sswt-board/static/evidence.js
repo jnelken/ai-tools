@@ -14,10 +14,14 @@
       h("td", null, h("span", { class: "chip" }, (t.pr || {}).number ? "#" + t.pr.number : t.branch || "unlinked")),
       h("td", null, h("span", { class: "chip stage" }, stages[t.column] || t.column))))));
   };
+  E.summary = function (c) {
+    const link = c.link || {};
+    return (link.source || "none").replace(/_/g, " ") + (link.confidence ? " · " + link.confidence : " · unlinked");
+  };
   E.block = function (c) {
     if (c.kind !== "session") return null;
     const link = c.link || {};
-    return h("section", { class: "attribution" }, h("h3", null, "Attribution"),
+    return SB.sections.fold("attribution", "Attribution", E.summary(c),
       h("div", { class: "note" }, (link.source || "none").replace(/_/g, " ") +
         (link.confidence ? " · " + link.confidence + " confidence" : " · unlinked")),
       (link.evidence || []).map(line => h("div", { class: "evidence-line" }, line)));

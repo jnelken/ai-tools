@@ -9,7 +9,9 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 import collect as C
+import leases as L
 import marks as M
+import models as MO
 import notify as N
 import snooze as Z
 import stages as S
@@ -105,10 +107,12 @@ def enrich(card, host, binds):
             for t in agents)
     if not host.local or not card.get("path"):
         card["git"] = None
-    found, tails, said = [], [], {}
+    found, tails, said, raw_model = [], [], {}, None
     for t in agents:
         b = binds.get(t["id"]) or {}
         facts = C.transcript_facts(b.get("path")) if host.local and t["agent"] == "claude" and b.get("path") else None
+        if host.local and b.get("path") and not raw_model:  # the model of the first tab that names one (a session card has one agent tab)
+            raw_model = (facts or {}).get("model") or (C.codex_model(b["path"]) if t["agent"] == "codex" else None)
         if facts:
             card["plan"] = card.get("plan") or facts["plan"]
             if facts.get("error") and card.get("turn_failed"):
@@ -124,6 +128,8 @@ def enrich(card, host, binds):
             found.append((at, t["id"], got["decisions"]))
         elif got["tail"]:
             tails.append((at, t["id"], got["tail"]))
+    if agents:
+        card.update(MO.tag(agents[0]["agent"], raw_model))
     if found:
         found.sort(key=lambda x: x[0], reverse=True)
         card["decisions"], card["decisions_terminal"] = found[0][2], found[0][1]
@@ -197,7 +203,8 @@ def collect_cards(now):
                                   SS.reference_catalog(by_host[hid], d, prs, errors, catalogs[hid]))]
     with ThreadPoolExecutor(8) as pool:
         cards = list(pool.map(lambda j: enrich(j[0], j[1], binds), jobs))
-    return cards, banners, hosts_info
+    roots = L.roots_of((by_host[hid].local, d) for hid, d in datas.items())
+    return cards, banners, hosts_info, roots
 
 
 def build(cards, overrides, now):
@@ -244,7 +251,7 @@ def build(cards, overrides, now):
 
 def compute(now=None):
     now = now or time.time()
-    cards, banners, hosts = collect_cards(now)
+    cards, banners, hosts, roots = collect_cards(now)
     overrides = S.load_overrides()
     board, changed = build(cards, overrides, now)
     if changed:
@@ -262,7 +269,7 @@ def compute(now=None):
     M.sync(board, now, fresh, not any(b["kind"].startswith("github") for b in banners))
     Z.sync(board, now, fresh)
     N.check(board)
-    board.update(generatedAt=now, banners=banners, hosts=hosts)
+    board.update(generatedAt=now, banners=banners, hosts=hosts, leases=L.cached(roots, now))
     return board
 
 

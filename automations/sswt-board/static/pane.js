@@ -326,7 +326,7 @@
     const typing = document.activeElement && document.activeElement.id === "reply-text"
       ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     pane.replaceChildren(...[
-      h("div", { class: "ph" }, h("div", { class: "pn" }, c.name),
+      h("div", { class: "ph" }, h("div", { class: "pn" }, c.name, SB.agent.chip(c)),
         h("button", { type: "button", class: "close", "aria-label": "Close", onclick: P.close }, "×")),
       actionsRow(c),
       needs.length ? h("div", { class: "note red" }, "Needs you: " + needs.join(" · ")) : null,
@@ -337,7 +337,7 @@
       res && (res.running || !res.ok) ? h("div", { class: "note" + (res.ok ? "" : " red") }, res.ok ? res.text : SB.reloadLinks(res.text.split("\n")[0])) : null,
       confirmBox(c),
       replyBox(c),
-      h("section", null, h("h3", null, "Facts"), SB.facts.block(c)),
+      SB.sections.fold("facts", "Facts", SB.facts.summary(c), SB.facts.block(c)),
       SB.evidence ? SB.evidence.block(c) : h("section", null, h("h3", null, "Attribution"),
         h("div", { class: "note" }, "Attribution unavailable. Reload the page to try again.")),
       debugBlock(res)].filter(Boolean));

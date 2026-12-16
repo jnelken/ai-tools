@@ -4,12 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function load() {
-  const SB = { h: () => ({}) };
+function load(store) {
+  const SB = { h: () => ({}), store: store || { get: () => null, set() {} } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/sections.js'), 'utf8'), { window: { SB } });
   return SB.sections;
 }
 const S = load();
+const memory = () => { const m = {}; return { m, get: (k) => (k in m ? m[k] : null), set: (k, v) => { m[k] = v; } }; };
 const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));  // arrays from the vm have another realm
 const sec = (kind, text) => ({ kind, title: kind[0].toUpperCase() + kind.slice(1), text });
 const decisions = (n) => ({ questions: [{ text: 'Ship it?' }, { text: 'And push?' }], hash: 'h' + (n || 1) });
@@ -67,5 +68,35 @@ const decisions = (n) => ({ questions: [{ text: 'Ship it?' }, { text: 'And push?
   assert.equal(S.isOpen(c, list, list[1]), false);
   S.show(c, 'decisions');
   assert.equal(S.isOpen(c, list, list[1]), true);
+}
+{ // Facts and Attribution start folded; a choice made once sticks and wins over that default
+  const store = memory();
+  const F = load(store);
+  assert.equal(F.foldOpen('facts'), false);
+  assert.equal(F.foldOpen('attribution'), false);
+  F.setFold('facts', true);
+  assert.equal(F.foldOpen('facts'), true);
+  assert.equal(F.foldOpen('attribution'), false, 'each section keeps its own state');
+  assert.equal(load(store).foldOpen('facts'), true, 'a reload (new page, same storage) keeps it open');
+  F.setFold('facts', false);
+  assert.equal(load(store).foldOpen('facts'), false, 'folding again is also remembered');
+  for (const junk of ['not json', '[1]', '"x"', 'null', '{"facts":"yes"}']) {
+    store.m['sswt-board-pane-folds'] = junk;
+    assert.equal(load(store).foldOpen('facts'), false, 'unreadable storage falls back to folded: ' + junk);
+  }
+  // the fold element: opens from the stored choice, and a person's toggle is written back
+  const els = [];
+  const fake = { h: (tag, attrs, ...kids) => { const el = { tag, attrs, kids: kids.flat(), open: false, on: {}, addEventListener(n, f) { this.on[n] = f; } }; els.push(el); return el; } };
+  const store2 = memory();
+  const G = (() => { const SB = Object.assign({ store: store2 }, fake); vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../static/sections.js'), 'utf8'), { window: { SB } }); return SB.sections; })();
+  let d = G.fold('facts', 'Facts', 'stage', 'body');
+  assert.equal(d.open, false, 'folded by default');
+  assert.match(d.attrs.class, /\bsec facts\b/);
+  d.open = true; d.on.toggle();
+  assert.equal(G.foldOpen('facts'), true);
+  d = G.fold('facts', 'Facts', 'stage', 'body');
+  assert.equal(d.open, true, 'the stored open choice beats the folded default');
+  d.open = false; d.on.toggle();
+  assert.equal(G.fold('facts', 'Facts', '', 'x').open, false);
 }
 console.log('ok');

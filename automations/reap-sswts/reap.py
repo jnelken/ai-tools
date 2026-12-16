@@ -183,21 +183,62 @@ def local_proof(c, head):
     owners(c)
 
 
+# Same grammar as LEASE in advance-roadmap/lib/inprogress.py (reap.py runs isolated, so it is copied).
+# A line that mentions `- Lease:` but does not match is unparseable and counts as pending.
+LEASE_LINE = re.compile(
+    r'^[ \t]+- Lease: (?P<session>[A-Za-z0-9_.:-]{1,160}) \| (?P<provider>[^|\n]+) \| '
+    r'(?P<host>[^|\n]+) \| expected (?P<expected>\d{4}-\d\d-\d\dT\d\d:\d\dZ)[ \t]*$'
+)
+
+
+def owner_needles(c):
+    """What a pending item or lease must name to be this workspace's. Odd identity refuses."""
+    needles = [c.get('workspace'), c.get('wt'), c.get('branch')]
+    if any(not isinstance(n, str) or not n for n in needles):
+        raise Refusal('workspace identity incomplete; cannot prove pending ownership unrelated')
+    term_ids = {t['id'] for t in c['terms']}
+    for tid, row in c['bindings'].items():
+        if tid in term_ids and row.get('agent_session_id'):
+            needles.append(str(row['agent_session_id']))
+    # Short forms people write in a note: worktree folder, branch without its prefix, ~ path, short id.
+    # Over-matching only blocks a reap, so the floors are low.
+    wt, branch, ws = c['wt'].rstrip('/'), c['branch'], c['workspace']
+    short = [os.path.basename(wt), branch.rsplit('/', 1)[-1], ws[:8]]
+    if wt.startswith(HOME + '/'):
+        short.append('~' + wt[len(HOME):])
+    return list(dict.fromkeys(needles + [n for n in short if len(n) >= 6]))
+
+
 def owners(c):
-    """Only proven unrelated pending ownership can be ignored. Never edit owner state."""
-    needles = [c['workspace'], c['wt'], c['branch']]
-    needles += [r.get('agent_session_id') for tid, r in c['bindings'].items()
-                if tid in {t['id'] for t in c['terms']}]
+    """Only proven unrelated pending ownership can be ignored. Never edit owner state.
+
+    A lease (or open item) blocks only when its block names this workspace id, worktree path,
+    branch or a bound agent session id (the lease's own session field included). A lease naming
+    none of them belongs to someone else. The lease's expected time is a hint, never an expiry,
+    and a lease that cannot be parsed still blocks.
+    """
+    needles = owner_needles(c)
     for rel in ('.in-progress/claimed.md', '.in-progress/owners.md', '.in-progress/open.md',
                 '.claude/IN_PROGRESS.md', 'IN_PROGRESS.md'):
         path = Path(c['root'], rel)
         if not path.exists():
             continue
-        content = path.read_text()
+        try:
+            content = path.read_text()
+        except (OSError, UnicodeDecodeError) as exc:
+            raise Refusal(f'pending owner file {rel} unreadable ({exc}); settle ownership first') from exc
         for block in re.split(r'(?=^- \[|^<!-- agent-work:)', content, flags=re.M):
-            if '- Lease:' in block or (re.search(r'^- \[ \]', block, re.M)
-                                      and any(n and n in block for n in needles)):
-                raise Refusal('pending owner/lease in primary .in-progress/; settle ownership first')
+            low = block.lower()
+            named = any(n.lower() in low for n in needles)
+            item = next((ln.strip() for ln in block.splitlines() if ln.strip()), '')[:60]
+            if '- Lease:' in block:
+                rows = [ln for ln in block.splitlines() if '- Lease:' in ln]
+                if any(not LEASE_LINE.match(ln) for ln in rows):
+                    raise Refusal(f'unparseable lease in {rel} ({item}); settle ownership first')
+                if named:
+                    raise Refusal(f'pending owner/lease naming this workspace in {rel} ({item}); settle ownership first')
+            elif named and re.search(r'^- \[ \]', block, re.M):
+                raise Refusal(f'pending owner/lease naming this workspace in {rel} ({item}); settle ownership first')
     queue = Path(os.environ.get('ADVANCE_ROADMAP_ROOT', Path(HOME, '.claude/automations/advance-roadmap')))
     db = queue / 'workqueue.sqlite3'
     if db.exists():

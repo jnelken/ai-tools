@@ -59,7 +59,7 @@ const names = (O, cards) => O.sort(cards).map(c => c.name).join('');
   first.O.place('repo', ['x', 'y'], 'y', 'x', false);
   assert.deepEqual(load(first.saved()).O.sorted('repo', ['x', 'y']), ['y', 'x']);
   const bad = load({ host: 'nope', repo: [1, 'x'] });
-  assert.equal(JSON.stringify(bad.O.saved), JSON.stringify({ host: [], repo: ['x'], type: [] }));
+  assert.equal(JSON.stringify(bad.O.saved), JSON.stringify({ host: [], repo: ['x'], type: [], family: [], model: [] }));
 }
 { // card sort: host, then repo, then type; ties keep their incoming order; unranked keys go last
   const { O } = load({ host: ['b', 'a'], repo: ['y', 'x'], type: ['root', 'sswt'] });
@@ -128,3 +128,13 @@ const names = (O, cards) => O.sort(cards).map(c => c.name).join('');
     [['api/mark', 'ticket:CON-1'], ['api/prefs', { theme: 'light' }]]);
   console.log('order logic ok');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+{ // agent pills order and sort too: model, then ties keep their order; no model goes last; unreordered groups are a no-op
+  const { O } = load({ model: ['sol', 'opus'] });
+  const cards = [{ name: 'A', agent_model: 'opus' }, { name: 'B' }, { name: 'C', agent_model: 'sol' }, { name: 'D', agent_model: 'opus' }];
+  assert.equal(names(O, cards), 'CADB');
+  assert.equal(O.sorted('model', ['opus', 'sol', 'astra']).join(), 'sol,opus,astra');
+  const f = load({ family: ['codex', 'claude'] }).O;
+  assert.equal(names(f, [{ name: 'A', agent_family: 'claude' }, { name: 'B', agent_family: 'codex' }]), 'BA');
+  assert.equal(names(load().O, cards), 'ABCD');
+}

@@ -1,6 +1,6 @@
-// sswt board: the numbered filter pills and their order. Each group (host, repo, type) numbers
+// sswt board: the numbered filter pills and their order. Each group (host, repo, type, agent family, model) numbers
 // its pills 1..n; drag a pill (or focus it and press Alt+←/→) to reorder it within its group.
-// A group Jake has reordered also sorts the cards: host, then repo, then type, each by pill
+// A group Jake has reordered also sorts the cards: host, then repo, then type, family and model, each by pill
 // number, ahead of the usual order (Priority still sorts by tier first). A group never
 // reordered doesn't affect the sort. Starred cards (marks.js) always lead. The order is kept
 // on the server (prefs.js).
@@ -8,8 +8,8 @@
   "use strict";
   const SB = window.SB;
   const KEY = "sswt-board-order";  // the old localStorage key, moved to the server once
-  const KINDS = ["host", "repo", "type"];
-  const O = (SB.order = { saved: { host: [], repo: [], type: [] } });
+  const KINDS = ["host", "repo", "type", "family", "model"];
+  const O = (SB.order = { saved: { host: [], repo: [], type: [], family: [], model: [] } });
   let drag = null;
 
   O.load = function () {
@@ -51,12 +51,15 @@
   };
 
   const rank = (kind, key) => { const i = O.saved[kind].indexOf(key); return i < 0 ? O.saved[kind].length : i; };
+  const modelRank = (c) => rank("model", c.agent_model);
   const typeRank = (c) => Math.min(...SB.filters.typesOf(c).map((t) => rank("type", t)), O.saved.type.length);
 
   // Card comparator: 0 for every pair until a group has been reordered.
   O.cmp = function (a, b) {
     return rank("host", a.host) - rank("host", b.host) || rank("repo", a.project) - rank("repo", b.project)
-      || (O.saved.type.length ? typeRank(a) - typeRank(b) : 0);
+      || (O.saved.type.length ? typeRank(a) - typeRank(b) : 0)
+      || (O.saved.family.length ? rank("family", a.agent_family) - rank("family", b.agent_family) : 0)
+      || (O.saved.model.length ? modelRank(a) - modelRank(b) : 0);
   };
   const star = (c) => (SB.marks.on(c) ? 0 : 1);
   O.sort = (cards) => cards.slice().sort((a, b) => star(a) - star(b) || O.cmp(a, b));

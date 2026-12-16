@@ -46,5 +46,11 @@
       h("div", { class: "kv" }, rows.flatMap(([k, v]) => [h("span", { class: "k" }, k), h("span", { class: "v" }, v)])), where(c));
   }
 
-  SB.facts = { block: facts };
+  // The grey line shown while the Facts fold is closed: stage, PR and activity.
+  function summary(c) {
+    const ago = SB.ago(c.last_activity);
+    return [c.column_label, c.pr ? "#" + c.pr.number : null, ago === "now" ? "now" : ago + " ago"].filter(Boolean).join(" · ");
+  }
+
+  SB.facts = { block: facts, summary };
 })();

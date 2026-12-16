@@ -1,20 +1,21 @@
 // sswt board: search and filter chips. Search is a case-insensitive substring match over a
 // card's name, branch, ticket, PR number and title, repo, host, column and pending question;
-// host and repo chips are multi-select. The header counts are toggles too: "N need you"
+// host, repo, type and agent (family: claude/codex, model: opus, sol, ...) chips are multi-select. The header counts are toggles too: "N need you"
 // keeps only cards that need Jake, "N reapable" only cards offering Reap, "N failed turns" only a failed last turn,
 // "N starred" only starred (priority) cards (marks.js).
 // Every pill has three states, cycled by clicking: off, on (keep only these), not (hide these).
 // All combine with AND. State lives in the URL (?q=&host=&repo=&focus=1&reap=1&failed=1&star=1 plus
-// xhost= xrepo= xtype= nfocus=1 nreap=1 nfailed=1 nstar=1 for "not"; the URL wins on load) and on the server (prefs.js).
+// xhost= xrepo= xtype= (family=/model= and xfamily=/xmodel= for the agent chips) nfocus=1 nreap=1 nfailed=1 nstar=1 for "not"; the URL wins on load) and on the server (prefs.js).
 (function () {
   "use strict";
   const SB = window.SB;
   const h = SB.h;
   const KEY = "sswt-board-filters";  // the old localStorage key, moved to the server once
   const FLAGS = ["focus", "reap", "failed", "star"];
-  const SETS = { host: ["hosts", "xhosts"], repo: ["repos", "xrepos"], type: ["types", "xtypes"] };
-  const KEYS = ["q", "host", "repo", "type", "xhost", "xrepo", "xtype", ...FLAGS, ...FLAGS.map((f) => "n" + f)];
+  const SETS = { host: ["hosts", "xhosts"], repo: ["repos", "xrepos"], type: ["types", "xtypes"], family: ["families", "xfamilies"], model: ["models", "xmodels"] };
+  const KEYS = ["q", ...Object.keys(SETS), ...Object.keys(SETS).map((k) => "x" + k), ...FLAGS, ...FLAGS.map((f) => "n" + f)];
   const F = (SB.filters = { q: "", hosts: new Set(), repos: new Set(), types: new Set(), xhosts: new Set(), xrepos: new Set(), xtypes: new Set(),
+    families: new Set(), xfamilies: new Set(), models: new Set(), xmodels: new Set(),
     focus: false, reap: false, failed: false, star: false, nfocus: false, nreap: false, nfailed: false, nstar: false });
 
   F.active = function () {
@@ -42,7 +43,7 @@
     const pr = c.pr || {};
     const qs = ((c.decisions && c.decisions.questions) || []).map((q) => q.text);
     return [c.name, c.branch, c.ticket, pr.number ? `#${pr.number}` : "", pr.title, c.repo, c.project, c.host,
-      c.session_name, c.workspace?.name, ...(c.targets || []).map(t => [t.repo, t.branch, t.pr?.number].join(" ")), label, c.ask_user, ...qs].filter(Boolean).join("\n").toLowerCase();
+      c.session_name, c.agent_family, c.agent_model, c.workspace?.name, ...(c.targets || []).map(t => [t.repo, t.branch, t.pr?.number].join(" ")), label, c.ask_user, ...qs].filter(Boolean).join("\n").toLowerCase();
   }
 
   const TYPES = { sswt: "sswt", git_worktree: "git worktree", root: "root", no_repo: "no-repo" };
@@ -66,6 +67,11 @@
     const types = F.types.size || F.xtypes.size ? F.typesOf(c) : [];
     if (F.types.size && !types.some(t => F.types.has(t))) return false;
     if (types.some(t => F.xtypes.has(t))) return false;
+    // A card with no agent (a vacant worktree) or an unknown model has no family / model: "only claude" hides it.
+    if (F.families.size && !F.families.has(c.agent_family || "")) return false;
+    if (F.xfamilies.has(c.agent_family || "")) return false;
+    if (F.models.size && !F.models.has(c.agent_model || "")) return false;
+    if (F.xmodels.has(c.agent_model || "")) return false;
     if (F.focus !== F.nfocus && SB.needsYou(c) !== F.focus) return false;
     if (F.failed !== F.nfailed && !!c.turn_failed !== F.failed) return false;
     if (F.reap !== F.nreap && reapable(c) !== F.reap) return false;
@@ -155,8 +161,8 @@
     return btn;
   }
 
-  // The chip row shows only the filters that are on (host, repo and type chips that include or exclude,
-  // plus the search text), behind a "Show all filters" toggle that unfolds every chip; "Hide inactive"
+  // The chip row shows only the filters that are on (host, repo, type and agent chips that include or exclude,
+  // plus the agent family and model chips and the search text), behind a "Show all filters" toggle that unfolds every chip; "Hide inactive"
   // folds it back. F.open ("show all") is remembered per browser in localStorage. Before the first data
   // lands the row is built from what this browser saw last time, the saved prefs (the hosts and repos a
   // filter or the pill order names) and every type, so the header already has its height on first paint.
@@ -177,20 +183,38 @@
     const repos = d ? [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort() : known("repo").sort();
     if (d) { remember("host", hosts); remember("repo", repos); }
     const types = Object.keys(TYPES);
+    // Agent chips come from the cards present (families in a fixed order, models grouped by family), plus any
+    // that a filter still names, so a filter on a model nobody runs any more keeps its chip to clear it.
+    const present = d ? (SB.base || SB.cards()) : [];
+    const FAMILY_ORDER = ["claude", "codex", "other"];
+    const famRank = (f) => { const i = FAMILY_ORDER.indexOf(f); return i < 0 ? FAMILY_ORDER.length : i; };
+    const modelFamily = new Map();
+    for (const c of present) if (c.agent_model && !modelFamily.has(c.agent_model)) modelFamily.set(c.agent_model, c.agent_family || "");
+    const families = d ? [...new Set([...present.map((c) => c.agent_family).filter(Boolean), ...F.families, ...F.xfamilies])].sort((a, b) => famRank(a) - famRank(b) || a.localeCompare(b))
+      : known("family");
+    const modelKeys = d ? [...new Set([...modelFamily.keys(), ...F.models, ...F.xmodels])]
+      .sort((a, b) => famRank(modelFamily.get(a)) - famRank(modelFamily.get(b)) || a.localeCompare(b)) : known("model");
+    if (d) { remember("family", families); remember("model", modelKeys); }
     const all = F.open;
     // A pill keeps its real position number (and group order) when its inactive neighbours are folded away.
     const group = (kind, keys, label) => SB.order.sorted(kind, keys)
       .map((k, i) => (all || F.state(kind, k) !== "off" ? chip(kind, k, label(k), i + 1, keys) : null)).filter(Boolean);
-    const groups = [group("host", hosts, (k) => k), group("repo", repos, (k) => k), group("type", types, (k) => TYPES[k])].filter((g) => g.length);
+    const groups = [group("host", hosts, (k) => k), group("repo", repos, (k) => k), group("type", types, (k) => TYPES[k]),
+      group("family", families, (k) => k), group("model", modelKeys, (k) => k)].filter((g) => g.length);
     const q = F.q.trim();
     const search = q ? h("button", { type: "button", class: "fchip fsearch", "aria-pressed": "true", "data-state": "on", "data-k": "fsearch",
       "aria-label": `Search "${q}", on. Click to clear`, title: "Clear the search", onclick: F.clearSearch },
       "Search: " + (q.length > 24 ? q.slice(0, 23) + "…" : q), h("span", { class: "fx", "aria-hidden": "true" }, " ✕")) : null;
     const kids = [h("button", { type: "button", class: "fchip ftoggle", "aria-expanded": String(all), "data-k": "ftoggle",
-      title: all ? "Show only the filters that are on" : "Show every host, repo and type chip", onclick: F.toggleAll },
+      title: all ? "Show only the filters that are on" : "Show every host, repo, type and agent chip", onclick: F.toggleAll },
       all ? "Hide inactive ▴" : "Show all filters ▾"), search, ...groups.flatMap((g, i) => i ? [h("span", { class: "fsep" }), ...g] : g)].filter(Boolean);
     if (SB.order.any()) kids.push(h("button", { type: "button", class: "fclear", title: "Back to the usual pill and card order", onclick: SB.order.reset }, "Reset order"));
     if (F.active()) kids.push(h("button", { type: "button", class: "fclear", onclick: F.clear }, "Clear"));
+    // shown/total, right-aligned in this row (it was a header pill): distinct cards in view against all cards, counted before filters.
+    if (d && F.active()) {
+      const shown = new Set((SB.view || []).flatMap((col) => col.cards.map((x) => x.id))).size;
+      kids.push(h("span", { class: "fcount", title: "Shown of all workspaces" }, `${shown}/${(SB.base || []).length}`, h("span", { class: "sr" }, " shown")));
+    }
     const row = document.getElementById("fchips");
     // A chip that turned off vanishes in hide-inactive mode: hand its keyboard focus to the toggle, not <body>.
     const had = row.contains(document.activeElement) ? document.activeElement.dataset.k : null;
@@ -203,6 +227,7 @@
   F.clear = function () {
     document.getElementById("search").value = "";
     F.set({ q: "", hosts: new Set(), repos: new Set(), types: new Set(), xhosts: new Set(), xrepos: new Set(), xtypes: new Set(),
+      families: new Set(), xfamilies: new Set(), models: new Set(), xmodels: new Set(),
       focus: false, reap: false, failed: false, star: false, nfocus: false, nreap: false, nfailed: false, nstar: false });
   };
 

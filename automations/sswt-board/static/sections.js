@@ -2,6 +2,8 @@
 // and Decisions, shown in that order, each as a fold with a one-line grey snippet. The last one is
 // open by default (Decisions with its letter picks, or Next with "go"); the others stay folded until
 // clicked. What a person opens or folds sticks across board refreshes, until the reply changes.
+// The pane's Facts and Attribution folds (S.fold) start folded; a person's choice for each is kept in
+// this browser's localStorage and applies to every card.
 (function () {
   "use strict";
   const SB = window.SB;
@@ -44,6 +46,31 @@
   S.show = function (c, kind) {
     const list = S.list(c);
     if (list.some((s) => s.kind === kind)) stateOf(c, list).open[kind] = true;
+  };
+
+  // Facts and Attribution: folded until someone opens one, then it stays as they left it (any card,
+  // any reload). A choice already stored always wins over the folded default.
+  const FOLDS_KEY = "sswt-board-pane-folds";
+  S.foldPrefs = function () {
+    let o = null;
+    try { o = JSON.parse(SB.store.get(FOLDS_KEY) || "null"); } catch (e) { o = null; }
+    return o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  };
+  S.foldOpen = (kind) => S.foldPrefs()[kind] === true;
+  S.setFold = function (kind, open) {
+    const o = S.foldPrefs();
+    if ((o[kind] === true) === open && kind in o) return;
+    o[kind] = open;
+    SB.store.set(FOLDS_KEY, JSON.stringify(o));
+  };
+
+  // A pane section that folds like the reply sections: title, grey snippet while folded, then the body.
+  S.fold = function (kind, title, snippet, ...body) {
+    const d = h("details", { class: "sec " + kind },
+      h("summary", null, h("span", { class: "st" }, title), h("span", { class: "snip" }, snippet || "")), ...body);
+    d.open = S.foldOpen(kind);
+    d.addEventListener("toggle", () => { if (d.open !== S.foldOpen(kind)) S.setFold(kind, d.open); });
+    return d;
   };
 
   // body: { decisions(c), tail(c) } build the interactive content of the last section.

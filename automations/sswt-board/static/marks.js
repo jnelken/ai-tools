@@ -1,5 +1,6 @@
 // sswt board: priority stars (★). The pane's Priority button opens a menu of the keys this card
-// can be starred by (this session, its worktree, its PR, its ticket; marks.py keys_of). A starred
+// can be starred by (this session, its worktree, its PR, its ticket; marks.py keys_of); with just one key
+// (this session) it is a one-click toggle and the card's ☆/★ does the same. A starred
 // key stars every card carrying it: they lead their lane and the Priority sort (order.js,
 // priority.js), show a ★ chip, and count in the "N starred" header toggle. The page updates
 // at once and POSTs api/mark; the server clears a star once its work is merged or gone.
@@ -47,15 +48,37 @@
     }
   };
 
-  // The pane's Priority button and, while open, its menu of keys.
+  // One key to star by (just this session): Priority is a plain toggle with no menu. The same count
+  // builds the menu's rows, so the two can't disagree.
+  M.single = (c) => (c.mark_keys || []).length === 1;
+
+  // Star or clear the one key of a single-key card, then hand focus back to the button that was
+  // clicked (the re-render replaces it).
+  async function flip(c, sel) {
+    const k = c.mark_keys[0];
+    const had = !!sel && document.activeElement && document.activeElement.matches(sel);
+    await M.toggle(k.key, !(c.starred || []).includes(k.key), k.label);
+    if (had) refocus(sel);
+  }
+
+  // The pane's Priority button: with one key a one-click toggle, with two or more it opens a menu of the keys.
   M.button = function (c) {
     const keys = c.mark_keys || [];
     if (!keys.length) return null;
     const on = M.on(c);
+    const ro = !!SB.data?.readOnly;
+    if (keys.length === 1) {
+      const label = on ? "Priority (starred): click to clear" : "Mark as priority";
+      return h("span", { class: "menu-wrap mark-wrap" },
+        h("button", { type: "button", class: "btn star" + (on ? " on" : ""), title: label, "aria-label": label, "aria-pressed": String(on), disabled: ro,
+          onclick: (e) => { e.stopPropagation(); M.openFor = null; M.error = null; return flip(c,"#pane .btn.star"); } },
+          h("span", { class: "ico", "aria-hidden": "true" }, on ? "★" : "☆"), h("span", { class: "lbl" }, "Priority")),
+        M.error ? h("div", { class: "note red" }, M.error) : null);
+    }
     const open = M.openFor === c.id;
     const label = on ? "Priority (starred)" : "Mark as priority";
     const btn = h("button", { type: "button", class: "btn star" + (on ? " on" : ""), title: label, "aria-label": label,
-      "aria-haspopup": "true", "aria-expanded": String(open), disabled: !!SB.data?.readOnly,
+      "aria-haspopup": "true", "aria-expanded": String(open), disabled: ro,
       onclick: (e) => { e.stopPropagation(); M.openFor = open ? null : c.id; M.error = null; SB.pane.render(); if (!open) refocus(".mark-menu input"); } },
       h("span", { class: "ico", "aria-hidden": "true" }, on ? "★" : "☆"), h("span", { class: "lbl" }, "Priority"));
     const menu = open ? h("div", { class: "menu mark-menu", role: "group", "aria-label": "Star this card by" },
@@ -68,8 +91,8 @@
     return h("span", { class: "menu-wrap mark-wrap" }, btn, menu);
   };
 
-  // The star in a card's button group (next to Focus): ☆ stars the card by its session (the pane's Priority menu picks
-  // other keys), ★ clears every star on it.
+  // The star in a card's button group (next to Focus): one click. ☆ stars the card by its first key (this
+  // session; with more keys the pane's Priority menu picks others), ★ clears every star on it.
   M.star = function (c, placement = "") {
     const keys = c.mark_keys || [];
     const on = M.on(c);

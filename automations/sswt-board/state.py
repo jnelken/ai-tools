@@ -52,12 +52,12 @@ def update(name, fn):
 
 # ── prefs ────────────────────────────────────────────────────────────────────
 
-SETS = ("host", "repo", "type")
+SETS = ("host", "repo", "type", "family", "model")  # the filter pill groups; the same groups keep their pill order
 FLAGS = ("focus", "reap", "failed", "star")
 NAMES = ("filters", "order", "display")
 # The display pref: one object of enums and booleans. Layout is kept per width class, so the
 # narrow Superset sidebar and a wide browser window each keep their own.
-DISPLAY = {"theme": ("auto", "light", "dark"), "sort": ("stage", "priority"),
+DISPLAY = {"theme": ("auto", "light", "dark"), "sort": ("stage", "priority", "recent", "oldest"),
            "layout_narrow": ("rows", "columns"), "layout_wide": ("rows", "columns"),
            "agentwt": (True, False), "vacant": (True, False), "group": (True, False), "snoozed": (True, False)}
 

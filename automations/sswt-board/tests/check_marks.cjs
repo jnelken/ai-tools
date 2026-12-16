@@ -15,10 +15,19 @@ module.exports = async function (page) {
   await page.evaluate(i => SB.select(i), id);
   const star = page.locator('#pane .btn.star');
   assert.equal(await star.getAttribute('aria-label'), 'Mark as priority');
-  await star.click();
-  const rows = page.locator('#pane .mark-menu .menu-row');
-  assert((await rows.count()) >= 1, 'the menu lists the card keys');
-  await rows.last().locator('input').check();
+  const single = await page.evaluate(i => SB.marks.single(SB.card(i)), id);
+  if (single) { // one key: Priority is a one-click toggle with no menu
+    assert.equal(await star.getAttribute('aria-haspopup'), null);
+    assert.equal(await star.getAttribute('aria-pressed'), 'false');
+    await star.click();
+    assert.equal(await page.locator('#pane .mark-menu').count(), 0, 'no menu for a single key');
+  } else {
+    assert.equal(await star.getAttribute('aria-haspopup'), 'true');
+    await star.click();
+    const rows = page.locator('#pane .mark-menu .menu-row');
+    assert((await rows.count()) >= 2, 'the menu lists the card keys');
+    await rows.last().locator('input').check();
+  }
   await page.waitForFunction(i => SB.marks.on(SB.card(i)), id);
   await page.waitForFunction(() => !SB.marks.busy);
   assert.equal(await page.locator(`.card[data-id="${id}"] .card-star.on`).count(), 1, 'the card shows its star filled');
@@ -37,7 +46,13 @@ module.exports = async function (page) {
   await page.waitForFunction(i => SB.data && SB.card(i), id);
   assert(await page.evaluate(i => SB.marks.on(SB.card(i)), id), 'the star survives a reload');
   await page.evaluate(i => SB.select(i), id);
-  await page.locator('#pane .btn.star').click();
+  if (single) {
+    assert.equal(await page.locator('#pane .btn.star').getAttribute('aria-pressed'), 'true');
+    await page.locator('#pane .btn.star').click(); // the same click clears it
+    await page.waitForFunction(() => !SB.marks.busy);
+    assert.equal(await page.locator('#pane .btn.star').getAttribute('aria-pressed'), 'false');
+    assert(await page.evaluate(() => document.activeElement.matches('#pane .btn.star')), 'focus returns to the button');
+  } else await page.locator('#pane .btn.star').click();
   for (const k of await page.locator('#pane .mark-menu input:checked').evaluateAll(es => es.map(e => e.dataset.k))) {
     await page.locator(`#pane .mark-menu input[data-k="${k}"]`).uncheck(); await page.waitForFunction(() => !SB.marks.busy);
     assert(await page.evaluate(() => document.activeElement.matches('#pane .mark-menu input')), 'focus stays in the menu');

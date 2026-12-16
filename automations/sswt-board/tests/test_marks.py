@@ -131,7 +131,9 @@ class Prefs(TempState):
         v = state.set_pref("filters", {"q": "x", "host": ["jake1"], "xrepo": ["api"], "star": True, "nfocus": False})
         self.assertEqual((v["q"], v["host"], v["xrepo"], v["star"], v["reap"]), ("x", ["jake1"], ["api"], True, False))
         state.set_pref("order", {"repo": ["b", "a"]})
-        self.assertEqual(state.load("prefs")["order"], {"host": [], "repo": ["b", "a"], "type": []})
+        self.assertEqual(state.load("prefs")["order"], {"host": [], "repo": ["b", "a"], "type": [], "family": [], "model": []})
+        v = state.set_pref("filters", {"family": ["claude"], "xmodel": ["opus", "sol"]})
+        self.assertEqual((v["family"], v["xfamily"], v["model"], v["xmodel"]), (["claude"], [], [], ["opus", "sol"]))
 
     def test_refuses_bad_values(self):
         for name, value in (("theme", {}), ("filters", {"evil": 1}), ("filters", {"host": "jake1"}),

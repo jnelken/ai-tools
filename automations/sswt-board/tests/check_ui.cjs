@@ -4,8 +4,10 @@ const assert = require('node:assert/strict');
 const checkFailedFilter = require('./check_failed_filter.cjs');
 const checkMarks = require('./check_marks.cjs');
 const checkOrder = require('./check_order.cjs');
+const checkSort = require('./check_sort.cjs');
 const checkRefresh = require('./check_refresh.cjs');
 const checkHygiene = require('./check_hygiene.cjs');
+const checkAgent = require('./check_agent.cjs');
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -38,7 +40,7 @@ const checkHygiene = require('./check_hygiene.cjs');
       assert.match(await supa.innerText(), /turn failed/);
       assert.equal(await supa.evaluate(e => e.closest('.lane').dataset.col), 'orchestrating');
     }
-    // Facts open with host > workspace > tabs; the card's own tab says "(this session)"; no Tabs sections.
+    // Facts (folded by default; its content is still in the DOM) list host > workspace > tabs; the card's own tab says "(this session)"; no Tabs sections.
     const sess = await page.evaluate(() => { const c = SB.cards().find(x => x.kind === 'session' && (x.ws_terminals || []).length > 1);
       if (!c) return null; SB.selected = c.id; SB.pane.render(); const p = document.getElementById('pane');
       return { heads: [...p.querySelectorAll('h3')].map(h => h.textContent), tabs: p.querySelectorAll('.where .l2').length,
@@ -67,7 +69,7 @@ const checkHygiene = require('./check_hygiene.cjs');
       c.sections = [{ kind: 'next', title: 'Next', text: '1. Close the tab\n2. Push' }, { kind: 'notes', title: 'Notes', text: '- A very long first surprise line' }, { kind: 'verdict', title: 'Verdict', text: 'It worked.' }];
       c.decisions = { hash: 'secs', questions: [{ text: 'Ship it?', opts: [{ letter: 'A', text: 'Yes', recommended: true }, { letter: 'B', text: 'Drop it' }] }] }; c.tail = null;
       SB.sections.state = {}; SB.selected = c.id; SB.pane.render();
-      const ds = [...document.querySelectorAll('#pane .sec')];
+      const ds = [...document.querySelectorAll('#pane .sec:not(.facts):not(.attribution)')];  // Facts and Attribution are folds too, tested elsewhere
       const out = { order: ds.map(d => d.querySelector('.st').textContent), open: ds.map(d => d.open), snip: ds.map(d => d.querySelector('.snip').textContent),
         opts: document.querySelectorAll('#pane .sec.decisions .opt').length };
       ds[0].open = true;  // a click on a fold opens it and keeps the last open
@@ -129,7 +131,7 @@ const checkHygiene = require('./check_hygiene.cjs');
     assert.match(await focus.innerText(), /Dry run/);
     await page.waitForFunction(() => !document.querySelector('.card [data-act="focus"].done'), null, { timeout: 5000 });
     assert.equal(await focus.innerText(), 'Focus');
-    await page.getByRole('button', { name: 'Priority', exact: true }).click();
+    await page.selectOption('#sort', 'priority');
     assert(await page.evaluate(() => {
       const cs = SB.view.flatMap(c => c.cards);
       return cs.every((c, i) => !i || SB.priority.tier(cs[i - 1]) <= SB.priority.tier(c));
@@ -137,7 +139,7 @@ const checkHygiene = require('./check_hygiene.cjs');
     await page.reload();
     await page.waitForFunction(() => SB.data && SB.priority.on());
     await page.screenshot({ path: '/tmp/sswt-rows.png', fullPage: true });
-    await page.getByRole('button', { name: 'Stage', exact: true }).click();
+    await page.selectOption('#sort', 'stage');
     await page.getByRole('button', { name: 'Columns', exact: true }).click();
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.screenshot({ path: '/tmp/sswt-columns.png', fullPage: true });
@@ -199,8 +201,15 @@ const checkHygiene = require('./check_hygiene.cjs');
       const pr95 = page.locator('.card').filter({ hasText: 'folio-platform#95' });
       assert.equal(await pr95.evaluate(e => e.closest('.lane').dataset.col), 'pr_open');
       await pr95.click();
+      assert.equal(await page.locator('.attribution').evaluate(e => e.open), false, 'Attribution starts folded');
+      assert.equal(await page.locator('.sec.facts').evaluate(e => e.open), false, 'Facts starts folded');
+      await page.locator('.attribution > summary').click();
+      assert.equal(await page.locator('.attribution').evaluate(e => e.open), true);
+      assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('sswt-board-pane-folds'))), { attribution: true }, 'the choice is remembered');
       assert.match(await page.locator('.attribution').innerText(), /transcript.*high confidence/s);
       assert.match(await page.locator('.attribution').innerText(), /command \(\+3\)/);
+      await page.locator('.attribution > summary').click(); // leave the folds as a fresh browser has them
+      await page.evaluate(() => localStorage.removeItem('sswt-board-pane-folds'));
       if (await page.evaluate(() => !!SB.groups)) {
         await page.getByRole('button', { name: 'Close', exact: true }).click();
         await page.getByRole('button', { name: 'More settings', exact: true }).click();
@@ -210,9 +219,11 @@ const checkHygiene = require('./check_hygiene.cjs');
       }
     }
     await checkOrder(page);
+    await checkSort(page);
     await checkFailedFilter(page);
     await checkRefresh(page);
     await checkHygiene(page);
+    await checkAgent(page);
     await checkMarks(page);
     assert.deepEqual(errors, []);
     console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows/Columns, failed-turn filters, wrapped cards and UI hygiene');

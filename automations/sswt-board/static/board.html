@@ -25,10 +25,13 @@
         <div class="counts" id="counts"><span class="pill">… cards</span></div>
         <input type="search" id="search" class="search" placeholder="Search  /" aria-label="Search cards" autocomplete="off" spellcheck="false">
         <div class="controls">
-          <nav class="seg" aria-label="Sort" id="sort" hidden>
-            <button type="button" data-sort="stage" title="Sort: lifecycle lanes">Stage</button>
-            <button type="button" data-sort="priority" title="Sort: needs you, blocked, working, idle, reapable, done">Priority</button>
-          </nav>
+          <label class="sortsel" id="sortsel" hidden title="Sort the Rows list: lifecycle lanes, priority tiers, or last activity"><span class="sortlbl">Sort</span>
+            <select id="sort" aria-label="Sort">
+              <option value="stage">Stage</option>
+              <option value="priority">Priority</option>
+              <option value="recent">Activity: most recent</option>
+              <option value="oldest">Activity: least recent</option>
+            </select></label>
           <nav class="seg" aria-label="Layout" id="layout">
             <button type="button" data-layout="rows">Rows</button>
             <button type="button" data-layout="columns">Columns</button>
@@ -58,6 +61,8 @@
 <script src="marks.js"></script>
 <script src="snooze.js"></script>
 <script src="previews.js"></script>
+<script src="leases.js"></script>
+<script src="agent.js"></script>
 <script src="filters.js"></script>
 <script src="order.js"></script>
 <script src="priority.js"></script>

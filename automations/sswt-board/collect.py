@@ -17,6 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import decisions
+import models
 import state
 
 PARADEV = os.environ.get("SSWT_BOARD_PARADEV", "paradev")
@@ -455,6 +456,55 @@ def tail_entries(path):
     return entries, any("ExitPlanMode" in ln or "plan_file_reference" in ln for ln in lines)
 
 
+def last_model(entries):
+    """The raw model id of the newest main-thread assistant entry that names one (a synthetic error entry or a
+    subagent's sidechain turn doesn't count), from the entries transcript_facts already parsed."""
+    for e in reversed(entries):
+        if e.get("type") != "assistant" or e.get("isSidechain"):
+            continue
+        m = (e.get("message") or {}).get("model")
+        if isinstance(m, str) and models.normalize(m):
+            return m
+    return None
+
+
+CODEX_SCAN_BYTES = 8 * 1024 * 1024
+CODEX_CHUNK = 256 * 1024
+_codex_cache = {}   # rollout path -> ((mtime, size), model)
+_MODEL_FIELD = re.compile(rb'"model"\s*:\s*"([^"\\]+)"')
+
+
+def codex_model(path):
+    """The model of a Codex rollout's newest turn_context, read backwards in chunks (bounded), cached by mtime and size."""
+    try:
+        st = os.stat(path)
+    except (OSError, TypeError):
+        return None
+    key = (st.st_mtime, st.st_size)
+    hit = _codex_cache.get(path)
+    if hit and hit[0] == key:
+        return hit[1]
+    found, end = None, st.st_size
+    try:
+        with open(path, "rb") as f:
+            while end > 0 and found is None and st.st_size - end < CODEX_SCAN_BYTES:
+                start = max(0, end - CODEX_CHUNK)
+                f.seek(start)
+                data = f.read(end - start)
+                for line in reversed(data.split(b"\n")):
+                    if b'"turn_context"' in line:
+                        m = _MODEL_FIELD.search(line)
+                        if m and models.normalize(m.group(1).decode("utf-8", "replace")):
+                            found = m.group(1).decode("utf-8", "replace")
+                            break
+                nl = data.find(b"\n")
+                end = start + nl if start and nl > 0 else start  # the cut first line is re-read whole by the next chunk
+    except OSError:
+        found = None
+    _codex_cache[path] = (key, found)
+    return found
+
+
 def transcript_facts(path):
     """{decisions, ask_user, plan, at} from the transcript's last turn, cached by mtime and size."""
     try:
@@ -473,7 +523,8 @@ def transcript_facts(path):
         if (e.get("type") in ("user", "assistant") and not e.get("isSidechain") and not e.get("isMeta")
                 and not e.get("isCompactSummary")):
             last = e
-    facts = {"decisions": None, "tail": None, "sections": [], "ask_user": None, "error": None, "plan": plan, "at": st.st_mtime}
+    facts = {"decisions": None, "tail": None, "sections": [], "ask_user": None, "error": None, "plan": plan, "at": st.st_mtime,
+             "model": last_model(entries)}
     if last and last.get("type") == "assistant" and last.get("isApiErrorMessage"):
         # A failed turn ends in a synthetic assistant entry holding the API's error text.
         blocks = [b for b in last.get("message", {}).get("content") or [] if isinstance(b, dict) and b.get("type") == "text"]

@@ -127,9 +127,11 @@ class Display(TM.TempState):
         state.set_pref("display", {"layout_narrow": "rows", "agentwt": True})
         self.assertEqual(state.load("prefs")["display"],
                          {"theme": "dark", "layout_wide": "columns", "layout_narrow": "rows", "agentwt": True})
-        for value in ({"theme": "blue"}, {"layout": "rows"}, {"agentwt": 1}, {"vacant": "true"}, {"sort": None}):
+        for value in ({"theme": "blue"}, {"layout": "rows"}, {"agentwt": 1}, {"vacant": "true"}, {"sort": None}, {"sort": "newest"}):
             with self.assertRaises(ValueError, msg=value):
                 state.clean_pref("display", value)
+        for sort in ("stage", "priority", "recent", "oldest"):
+            self.assertEqual(state.clean_pref("display", {"sort": sort}), {"sort": sort})
 
 
 class SnoozeEndpoint(TM.Served):

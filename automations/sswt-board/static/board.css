@@ -89,6 +89,14 @@ a { color: inherit; }
 .menu-hint { padding: 0 4px 4px 25px; } /* under the label, past the checkbox */
 #settings-menu { width: min(300px, calc(100vw - 32px)); }
 .menu-n { font-family: var(--mono); color: var(--muted); }
+.lease-menu { position: fixed; right: auto; bottom: auto; z-index: 30; overflow-y: auto; gap: 6px; outline: none; }
+.lease-intro, .lease-foot { padding: 0 4px; }
+.lease-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line); min-width: 0; }
+.lease-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lease-repo { font-family: var(--mono); font-weight: 600; font-size: 11.5px; overflow-wrap: anywhere; }
+.lease-item { overflow-wrap: anywhere; }
+.lease-meta { font-family: var(--mono); overflow-wrap: anywhere; }
+.pill.toggle[aria-expanded="true"] { border-color: var(--accent); }
 .card-acts { display: inline-flex; gap: 5px; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
 .chip.stage { color: var(--text); }
 .fclear { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 2px 4px; text-decoration: underline; }
@@ -289,3 +297,20 @@ a { color: inherit; }
 /* Filter chip row: only the filters that are on, behind a Show all / Hide inactive toggle (filters.js) */
 .fchip.ftoggle { border-style: dashed; }
 .fchip.fsearch .fx { color: var(--muted); }
+
+/* Pane Facts and Attribution folds (sections.js S.fold): the same disclosure as the reply sections, folded by default; open they space their rows like the old sections did. */
+.sec.facts[open], .sec.attribution[open] { display: flex; flex-direction: column; gap: 6px; }
+
+/* Sort dropdown (priority.js): a native select in the header's segmented-control look */
+.sortsel { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+.sortsel select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 3px 6px; max-width: 100%; }
+.sortsel select:hover { border-color: var(--accent); }
+.sortsel select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 719px) { .sortlbl { display: none; } .controls { flex-wrap: wrap; } }
+
+/* Agent tag (agent.js): the model's short name as a plain grey chip, after the card's other chips and beside the pane's name */
+.chip.agent { max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
+.pane .pn .chip.agent { margin-left: 6px; font-weight: 400; vertical-align: 1px; }
+
+/* shown/total in the filter row (filters.js): right-aligned, wraps with the chips */
+.fcount { margin-left: auto; padding: 2px 4px; font-size: 11px; font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }

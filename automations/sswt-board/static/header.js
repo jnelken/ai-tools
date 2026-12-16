@@ -37,8 +37,8 @@
       toggle("failed", n.failed, n.failed === 1 ? " failed turn" : " failed turns", "red", "sessions whose last turn failed"),
       toggle("reap", n.reapable, " reapable", "green", "the cards offering Reap"),
       n.manual ? h("span", { class: "pill purple" }, n.manual + " manual") : null,
-      SB.filters.active() ? h("span", { class: "pill", title: "Shown of all workspaces" }, new Set(SB.view.flatMap((c) => c.cards.map(c => c.id))).size + " of " + (n.total || 0) + " shown")
-        : h("span", { class: "pill" }, (n.total || 0) + " cards"),
+      SB.leases?.chip(),  // global (leases.js): not a card filter, so it ignores search and the show/hide settings
+      SB.filters.active() ? null : h("span", { class: "pill" }, (n.total || 0) + " cards"),  // while filtering, "shown/total" sits in the filter row (filters.js)
       d.dryRun ? h("span", { class: "pill amber", title: "SSWT_BOARD_DRY_RUN=1: actions log their commands only" }, "dry run") : null,
       d.readOnly ? h("span", { class: "pill", title: "Actions only run from this Mac's page" }, "read-only") : null].filter(Boolean));
     const banners = (d.banners || []).map((b) => h("div", { class: "banner" },

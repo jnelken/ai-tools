@@ -33,6 +33,30 @@ class Refused(Exception):
     pass
 
 
+# reap.py refuses for a pending owner or lease in the primary checkout's .in-progress/. A lease belongs
+# to a session, so one that doesn't name this card is not its reap gate: it is listed once, in the
+# header's lease issues (leases.py), and a card only shows the refusal when the text names the card.
+OWNER_REFUSAL = re.compile(r"pending owner|\bleases?\b", re.I)
+UNRELATED_LEASE = "ownership issue that doesn't name this workspace; see lease issues in the header"
+
+
+def names_card(card, text):
+    """Does a refusal's text mention this card: its workspace or card id, worktree path or folder
+    name, branch, or session id? Short values are ignored so a word like 'fix' can't match."""
+    path = (card.get("path") or "").rstrip("/")
+    needles = [card.get("id"), card.get("workspace_id"), card.get("worktree_id"), card.get("session"), card.get("branch"),
+               path, os.path.basename(path)]
+    return any(isinstance(n, str) and len(n) >= 4 and n in text for n in needles)
+
+
+def scope_refusal(card, text):
+    """`text` for this card's reap gate, or UNRELATED_LEASE when it is the generic owner/lease
+    refusal and doesn't concern the card. Any other refusal reason is returned unchanged."""
+    if isinstance(text, str) and OWNER_REFUSAL.search(text) and not names_card(card, text):
+        return UNRELATED_LEASE
+    return text
+
+
 def dry_run():
     return os.environ.get("SSWT_BOARD_DRY_RUN") == "1"
 
@@ -252,12 +276,14 @@ def run_action(workspace_id, action, payload):
             time.sleep(FOCUS_SETTLE_S)  # let the app switch workspaces before the pane is focused
         rc, out, err = C.run(c, timeout=SEND_TIMEOUT_S if action in ("send", "post_pr", "focus") else 300)
         log(f"{label}: {json.dumps(c)} -> {rc}")
-        outputs.append({"argv": c, "rc": rc, "out": (out + err).strip()[-2000:]})
+        shown = (out + err).strip()[-2000:]
+        outputs.append({"argv": c, "rc": rc, "out": scope_refusal(card, shown) if action == "reap" else shown})
         if rc != 0 and action == "focus" and i:
             continue  # the workspace is already in front; the pane step is best effort
         if rc != 0:
             board.refresh_soon()
-            return {"ok": False, "error": f"{c[0]} failed ({rc}): {(err or out).strip()[:300]}", "outputs": outputs}
+            why = (err or out).strip()[:300]
+            return {"ok": False, "error": f"{c[0]} failed ({rc}): {scope_refusal(card, why) if action == 'reap' else why}", "outputs": outputs}
     board.refresh_soon()
     return {"ok": True, "commands": cmds, "note": note, "outputs": outputs}
 
@@ -273,7 +299,8 @@ def preview(workspace_id, action):
             res = json.loads(line) if line else None
         except ValueError:
             res = None
-        out["gates"] = (res or {}).get("gates") or [["gate check ran", False, (err or stdout).strip()[-300:] or f"exit {rc}"]]
+        gates = (res or {}).get("gates") or [["gate check ran", False, (err or stdout).strip()[-300:] or f"exit {rc}"]]
+        out["gates"] = [[name, ok, detail if ok else scope_refusal(card, detail)] for name, ok, detail in gates]
         out["ok"] = bool(res and res.get("ok"))
         out["commands"] = [[PYTHON, REAP_PY, "--workspace", workspace_of(card)]]
         out["tabs"] = len(card.get("ws_terminals", card.get("terminals")) or [])
