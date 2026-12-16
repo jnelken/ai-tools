@@ -6,7 +6,7 @@
   "use strict";
   const SB = window.SB;
   const SCOPES = "#counts, #fchips, #board, #pane, #hosts";
-  const FOCUSABLE = "button, a[href], input, summary, .card, [data-k]";
+  const FOCUSABLE = "button, a[href], input, summary, .card, .opt, [data-k]";
 
   // An element's identity across renders: an explicit data-k, a card or card button by its ids, a
   // fold by its section, else its label within its scope (with its index among equals).
@@ -36,7 +36,7 @@
       const now = document.activeElement;
       if (k && (!now || now === document.body || !now.isConnected)) {
         const el = find(k, Math.max(0, nth));
-        if (el && !el.disabled) el.focus({ preventScroll: true });
+        if (el && !el.disabled && el.getAttribute("aria-disabled") !== "true") el.focus({ preventScroll: true });
       }
       return out;
     };

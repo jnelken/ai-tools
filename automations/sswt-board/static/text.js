@@ -1,8 +1,8 @@
 // sswt board: text from a session's reply, rendered the way Claude Code renders markdown. Inline
 // (SB.inline): `code`, **bold**, *italic*, ~~strike~~, [label](url) and bare URLs. Block (SB.markdown):
 // paragraphs, # headings, - / 1. lists (nested), ``` fences, > quotes, tables and ---. Links are live
-// only where asked (the pane; http and https only, opening a new tab) and plain label text on a card
-// or a pick button, which are buttons themselves. Built from text nodes and h(), never innerHTML.
+// only where asked (the pane, pick options included; http and https only, opening a new tab) and plain
+// label text on a card, which is a button itself. Built from text nodes and h(), never innerHTML.
 (function () {
   "use strict";
   const SB = window.SB;

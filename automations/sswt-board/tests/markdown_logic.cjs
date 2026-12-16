@@ -21,6 +21,9 @@ assert.equal(inline('[bad](javascript:alert)', true), 'bad');
 assert.equal(inline('see https://example.com/a?b=1.', true), 'see <a https://example.com/a?b=1>https://example.com/a?b=1</a>.');
 assert.equal(inline('snake_case and 2*3*4 stay', true), 'snake_case and 2*3*4 stay');
 assert.equal(inline('[`code` label](https://a.dev/x)', true), '<a https://a.dev/x><code>code</code> label</a>');
+// a pick option's text links too (the pane passes linked=true; the option is a div, not a button)
+assert.equal(inline('Open [the preview](https://p.dev/x) or https://deploy-preview-2165.folio.concentro.io/a/b', true),
+  'Open <a https://p.dev/x>the preview</a> or <a https://deploy-preview-2165.folio.concentro.io/a/b>https://deploy-preview-2165.folio.concentro.io/a/b</a>');
 assert.equal(inline('``a ` b``'), '<code>a ` b</code>');
 
 // blocks

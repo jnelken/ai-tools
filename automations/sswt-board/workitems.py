@@ -2,7 +2,7 @@
 import stages as S
 
 FIELDS = ('id', 'workspace_id', 'name', 'branch', 'repo', 'project', 'host', 'host_id', 'local',
-          'path', 'root', 'pr', 'git', 'url', 'complete', 'stale', 'last_activity', 'agent_worktree', 'preview_url')
+          'path', 'root', 'pr', 'git', 'url', 'complete', 'stale', 'last_activity', 'agent_worktree', 'preview_url', 'previews')
 
 
 def decorate(cards):
@@ -24,10 +24,17 @@ def decorate(cards):
             terms = {t['id']: t for t in item['terminals']}
             terms.update({t['id']: t for t in c.get('terminals') or []})
             item['terminals'] = list(terms.values())
-    for c in sorted(cards, key=lambda c: c.get('last_activity') or 0):  # a worktree shows the newest preview of its sessions
+    for c in sorted(cards, key=lambda c: c.get('last_activity') or 0, reverse=True):  # a worktree lists the previews of its sessions, newest session first
         item = items.get(c.get('worktree_id'))
-        if item and c.get('preview_url') and c.get('role') == 'worker':
-            item['preview_url'] = c['preview_url']
+        if item and c.get('previews') and c.get('role') == 'worker':
+            seen = {p['url']: p for p in item.get('previews') or []}
+            for p in c['previews']:
+                if p['url'] in seen:
+                    seen[p['url']]['context'] = seen[p['url']].get('context') or p.get('context') or ''
+                else:
+                    seen[p['url']] = dict(p)
+            item['previews'] = list(seen.values())
+            item['preview_url'] = item['previews'][0]['url']
     for item in items.values():
         item['ws_terminals'] = item['terminals']
         item['column'] = S.classify(item)

@@ -266,11 +266,20 @@
     return h("div", { class: done ? "answered" : null },
       qs.map((q, qi) => h("div", { class: "question" },
         h("div", { class: "qtext" }, SB.inline(q.text, true)),
-        q.opts.map((o) => h("button", {
-          type: "button", class: "opt", "data-enter": "send", "aria-pressed": String(chosen(qi, o.letter)),
-          disabled: ro || !!done || P.busy, onclick: () => P.toggle(c, qi, o.letter),
-        }, h("span", { class: "key" }, o.letter), h("span", { class: "ot" }, SB.inline(o.text)),
-          o.recommended ? h("span", { class: "rec" }, "recommended") : null)))),
+        q.opts.map((o) => {
+          // A div, not a button: the option's text can hold live links, and an <a> cannot sit inside a <button>.
+          const off = ro || !!done || P.busy;
+          const flip = () => { if (!off) P.toggle(c, qi, o.letter); };
+          return h("div", {
+            class: "opt" + (o.recommended ? " recommended" : ""), role: "button", tabindex: off ? null : "0", "data-enter": "send",
+            "aria-pressed": String(chosen(qi, o.letter)), "aria-disabled": off ? "true" : null,
+            // A click on a link opens it and leaves the pick alone; anywhere else on the option toggles it.
+            onclick: (e) => { if (!(e.target.closest && e.target.closest("a")) && !String(getSelection())) flip(); },  // selecting text to copy is not a pick
+            // Space toggles like a button's; Enter is left to the pane, which sends the picks (keys.js).
+            onkeydown: (e) => { if (e.key === " " && e.target === e.currentTarget && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); flip(); } },
+          }, h("span", { class: "key", title: o.recommended ? "recommended" : null }, o.letter),
+            h("span", { class: "ot" }, SB.inline(o.text, true), o.recommended ? h("span", { class: "sr" }, " (recommended)") : null));
+        }))),
       done ? h("div", { class: "sendbar" },
         h("span", { class: "hint" }, `Sent ${(done.letters || []).join(" ")} · stale until the session replies`), answeredReset(c))
       : h("div", { class: "sendbar" },
@@ -296,10 +305,10 @@
     const ro = SB.data.readOnly;
     const label = (a) => SB.ACTION_LABEL[a] || a;
     const inner = (a) => [h("span", { class: "ico", "aria-hidden": "true" }, ACTION_ICON[a] || "\u2022"), h("span", { class: "lbl" }, label(a))];
-    const btns = (c.actions || []).filter((a) => a !== "send" && a !== "reply" && (a !== "reap" || !SB.groups.on() || c.kind === "worktree")).map((a) => a === "open_pr"
+    const btns = (c.actions || []).filter((a) => a !== "send" && a !== "reply" && (a !== "reap" || !SB.groups.on() || c.kind === "worktree") && (a !== "open_preview" || SB.previews.list(c).length === 1)).map((a) => a === "open_pr"
       ? h("a", { class: "btn", href: c.pr.url, target: "_blank", rel: "noopener", title: label(a), "aria-label": label(a) }, ...inner(a))
       : a === "open_preview"
-      ? h("a", { class: "btn", href: /^https?:\/\//.test(c.preview_url || "") ? c.preview_url : null, target: "_blank", rel: "noopener noreferrer", title: "Open preview: " + c.preview_url, "aria-label": label(a) }, ...inner(a))
+      ? h("a", { class: "btn", href: SB.previews.list(c)[0].url, target: "_blank", rel: "noopener noreferrer", title: SB.previews.title(SB.previews.list(c)[0]), "aria-label": label(a) }, ...inner(a))
       : h("button", { type: "button", class: "btn" + (a === "reap" ? " reap" : ""), title: label(a), "aria-label": label(a),
         disabled: ro || P.busy, onclick: () => P.startAction(c.id, a) }, ...inner(a)));
     const mine = [SB.marks.button(c), SB.snooze.button(c)].filter(Boolean);
@@ -321,6 +330,7 @@
         h("button", { type: "button", class: "close", "aria-label": "Close", onclick: P.close }, "×")),
       actionsRow(c),
       needs.length ? h("div", { class: "note red" }, "Needs you: " + needs.join(" · ")) : null,
+      SB.previews.section(c),
       c.ask_user ? h("section", null, h("h3", null, "Question dialog"), h("div", { class: "question" }, h("div", { class: "qtext" }, SB.inline(c.ask_user, true))),
         h("div", { class: "note" }, "Answer it in the tab: Focus brings it forward.")) : null,
       SB.sections.block(c, { decisions: decisionsBody, tail: tailBody }),

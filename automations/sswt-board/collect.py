@@ -247,58 +247,138 @@ def git_facts(wt, branch, need_net_new):
 
 # ── preview links ────────────────────────────────────────────────────────────
 # A deploy-preview URL (Netlify deploy-preview-N--site / branch--site, Vercel) mentioned in ANY turn
-# of a session is kept as its own value in the `previews` state file, so the card and pane can offer
-# it as a button long after the turn that mentioned it scrolled out of the tail window. Scans are
-# incremental: only bytes past the last offset (less a small overlap) are read.
+# of a session is kept as its own value in the `previews` state file, with the text around it as its
+# context, so the card and pane can list every preview long after the turn that mentioned it
+# scrolled out of the tail window. Scans are incremental: only bytes past the last offset (less a
+# small overlap) are read.
 PREVIEW_RE = re.compile(rb"https://(?:[a-z0-9-]*--[a-z0-9-]+\.netlify\.app|[a-z0-9-]+\.vercel\.app)"
                         rb"(?:[/?#][^\s\"'\\<>)\]`*]*)?", re.I)
 DEPLOY_N = re.compile(r"deploy-preview-(\d+)--")
 PREVIEW_CHUNK = 8 * 1024 * 1024
 PREVIEW_OVERLAP = 512
-PREVIEW_KEEP = 8
-_previews = None   # {session: {path, offset, urls}}, loaded once from the state file
+PREVIEW_KEEP = 12
+PREVIEW_VERSION = 2      # 1 stored bare URLs; a stored record of another version is rescanned once
+PREVIEW_CONTEXT = 140
+_previews = None   # {session: {path, offset, ver, urls: [{url, context}]}}, loaded once from the state file
 _previews_lock = threading.Lock()
+# Where the text around a URL ends: an unescaped quote or \n / \r escape (the transcript is JSONL, so a
+# message is one JSON string), or a real newline (PR bodies and other plain text).
+_BREAK = re.compile(rb'(?<!\\)"|\\n|\\r|\n')
+_PAIR = re.compile(r"\\u(d[89ab][0-9a-f]{2})\\u(d[c-f][0-9a-f]{2})", re.I)
+_ESCAPE = re.compile(r"\\(u[0-9a-fA-F]{4}|.)", re.S)
+_SIMPLE = {"n": " ", "r": " ", "t": " ", "b": "", "f": ""}
 
 
-def preview_matches(data, final=True):
-    """Preview URLs in bytes, in order. A match touching the end of a block may be cut off by it,
-    so it is left for the next scan (which starts PREVIEW_OVERLAP bytes back)."""
+def _unescape(frag):
+    """A JSON string body, cut out of a transcript line, as text. A cut that lands inside an escape
+    (a lone surrogate half, a trailing backslash) is decoded as far as it goes, never raising."""
+    try:
+        return json.loads(b'"' + frag + b'"')
+    except ValueError:
+        pass
+    text = _PAIR.sub(lambda m: chr(0x10000 + ((int(m.group(1), 16) - 0xD800) << 10) + (int(m.group(2), 16) - 0xDC00)),
+                     frag.decode("utf-8", "replace"))
+
+    def one(m):
+        tok = m.group(1)
+        if tok[0] == "u" and len(tok) == 5:
+            n = int(tok[1:], 16)
+            return "\ufffd" if 0xD800 <= n <= 0xDFFF else chr(n)
+        return _SIMPLE.get(tok, tok)
+    return _ESCAPE.sub(one, text).rstrip("\\")
+
+
+_MD_LINK = re.compile(r"\[([^\]\n]*)\]\((?:[^)\s]*)\)")
+_LEAD = re.compile(r"^\s*(?:[-*+\u2022>]|\d+[.)])\s+")
+
+
+def clean_context(text, url):
+    """The words around a preview URL: a markdown link's label when the URL is one, otherwise the
+    line it sits on, without the URL, list markers or markdown, capped at PREVIEW_CONTEXT."""
+    label = re.search(r"\[([^\]\n]+)\]\(\s*" + re.escape(url), text)
+    if label and re.search(r"[A-Za-z0-9]", label.group(1)) and url not in label.group(1):
+        out = label.group(1)
+    else:
+        out = text.replace(url, " ")
+        out = _MD_LINK.sub(lambda m: m.group(1), out)
+        out = re.sub(r"https?://\S+", " ", out)
+        out = _LEAD.sub("", out)
+    out = re.sub(r"[`*_~]+", "", out)
+    out = re.sub(r"\(\s*\)|\[\s*\]", " ", out)
+    out = " ".join(out.split()).strip(" \t:;,-\u2013\u2014|>(")
+    out = out.rstrip(" :;,-\u2013\u2014|(")
+    if not re.search(r"[A-Za-z]", out):
+        return ""
+    return out if len(out) <= PREVIEW_CONTEXT else out[:PREVIEW_CONTEXT - 1].rstrip() + "\u2026"
+
+
+def _context(data, start, end, url, raw):
+    lo, hi = max(0, start - 600), min(len(data), end + 600)
+    left = 0
+    for m in _BREAK.finditer(data, lo, start):
+        left = m.end()
+    left = left or lo
+    m = _BREAK.search(data, end, hi)
+    right = m.start() if m else hi
+    frag = data[left:right]
+    text = frag.decode("utf-8", "replace") if raw else _unescape(frag)
+    return clean_context(text.encode("utf-8", "replace").decode("utf-8"), url)  # a lone surrogate half becomes ?
+
+
+def preview_matches(data, final=True, raw=False):
+    """[(url, context)] for the preview URLs in bytes, in order. `raw` is plain text (a PR body)
+    rather than JSONL. A match touching the end of a block may be cut off by it, so it is left for
+    the next scan (which starts PREVIEW_OVERLAP bytes back)."""
     out = []
     for m in PREVIEW_RE.finditer(data):
         if m.end() == len(data) and not final:
             continue
         url = m.group(0).decode("ascii", "ignore").rstrip(".,;:!?")
         if url:
-            out.append(url)
+            out.append((url, _context(data, m.start(), m.start() + len(url), url, raw)))
     return out
 
 
+def _merge(entries, url, context):
+    """Move `url` to the end (newest last). Its context is the first non-empty one seen."""
+    old = next((e for e in entries if e["url"] == url), None)
+    if old:
+        entries.remove(old)
+        context = old.get("context") or context
+    entries.append({"url": url, "context": context})
+
+
+def _entries(urls):
+    """Stored urls in either format (v1: bare strings) as [{url, context}]."""
+    return [{"url": u, "context": ""} if isinstance(u, str) else {"url": u["url"], "context": u.get("context") or ""}
+            for u in urls or [] if isinstance(u, str) or (isinstance(u, dict) and u.get("url"))]
+
+
 def scan_preview_urls(path, rec=None, chunk=PREVIEW_CHUNK):
-    """The record {path, offset, urls} for a transcript after scanning what it gained since `rec`."""
+    """The record {path, offset, ver, urls: [{url, context}]} for a transcript after scanning what it
+    gained since `rec`. A record of another version, another file or a longer offset starts over."""
     size = os.path.getsize(path)
-    if not rec or rec.get("path") != path or size < rec.get("offset", 0):
-        rec = {"path": path, "offset": 0, "urls": []}
+    if not rec or rec.get("path") != path or rec.get("ver") != PREVIEW_VERSION or size < rec.get("offset", 0):
+        rec = {"path": path, "offset": 0, "ver": PREVIEW_VERSION, "urls": []}
     if size == rec["offset"]:
         return rec
-    urls = list(rec["urls"])
+    urls = _entries(rec["urls"])
     pos = max(0, rec["offset"] - PREVIEW_OVERLAP)
     with open(path, "rb") as f:
         while pos < size:
             f.seek(pos)
             data = f.read(chunk)
             last = pos + len(data) >= size
-            for url in preview_matches(data, final=False):
-                if url in urls:
-                    urls.remove(url)
-                urls.append(url)  # newest last
+            for url, ctx in preview_matches(data, final=False):
+                _merge(urls, url, ctx)
             if last:
                 break
             pos += max(1, len(data) - PREVIEW_OVERLAP)
-    return {"path": path, "offset": size, "urls": urls[-PREVIEW_KEEP:]}
+    return {"path": path, "offset": size, "ver": PREVIEW_VERSION, "urls": urls[-PREVIEW_KEEP:]}
 
 
-def preview_urls(session, path, chunk=PREVIEW_CHUNK):
-    """Stored preview URLs for a session (newest last), refreshed from its transcript when it grew."""
+def preview_entries(session, path, chunk=PREVIEW_CHUNK):
+    """Stored previews [{url, context}] for a session (newest last), refreshed from its transcript when it grew."""
     global _previews
     if not session or not path:
         return []
@@ -309,7 +389,7 @@ def preview_urls(session, path, chunk=PREVIEW_CHUNK):
     try:
         new = scan_preview_urls(path, rec, chunk)
     except OSError:
-        return (rec or {}).get("urls", [])
+        return _entries((rec or {}).get("urls"))
     if new != rec:
         with _previews_lock:
             _previews[session] = new
@@ -317,18 +397,45 @@ def preview_urls(session, path, chunk=PREVIEW_CHUNK):
     return new["urls"]
 
 
+def preview_urls(session, path, chunk=PREVIEW_CHUNK):
+    return [e["url"] for e in preview_entries(session, path, chunk)]
+
+
+def fits_pr(url, pr_number):
+    """A deploy-preview-N URL only belongs to PR N; a branch deploy or no PR number fits anything."""
+    m = DEPLOY_N.search(url)
+    return not (m and pr_number is not None and int(m.group(1)) != pr_number)
+
+
+def list_previews(*groups, pr_number=None):
+    """Entries from each group (each newest last), newest first, one per URL (the first non-empty
+    context wins), keeping only those that fit the PR."""
+    out = []
+    for entries in groups:
+        for e in reversed(_entries(entries)):
+            if not fits_pr(e["url"], pr_number):
+                continue
+            old = next((x for x in out if x["url"] == e["url"]), None)
+            if old:
+                old["context"] = old["context"] or e["context"]
+            else:
+                out.append(dict(e))
+    return out
+
+
 def pick_preview(urls, pr_number=None):
-    """The newest URL fit for a card: a deploy-preview-N URL only counts for PR N."""
-    for url in reversed(urls or []):
-        m = DEPLOY_N.search(url)
-        if m and pr_number is not None and int(m.group(1)) != pr_number:
-            continue
-        return url
-    return None
+    """The newest URL fit for a card."""
+    found = list_previews(urls, pr_number=pr_number)
+    return found[0]["url"] if found else None
+
+
+def body_previews(body):
+    """[{url, context}] from a PR body (text, not JSONL), in order."""
+    return [{"url": u, "context": c} for u, c in preview_matches((body or "").encode("utf-8", "ignore"), final=True, raw=True)]
 
 
 def body_preview_urls(body):
-    return preview_matches((body or "").encode("utf-8", "ignore"), final=True)
+    return [e["url"] for e in body_previews(body)]
 
 
 # tail_entries: copied from automations/reap-sswts/reap.py

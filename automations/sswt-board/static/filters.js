@@ -155,12 +155,21 @@
     return btn;
   }
 
-  // Before the first data lands the row is built from what this browser saw last time, the saved
-  // prefs (the hosts and repos a filter or the pill order names) and every type, so the header
-  // already has its height on first paint. Below 720px wide the pills fold behind a Filters toggle.
+  // The chip row shows only the filters that are on (host, repo and type chips that include or exclude,
+  // plus the search text), behind a "Show all filters" toggle that unfolds every chip; "Hide inactive"
+  // folds it back. F.open ("show all") is remembered per browser in localStorage. Before the first data
+  // lands the row is built from what this browser saw last time, the saved prefs (the hosts and repos a
+  // filter or the pill order names) and every type, so the header already has its height on first paint.
   F.open = SB.store.get("sswt-board-filters-open") === "1";
   const seen = (kind) => { try { return JSON.parse(SB.store.get("sswt-board-seen-" + kind) || "[]"); } catch { return []; } };
   const remember = (kind, keys) => { if (JSON.stringify(keys) !== JSON.stringify(seen(kind))) SB.store.set("sswt-board-seen-" + kind, JSON.stringify(keys)); };
+
+  F.toggleAll = function () {
+    F.open = !F.open;
+    SB.store.set("sswt-board-filters-open", F.open ? "1" : "0");
+    F.renderChips();
+  };
+
   F.renderChips = function () {
     const d = SB.data;
     const known = (kind) => [...new Set([...seen(kind), ...SB.order.saved[kind], ...F[SETS[kind][0]], ...F[SETS[kind][1]]])];
@@ -168,17 +177,27 @@
     const repos = d ? [...new Set((SB.base || SB.cards()).map((c) => c.project).filter(Boolean))].sort() : known("repo").sort();
     if (d) { remember("host", hosts); remember("repo", repos); }
     const types = Object.keys(TYPES);
-    const group = (kind, keys, label) => SB.order.sorted(kind, keys).map((k, i) => chip(kind, k, label(k), i + 1, keys));
+    const all = F.open;
+    // A pill keeps its real position number (and group order) when its inactive neighbours are folded away.
+    const group = (kind, keys, label) => SB.order.sorted(kind, keys)
+      .map((k, i) => (all || F.state(kind, k) !== "off" ? chip(kind, k, label(k), i + 1, keys) : null)).filter(Boolean);
     const groups = [group("host", hosts, (k) => k), group("repo", repos, (k) => k), group("type", types, (k) => TYPES[k])].filter((g) => g.length);
-    const set = Object.values(SETS).reduce((n, [inc, exc]) => n + F[inc].size + F[exc].size, 0);
-    const kids = [h("button", { type: "button", class: "fchip ftoggle", "aria-expanded": String(F.open), "data-k": "ftoggle",
-      onclick: () => { F.open = !F.open; SB.store.set("sswt-board-filters-open", F.open ? "1" : "0"); F.renderChips(); } },
-      "Filters", set ? ` · ${set} on` : "", F.open ? " ▴" : " ▾"), ...groups.flatMap((g, i) => i ? [h("span", { class: "fsep" }), ...g] : g)];
+    const q = F.q.trim();
+    const search = q ? h("button", { type: "button", class: "fchip fsearch", "aria-pressed": "true", "data-state": "on", "data-k": "fsearch",
+      "aria-label": `Search "${q}", on. Click to clear`, title: "Clear the search", onclick: F.clearSearch },
+      "Search: " + (q.length > 24 ? q.slice(0, 23) + "…" : q), h("span", { class: "fx", "aria-hidden": "true" }, " ✕")) : null;
+    const kids = [h("button", { type: "button", class: "fchip ftoggle", "aria-expanded": String(all), "data-k": "ftoggle",
+      title: all ? "Show only the filters that are on" : "Show every host, repo and type chip", onclick: F.toggleAll },
+      all ? "Hide inactive ▴" : "Show all filters ▾"), search, ...groups.flatMap((g, i) => i ? [h("span", { class: "fsep" }), ...g] : g)].filter(Boolean);
     if (SB.order.any()) kids.push(h("button", { type: "button", class: "fclear", title: "Back to the usual pill and card order", onclick: SB.order.reset }, "Reset order"));
     if (F.active()) kids.push(h("button", { type: "button", class: "fclear", onclick: F.clear }, "Clear"));
     const row = document.getElementById("fchips");
-    row.classList.toggle("collapsed", !F.open);
+    // A chip that turned off vanishes in hide-inactive mode: hand its keyboard focus to the toggle, not <body>.
+    const had = row.contains(document.activeElement) ? document.activeElement.dataset.k : null;
     row.replaceChildren(...kids);
+    if (had && had !== "ftoggle" && !row.querySelector(`[data-k="${CSS.escape(had)}"]`) && !row.contains(document.activeElement)) {
+      row.querySelector('[data-k="ftoggle"]').focus({ preventScroll: true });
+    }
   };
 
   F.clear = function () {

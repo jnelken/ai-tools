@@ -79,6 +79,30 @@ const checkHygiene = require('./check_hygiene.cjs');
     assert.equal(secs.snip.join('|'), 'A very long first surprise line|It worked.|Close the tab|Ship it?');
     assert.equal(secs.opts, 2);
     assert.equal(secs.sticky, true);
+    // Pick options are role=button divs so their links are live: a link click opens it and leaves the pick alone, the
+    // recommended letter has a green chip border (no visible "recommended" word), and Space toggles a focused option.
+    const optsUi = await page.evaluate(() => {
+      const c = SB.cards().find(x => x.kind === 'session');
+      const keep = { decisions: c.decisions, tail: c.tail };
+      c.decisions = { hash: 'optlinks', questions: [{ text: 'Which?', opts: [
+        { letter: 'A', text: 'See [the preview](https://example.com/p) or https://example.com/q', recommended: true }, { letter: 'B', text: 'Plain' }] }] };
+      c.tail = null; SB.selected = c.id; SB.pane.render();
+      const [a, b] = [...document.querySelectorAll('#pane .sec.decisions .opt')];
+      const links = [...a.querySelectorAll('a')];
+      const pressed = () => [a, b].map(o => o.getAttribute('aria-pressed')).join();
+      const out = { tags: [a.tagName, a.getAttribute('role')], hrefs: links.map(l => l.href + '|' + l.target + '|' + l.rel), noRec: !document.querySelector('#pane .opt .rec'),
+        recBorder: getComputedStyle(a.querySelector('.key')).borderTopColor !== getComputedStyle(b.querySelector('.key')).borderTopColor, sr: a.querySelector('.sr').textContent };
+      links[0].addEventListener('click', e => e.preventDefault());
+      links[0].click(); out.afterLink = pressed();
+      a.querySelector('.ot').click(); out.afterText = pressed();
+      Object.assign(c, keep); SB.selected = null; SB.pane.render();
+      return out;
+    });
+    assert.deepEqual(optsUi.tags, ['DIV', 'button']);
+    assert.deepEqual(optsUi.hrefs, ['https://example.com/p|_blank|noopener noreferrer', 'https://example.com/q|_blank|noopener noreferrer']);
+    assert(optsUi.noRec && optsUi.recBorder);
+    assert.equal(optsUi.afterLink, 'false,false');
+    assert.equal(optsUi.afterText, 'true,false');
     // A sent decision goes stale at once and closes the pane; command details fold away at the bottom.
     const stale = await page.evaluate(async () => {
       const c = SB.cards().find(x => x.decisions && x.decisions.questions.length && x.actions.includes('send'));
@@ -92,7 +116,7 @@ const checkHygiene = require('./check_hygiene.cjs');
       const closed = document.getElementById('pane').hidden;
       SB.selected = c.id; SB.render();
       const p = document.getElementById('pane');
-      return { closed, opts: [...p.querySelectorAll('.opt')].every(o => o.disabled), hint: p.querySelector('.sendbar .hint').textContent,
+      return { closed, opts: [...p.querySelectorAll('.opt')].every(o => o.getAttribute('aria-disabled') === 'true'), hint: p.querySelector('.sendbar .hint').textContent,
         folded: p.lastElementChild.tagName === 'DETAILS' && !p.lastElementChild.open };
     });
     if (stale) { assert(stale.closed && stale.opts && stale.folded); assert.match(stale.hint, /stale/); }

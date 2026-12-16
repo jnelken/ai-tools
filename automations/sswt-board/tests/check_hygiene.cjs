@@ -29,7 +29,7 @@ module.exports = async function (page) {
     assert.equal(before, after, `header height at ${width}${open === '1' ? ' unfolded' : ''} is final before data lands`);
     delay = 0;
   }
-  await page.evaluate(() => localStorage.setItem('sswt-board-filters-open', '0'));
+  await page.evaluate(() => localStorage.setItem('sswt-board-filters-open', '1'));  // show all: an inactive host pill is only in the row then
   // A pill is the same width off, included and excluded; the state is in its accessible name.
   await page.setViewportSize({ width: 1440, height: 900 });
   const widths = await page.evaluate(() => {
@@ -49,11 +49,13 @@ module.exports = async function (page) {
   assert.equal(new Set(widths.chip).size, 1, 'filter chip width is the same in all three states');
   assert.equal(new Set(widths.toggle).size, 1, 'count toggle width is the same in all three states');
   assert.deepEqual(widths.names.map(n => n && n.split(', ').pop()), [null, 'included', 'excluded']);
-  // At 460 the pills fold behind the Filters toggle.
+  // Inactive pills fold behind the Show all filters toggle (at any width); Hide inactive folds them back.
   await page.setViewportSize({ width: 460, height: 900 });
-  await page.evaluate(() => { SB.filters.open = false; SB.filters.renderChips(); });
-  assert.equal(await page.locator('#fchips .fchip:not(.ftoggle):visible').count(), 0, 'pills are folded at 460');
+  await page.evaluate(() => { SB.filters.clear(); SB.filters.open = false; SB.filters.renderChips(); });
+  assert.equal(await page.locator('#fchips .fchip:not(.ftoggle):visible').count(), 0, 'inactive pills are folded');
+  assert.equal(await page.locator('#fchips .ftoggle').getAttribute('aria-expanded'), 'false');
   await page.locator('#fchips .ftoggle').click();
+  assert.equal(await page.locator('#fchips .ftoggle').getAttribute('aria-expanded'), 'true');
   assert(await page.locator('#fchips .fchip:not(.ftoggle):visible').count() > 0);
   // Focus on a pill, a count toggle and the Filters toggle survives a poll.
   for (const sel of ['#fchips .fchip:not(.ftoggle)', '#counts .pill.toggle', '#fchips .ftoggle']) {
@@ -62,7 +64,14 @@ module.exports = async function (page) {
     await page.evaluate(() => SB.refresh());
     assert.equal(await page.evaluate(() => document.activeElement.dataset.k), k, `focus kept on ${sel} across a poll`);
   }
-  await page.locator('#fchips .ftoggle').click();
+  // An active pill stays in the folded row, and turning it off removes it without stranding focus.
+  await page.evaluate(() => { SB.filters.open = false; SB.filters.cycle('type', 'root'); });
+  assert.equal(await page.locator('#fchips .fchip[data-k="type:root"]').count(), 1, 'an included pill stays when inactive ones fold');
+  await page.locator('#fchips .fchip[data-k="type:root"]').focus();
+  await page.keyboard.press('Enter');  // include -> exclude: still active
+  await page.keyboard.press('Enter');  // exclude -> off: the pill folds away
+  assert.equal(await page.locator('#fchips .fchip[data-k="type:root"]').count(), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.k), 'ftoggle', 'focus moves to the toggle');
   // The Snooze menu takes focus when opened by keyboard and gives it back on Esc.
   await page.evaluate(() => SB.select(SB.cards().find(c => c.kind === 'session').id));
   await page.locator('#pane .btn.snooze').focus();

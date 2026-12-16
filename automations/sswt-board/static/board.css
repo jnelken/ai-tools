@@ -68,12 +68,9 @@ a { color: inherit; }
 .search::placeholder { color: var(--muted); }
 .top .row.fchips { justify-content: flex-start; gap: 6px; }
 .fchips:empty { display: none; }
-.ftoggle { display: none; }
-@media (max-width: 719px) { /* the pills fold behind the Filters toggle */
-  .ftoggle { display: inline-block; }
+@media (max-width: 719px) {
   /* The counts get a row of their own that scrolls sideways, so the header is one height however many land. */
   .counts { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
-  .fchips.collapsed > :not(.ftoggle) { display: none; }
 }
 .fchip { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 2px 9px; font-size: 11px; white-space: nowrap; }
 .fchip[draggable="true"] { cursor: grab; }
@@ -128,6 +125,15 @@ a { color: inherit; }
 .card .l1 { min-width: 0; }
 .btn[data-act="focus"][data-card] { padding: 3px 7px; font-size: 13px; line-height: 1.1; }
 .btn.card-preview { padding: 3px 7px; font-size: 13px; line-height: 1.1; text-decoration: none; }
+.btn.card-preview .pcount { margin-left: 3px; font-family: var(--mono); font-size: 10px; font-weight: 600; color: var(--accent); }
+.preview-menu { position: fixed; right: auto; bottom: auto; z-index: 30; overflow-y: auto; gap: 2px; }
+.preview-row { display: flex; flex-direction: column; gap: 1px; padding: 5px 6px; border-radius: var(--r-sm); text-decoration: none; color: var(--text); min-width: 0; }
+.preview-row:hover { background: var(--chip); }
+.preview-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.preview-row .pl { font-family: var(--mono); font-size: 11px; color: var(--accent); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }
+.preview-row .pc { font-size: 11px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.pane .previews ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pane .previews .preview-row { background: var(--bg); border: 1px solid var(--line); padding: 6px 8px; }
 .btn.card-star { padding: 3px 7px; font-size: 13px; line-height: 1.1; color: var(--muted); }
 .btn.card-star.on { color: var(--amber); border-color: var(--amber); }
 .btn.card-star:not(:disabled):hover { color: var(--amber); }
@@ -150,10 +156,10 @@ a { color: inherit; }
 .btn.reap { border-color: var(--purple); background: var(--purple-soft); color: var(--purple); }
 .btn.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .btn.danger { border-color: var(--purple); background: var(--purple); color: var(--on-purple); }
-.btn:disabled, .opt:disabled { opacity: .45; cursor: not-allowed; }
+.btn:disabled, .opt[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 .btn.done { border-color: var(--green); background: var(--green-soft); color: var(--green); }
 .btn.failed { border-color: var(--red); background: var(--red-soft); color: var(--red); }
-.btn:not(:disabled):not(.primary):not(.danger):hover, .opt:not(:disabled):not([aria-pressed="true"]):hover,
+.btn:not(:disabled):not(.primary):not(.danger):hover, .opt:not([aria-disabled="true"]):not([aria-pressed="true"]):hover,
 .seg button:not([aria-pressed="true"]):hover, .icon-btn:hover, .pane .close:hover,
 .fchip:hover, .fclear:hover { background: var(--chip); }
 .pill.toggle:not([aria-pressed="true"]):hover { border-color: var(--muted); }
@@ -188,12 +194,17 @@ a { color: inherit; }
 .sec[open] > summary .snip { display: none; }
 .question { display: flex; flex-direction: column; gap: 5px; padding: 10px; border-radius: var(--r-md); background: var(--bg); border: 1px solid var(--line); }
 .question .qtext { font-size: 12px; font-weight: 600; line-height: 1.4; }
-.opt { display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: transparent; }
+.opt { display: flex; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box; cursor: pointer; text-align: left; padding: 6px 8px; border-radius: var(--r-sm); border: 1px solid var(--line); background: transparent; }
 .opt[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .opt .key { flex: 0 0 auto; width: 18px; height: 18px; border-radius: var(--r-xs); display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-weight: 600; font-size: 11px; background: var(--chip); }
 .opt[aria-pressed="true"] .key { background: var(--accent); color: var(--on-accent); }
 .opt .ot { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 11.5px; line-height: 1.4; }
-.opt .rec { flex: 0 0 auto; font-size: 11px; color: var(--green); }
+/* The recommended option wears a green border on its letter chip (a chip border, so a pick's accent fill still reads). */
+.opt .key { box-sizing: border-box; border: 1.5px solid transparent; }
+.opt.recommended .key { border-color: var(--green); }
+.opt.recommended[aria-pressed="true"] .key { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px var(--green); } /* a picked chip fills with the accent, so the green ring moves outside it */
+.opt[aria-disabled="true"] { cursor: not-allowed; }
+.opt a { cursor: pointer; }
 .replybox { display: flex; align-items: flex-end; gap: 6px; margin-bottom: 4px; } /* Send keeps its own height, like the Decisions Send */
 .reply-input { flex: 1 1 auto; min-width: 0; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 3px 8px; resize: vertical; min-height: 3.2em; max-height: 14em; line-height: 1.35; }
 .reply-input[readonly] { opacity: .6; cursor: progress; }
@@ -221,7 +232,7 @@ a { color: inherit; }
 .debug summary { cursor: pointer; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
 .debug .result { margin: 6px 0 0; }
 .answered .question { opacity: .6; }
-.answered .opt:disabled { cursor: default; opacity: 1; } /* the question dims instead */
+.answered .opt[aria-disabled="true"] { cursor: default; opacity: 1; } /* the question dims instead */
 .tab { display: flex; gap: 6px; font-size: 11px; }
 .tail { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 8px; border-radius: var(--r-sm); background: var(--bg); border: 1px solid var(--line); }
 .tail.md { white-space: normal; line-height: 1.5; }
@@ -262,10 +273,10 @@ a { color: inherit; }
 .group-head { padding: 8px 2px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
 .group-title { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; margin-bottom: 5px; }
 
-.targets-table { border-collapse: separate; border-spacing: 0 3px; margin: -3px 0; align-self: flex-start; max-width: 100%; }
+.targets-table { border-collapse: separate; border-spacing: 0 3px; margin: -3px 0 -3px auto; align-self: flex-start; max-width: 100%; }
 .targets-table td { padding: 0 0 0 4px; vertical-align: middle; }
 .targets-table td:first-child { padding-left: 0; }
-.targets-table .chip { white-space: normal; overflow-wrap: anywhere; display: inline-block; }
+.targets-table .chip { white-space: nowrap; display: inline-block; } /* a row never breaks mid-word; the table wraps to its own line when it doesn't fit */
 
 #refresh { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; border: 0; border-radius: var(--r-sm); background: transparent; padding: 0 6px; color: inherit; font: inherit; cursor: pointer; }
 #refresh:hover:not(:disabled) { color: var(--text); }
@@ -274,3 +285,7 @@ a { color: inherit; }
 #refresh[aria-busy="true"] .refresh-icon { display: inline-block; animation: refresh-spin 1s linear infinite; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #refresh[aria-busy="true"] .refresh-icon { animation: none; } }
+
+/* Filter chip row: only the filters that are on, behind a Show all / Hide inactive toggle (filters.js) */
+.fchip.ftoggle { border-style: dashed; }
+.fchip.fsearch .fx { color: var(--muted); }

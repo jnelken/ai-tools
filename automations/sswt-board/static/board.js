@@ -73,9 +73,7 @@
       if (act === "focus") SB.focusBtn.apply(btn, c.id);
       return btn;
     };
-    const preview = acts.includes("open_preview") && /^https?:\/\//.test(c.preview_url || "")
-      ? h("a", { class: "btn card-preview", href: c.preview_url, target: "_blank", rel: "noopener noreferrer", title: "Open preview", "aria-label": "Open preview",
-        onclick: (e) => e.stopPropagation() }, h("span", { "aria-hidden": "true" }, "\u29c9")) : null;
+    const preview = acts.includes("open_preview") ? SB.previews.cardButton(c, placement) : null;
     return h("span", { class: "card-acts" }, preview, SB.marks.star(c, placement), stage ? button(stage) : null, acts.includes("focus") ? button("focus") : null);
   }
 
@@ -303,13 +301,13 @@
     if (SB.data) SB.render();
   });
 
-  const THEMES = ["auto", "light", "dark"];
+  // "auto" is the stored value for System: no data-theme, so board.css follows the OS's
+  // prefers-color-scheme live (a flip while the page is open repaints with no script).
+  const THEMES = ["light", "auto", "dark"];
   function setTheme(t) {
     if (t === "auto") document.documentElement.removeAttribute("data-theme");
     else document.documentElement.setAttribute("data-theme", t);
-    const btn = document.getElementById("theme");
-    btn.title = "Theme: " + t;
-    btn.textContent = t === "light" ? "☀" : t === "dark" ? "☾" : "◐";
+    document.querySelectorAll("#theme button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeChoice === t)));
     SB.prefs.setDisplay("theme", t);
   }
 
@@ -318,10 +316,7 @@
     setTheme(THEMES.includes(SB.prefs.display("theme")) ? SB.prefs.display("theme") : "auto");
     document.querySelectorAll("#layout button").forEach((b) => b.addEventListener("click", () => setLayout(b.dataset.layout)));
     document.getElementById("refresh").addEventListener("click", SB.refreshNow);
-    document.getElementById("theme").addEventListener("click", () => {
-      const cur = SB.prefs.display("theme") || "auto";
-      setTheme(THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length]);
-    });
+    document.querySelectorAll("#theme button").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.themeChoice)));
     SB.filters.load();
     SB.priority.load();
     SB.settings.load();
