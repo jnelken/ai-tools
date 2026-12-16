@@ -133,7 +133,7 @@ function diffSnapshots(snapshots) {
   return shifts;
 }
 
-// Runs in the page. Returns { groups, census, contrast, hoverOnly }.
+// Runs in the page. Collects sibling styles, timestamp alignment and other evidence.
 function measure(scopeSelector) {
   const TYPE_PROPS = ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform"];
   const BOX_PROPS = ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "minHeight"];
@@ -248,6 +248,45 @@ function measure(scopeSelector) {
         });
         groups.push({ container: describe(parent), kind: key, items });
       }
+    }
+  }
+
+  // A list can partition its rows into groups with separate parents. Within
+  // one measured surface, compare repeated timestamps on the same row rails.
+  const dateColumns = [];
+  const timeRows = "li, tr, [role=listitem], [role=row]";
+  for (const root of roots) {
+    const buckets = new Map();
+    for (const time of root.querySelectorAll("time")) {
+      const row = time.closest(timeRows);
+      if (!row || !root.contains(row) || !visible(time) ||
+          row.querySelectorAll("time").length !== 1) continue;
+      const rowBox = row.getBoundingClientRect();
+      const timeBox = time.getBoundingClientRect();
+      const rail = [Math.round(rowBox.left), Math.round(rowBox.right)].join(":");
+      if (!buckets.has(rail)) buckets.set(rail, []);
+      buckets.get(rail).push({
+        row: (row.innerText || "").trim().replace(/\s+/g, " ").slice(0, 60),
+        date: time.innerText.trim(),
+        left: Math.round(timeBox.left - rowBox.left),
+        right: Math.round(rowBox.right - timeBox.right),
+      });
+    }
+    for (const rows of buckets.values()) {
+      if (rows.length < 2) continue;
+      let alignment = null;
+      for (const edge of ["right", "left"]) {
+        const counts = new Map();
+        for (const row of rows) counts.set(row[edge], (counts.get(row[edge]) || 0) + 1);
+        for (const offset of counts.keys()) {
+          const matches = counts.get(offset) + (counts.get(offset - 1) || 0) + (counts.get(offset + 1) || 0);
+          if (!alignment || matches > alignment.matches) alignment = { edge, offset, matches };
+        }
+      }
+      dateColumns.push({
+        scope: describe(root), count: rows.length, edge: alignment.edge, offset: alignment.offset,
+        outliers: rows.filter((row) => Math.abs(row[alignment.edge] - alignment.offset) > 1),
+      });
     }
   }
 
@@ -376,7 +415,7 @@ function measure(scopeSelector) {
       hoverOnly.push({ element: describe(el), text: (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 30), title: el.getAttribute("title").slice(0, 80) });
     }
   }
-  return { groups, census, contrast: contrast.slice(0, 25), unknownBackdrops, hoverOnly: hoverOnly.slice(0, 25) };
+  return { groups, dateColumns, census, contrast: contrast.slice(0, 25), unknownBackdrops, hoverOnly: hoverOnly.slice(0, 25) };
 }
 
 function analyse(groups) {
@@ -428,6 +467,15 @@ function toMarkdown(label, url, findings, census, groupCount, lenses) {
     }
     lines.push("");
   }
+  lines.push("## Timestamp alignment across rows", "");
+  const measuredDates = lenses.dateColumns.reduce((sum, column) => sum + column.count, 0);
+  lines.push(`Rows measured: ${measuredDates}`, "");
+  for (const column of lenses.dateColumns) {
+    for (const item of column.outliers) {
+      lines.push(`- ${item.row} (${item.date}): ${column.edge} inset ${item[column.edge]}px, expected ${column.offset}px in ${column.scope}`);
+    }
+  }
+  lines.push("");
   lines.push("## Text below WCAG AA contrast", "");
   if (!lenses.contrast.length) lines.push("None measured below 4.5:1 (3:1 for large text).", "");
   else {
@@ -509,14 +557,14 @@ async function main() {
       console.error(`style-census: scope ${scope} matched nothing; see ${label}.png`);
       process.exit(2);
     }
-    const { groups, census, contrast, unknownBackdrops, hoverOnly } = await page.evaluate(measure, scope);
+    const { groups, dateColumns, census, contrast, unknownBackdrops, hoverOnly } = await page.evaluate(measure, scope);
     if (snapshots.length) snapshots.push({ name: "final", ...(await page.evaluate(snapshotLayout, scope)) });
     const shifts = snapshots.length > 1 ? diffSnapshots(snapshots) : null;
     const findings = analyse(groups);
     if (scope) await page.locator(scope).first().screenshot({ path: path.join(outDir, `${label}.png`) });
     else await page.screenshot({ path: path.join(outDir, `${label}.png`) });
-    writeFileSync(path.join(outDir, `${label}.json`), JSON.stringify({ url: args.url, scope, groups, findings, census, contrast, unknownBackdrops, hoverOnly, shifts }, null, 2));
-    const markdown = toMarkdown(label, String(args.url), findings, census, groups.length, { contrast, unknownBackdrops, hoverOnly, shifts });
+    writeFileSync(path.join(outDir, `${label}.json`), JSON.stringify({ url: args.url, scope, groups, dateColumns, findings, census, contrast, unknownBackdrops, hoverOnly, shifts }, null, 2));
+    const markdown = toMarkdown(label, String(args.url), findings, census, groups.length, { dateColumns, contrast, unknownBackdrops, hoverOnly, shifts });
     writeFileSync(path.join(outDir, `${label}.md`), markdown);
     console.log(markdown);
     console.log(`\nFiles: ${path.join(outDir, label)}.{md,json,png}`);

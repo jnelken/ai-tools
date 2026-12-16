@@ -71,8 +71,9 @@ Run from the repo (Playwright is resolved from the current directory), one brows
 - `--scope` limits the measurement to the control (for a Radix popover: `[data-radix-popper-content-wrapper]`).
 - Output: `<label>.md` (also printed), `<label>.json`, `<label>.png`. Exit 2 means it could not measure; a failed step leaves `<label>-failed.png`.
 
-Every run also measures three things beyond sibling consistency, each its own section of the report:
+Every run also measures four things beyond sibling consistency, each its own section of the report:
 
+- **Timestamp alignment:** compares visible timestamps on the same row boundaries, including rows under different section headings. Scope to one list or table and include its ordinary, pinned, selected or otherwise exceptional rows. Inspect the resting view as well as hover and focus. For repeated fields other than timestamps, measure the intended left or right edge manually. Check the extra control and the existing fields it might displace.
 - **Text below WCAG AA contrast** (4.5:1, or 3:1 for large text), measured against the colour actually behind the text. Disabled and `aria-hidden` text is skipped; text over an image or gradient is listed as not measured.
 - **Information reachable only by mouse hover:** a `title` attribute on something a keyboard cannot focus.
 - **Layout shift between snapshots:** put `{"snapshot": "before"}` before the data loads and `{"snapshot": "after"}` once it has (a `wait` step between them). The report gives the scope's height change and every row whose height changed by 2px or more.
@@ -104,6 +105,12 @@ For each finding the caller answers **purposeful** or **oversight**:
 - **Purposeful needs a source:** a board or line of the spec, a named design-system variant, or the user's own words. Record it as an "already answered" line so later rounds skip it.
 - **No source means oversight.** Fix it. Prefer the fix that removes the second way of building the item (one row component) over patching a class onto the outlier.
 - A question only the user can answer goes to the user, not into a guess.
+
+For a fix worth protecting, extend the closest colocated Storybook story, including
+stories in feature folders. Exercise the affected state beside populated peers.
+Prefer a stable assertion on the visible behavior, such as matching date edges,
+or a focused visual comparison for appearance. Run the story check in a browser
+and record the result. Use an app check when the bug depends on integration.
 
 For the style count, fold a value used once into its neighbour unless a source says it is deliberate.
 

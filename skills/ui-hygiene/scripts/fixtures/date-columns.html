@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Timestamp alignment across list sections</title>
+<style>
+  section { width: 320px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; justify-content: space-between; padding: 8px; }
+  .drift { margin-right: 42px; }
+</style>
+<section id="drift">
+  <h2>Pinned</h2>
+  <ul><li>Pinned drift <time class="drift" datetime="2026-10-09">Oct 9</time></li></ul>
+  <h2>Chats</h2>
+  <ul>
+    <li>First chat <time datetime="2026-10-09">Oct 9</time></li>
+    <li>Second chat <time datetime="2026-10-10">Oct 10</time></li>
+  </ul>
+</section>
+<section id="aligned">
+  <h2>Pinned</h2>
+  <ul><li>Pinned <time datetime="2026-10-09">Oct 9</time></li></ul>
+  <h2>Chats</h2>
+  <ul><li>Chat <time datetime="2026-10-10">Oct 10</time></li></ul>
+</section>

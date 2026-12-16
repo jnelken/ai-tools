@@ -16,14 +16,15 @@ Expect these inputs from the caller:
 
 ## Procedure
 
-1. **List the surfaces.** For `audit:<surface>`, list every region and state a user meets (at rest, loaded, empty, restricted, error, each open menu), from the route's code and the page. Otherwise, from the diff, name each visible control that changed or gained a sibling: a menu, list, chip row, toolbar, tab set, table, form. A new row added to an existing control makes the whole control the surface, not only the new row.
+1. **List the surfaces.** For `audit:<surface>`, list every region and state a user meets (at rest, loaded, empty, restricted, error, each open menu), from the route's code and the page. Otherwise, from the diff, name each visible control that changed or gained a sibling: a menu, list, chip row, toolbar, tab set, table, form. A new row added to an existing control makes the whole control the surface, not only the new row. Compare the closest equivalent surface at the same viewport when the diff changes a shared convention such as page headers or table toolbars.
 2. **Read the markup of siblings in the code.** For each surface, compare how sibling items are built: wrapper component, text component and variant, class names, spacing props. Items in one control built two different ways are a finding even before measuring.
-3. **Measure.** For any state that appears after a load, take `before` and `after` snapshots. Follow `~/.claude/skills/ui-hygiene/SKILL.md` to run `style-census.mjs` on every surface in its populated state, with every sibling present. If a state cannot be reached (no story, no data, login fails), say so as `not measured: <surface> — <why>`; never report an unmeasured surface as clean. A surface whose group has a single item is unmeasured.
+3. **Measure.** For any state that appears after a load, take `before` and `after` snapshots. Follow `~/.claude/skills/ui-hygiene/SKILL.md` to run `style-census.mjs` on every surface in its populated state, with every sibling present. For row changes, scope to the whole list across section headings. Compare unaffected fields such as dates or amounts across ordinary and exceptional rows at rest, hover and focus. A new badge or action can move a field even when the new controls align. If a state cannot be reached (no story, no data, login fails), say so as `not measured: <surface> — <why>`; never report an unmeasured surface as clean. A surface whose group has a single item is unmeasured.
 4. **Look.** Read the screenshot the script saved for each surface. Check alignment, truncation, uneven gaps, icon sizes, hover and disabled looks, things a table of numbers does not show. If the `impeccable` skill is available, load it and apply its audit lens to these surfaces, findings only: report inconsistencies and defects, not redesign ideas.
 5. **Count styles.** From the census, give the number of distinct font sizes, weights, line heights and colours on each surface and name the values used once. For each, ask whether it can fold into a neighbouring value.
 
 ## What counts
 
+- **Alignment:** cite pixel offsets for repeated fields moved by a different row state. Include positions from different sections of the same list, even when one section contains only one row.
 - **Contrast:** any row in the census's "Text below WCAG AA contrast" section. Cite the ratio and the colours. Text over an image or gradient is `not measured`, never clean.
 - **Hover-only:** any row in "Information reachable only by mouse hover". The question is whether a keyboard or touch user can reach the same information.
 - **Layout shift:** any snapshot pair where the scope or a row changed height. A control that grows under the cursor as data loads is a P2.
@@ -39,6 +40,8 @@ Use Bash only for read-only git, grep, and the census script. Never modify the t
 
 Return exactly one fenced block and nothing else of substance. Every finding is a question the caller must answer. Use `findings: none` only when every surface was measured and uniform.
 
+When a finding warrants regression protection, prefer a colocated Storybook story that renders the affected state alongside populated peers. Find the nearest story in the feature or shared UI. In the regression column, name the story to extend or add, the fixture state to show, the observable assertion or visual comparison that would catch the issue, and how it runs. For a state that requires app integration, name the app check and what it needs to prove.
+
 ```text
 status: ok | failed
 reviewer: claude <your model> / ui-hygiene
@@ -49,9 +52,9 @@ surfaces:
 not measured:
 - <surface> — <why>
 findings:
-| sev | file:line | what differs (measured values) | question for the caller | suggested fix |
-|---|---|---|---|---|
-| P2 | app/x/AddFilterMenu.tsx:140 | "Owner" row 16px/24px bare text; "Record", "Type" 14px/20px in Text body | Purposeful or oversight? | Render extra rows through the same row markup |
+| sev | file:line | what differs (measured values) | question for the caller | suggested fix | regression coverage |
+|---|---|---|---|---|---|
+| P2 | app/x/AddFilterMenu.tsx:140 | "Owner" row 16px/24px bare text; "Record", "Type" 14px/20px in Text body | Purposeful or oversight? | Render extra rows through the same row markup | Extend AddFilterMenu.stories.tsx with all three rows open together and compare their label typography |
 style count:
 | surface | font sizes | weights | line heights | colours | used once |
 |---|---|---|---|---|---|
