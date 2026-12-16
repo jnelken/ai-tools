@@ -8,6 +8,7 @@
 #   agenton [MINUTES]   disable lid sleep for N minutes (default 15), then restore
 #   agentoff            restore normal sleep immediately
 #   AGENTON_IDLE_MINUTES=N  sleep early after N idle minutes (default 1, 0 = off)
+#   AGENTON_OFFLINE_MINUTES=N  sleep once the internet has been down N minutes (default 1, 0 = off)
 #   agentlog [N]        tail the last N lines of the log (default 60)
 #   claude_sessions [-v]  count live Claude Code sessions (busy/total); -v lists them
 #
@@ -33,6 +34,12 @@ AGENTON_LOG="${AGENTON_LOG:-$HOME/Library/Logs/agenton.log}"
 # many consecutive minutes, agenton restores sleep and puts the Mac to sleep
 # straight away instead of waiting out the timer. 0 disables it.
 AGENTON_IDLE_MINUTES="${AGENTON_IDLE_MINUTES:-1}"
+
+# Offline auto-sleep: agents can't do useful work without internet, so once the
+# connectivity probe has failed continuously for this many minutes (measured
+# from the first failed probe), agenton sleeps the Mac instead of keeping it
+# awake on a dead connection. 0 disables it.
+AGENTON_OFFLINE_MINUTES="${AGENTON_OFFLINE_MINUTES:-1}"
 
 # sleep-guard turns `disablesleep` on with a deadline and a detached root timer,
 # so a closed tab or an expired sudo ticket can't leave sleep disabled.
@@ -207,7 +214,8 @@ agent_timed() {
     # timer can't run long if the machine dozes anyway.
     local END_TS=$(( $(date +%s) + MINUTES * 60 ))
     local LAST_MINUTE="" NOW_MINUTE REMAINING probe net width others claude busy
-    local idle_streak=0 idle_ok=0
+    local idle_streak=0 idle_ok=0 offline_since=0 offline_ok=0 now_ts
+    (( AGENTON_OFFLINE_MINUTES > 0 )) && offline_ok=1
     (( AGENTON_IDLE_MINUTES > 0 )) && command -v jq >/dev/null && idle_ok=1
 
     echo "🔒 [SUDO] Touch ID (or password) required to modify hardware sleep settings..."
@@ -219,6 +227,7 @@ agent_timed() {
 
     echo "⚠️ Lid sleep DISABLED for ${MINUTES} minute(s). Wi-Fi and agents will stay active."
     (( idle_ok )) && echo "💤 Will sleep early after ${AGENTON_IDLE_MINUTES} idle minute(s) with no busy agents."
+    (( offline_ok )) && echo "📵 Will sleep early after ${AGENTON_OFFLINE_MINUTES} minute(s) without internet."
     echo
     _agenton_log "▶ agenton start (${MINUTES}m)"
 
@@ -237,6 +246,24 @@ agent_timed() {
             probe=$(printf '%s%*s%-16s claude: %s%s' "$net" $(( width < 8 ? 8 - width : 1 )) '' "$(_agenton_probe)" "$claude" "${others:+  $others}")
             _agenton_log "$probe"
             printf '\r\033[K%-21s%s\n' "$(_agenton_now)" "$probe"
+            if (( offline_ok )); then
+                if [[ "$probe" == *'WiFi ✗'* ]]; then
+                    now_ts=$(date +%s)
+                    (( offline_since )) || offline_since=$now_ts
+                    # 10s of slack: ticks land on minute boundaries, so consecutive failures can be 59s apart.
+                    if (( now_ts - offline_since >= AGENTON_OFFLINE_MINUTES * 60 - 10 )); then
+                        echo "\n"
+                        trap - INT HUP TERM
+                        _agenton_log "📵 agenton offline ${AGENTON_OFFLINE_MINUTES}m: sleeping now"
+                        _agenton_restore_sleep
+                        echo "📵 No internet for ${AGENTON_OFFLINE_MINUTES} minute(s). Lid sleep re-enabled; sleeping now."
+                        pmset sleepnow
+                        return 0
+                    fi
+                else
+                    offline_since=0
+                fi
+            fi
             if (( idle_ok )); then
                 busy=$(_agenton_busy_sum "$claude  $others")
                 if (( busy == 0 )); then (( idle_streak++ )); else idle_streak=0; fi
