@@ -177,6 +177,13 @@ class Served(TempState):
 
 
 class Endpoints(Served):
+    def test_productivity_history_stays_local(self):
+        for header in ({"Host": "board.example.ts.net"}, {"Origin": "https://board.example.ts.net"}):
+            request = urllib.request.Request(self.base + "/api/productivity", headers=header)
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(request, timeout=2)
+            self.assertEqual(error.exception.code, 403)
+
     def test_mark_checks_token_tailnet_and_key_then_stars_the_cached_board(self):
         card = worktree()
         with mock.patch.dict(board._state, {"board": board_of(card)}):

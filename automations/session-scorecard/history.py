@@ -124,6 +124,17 @@ def reviews(end):
             if (values := [r[key] for r in records if type(r.get(key)) == bool])}
 
 
+def audit_counts(start, end):
+    path = ROOT/'audits.json'
+    if not path.exists():
+        return {}
+    return {day: [counts.get(k) if type(counts.get(k)) is int else None
+                  for k in ('misread','post_pr','links')]
+            for day,counts in json.loads(path.read_text()).items()
+            if re.fullmatch(r'\d{4}-\d{2}-\d{2}', day) and date(start)<=day<=date(end)
+            and isinstance(counts, dict)}
+
+
 def build(end, peer):
     windows = periods(end)
     start = windows[0][1]-28*DAY
@@ -170,7 +181,7 @@ def build(end, peer):
             delivery=[summary(a,b),summary(b-28*DAY,b)],jake1=local[2][i],
             jake2=other[2][i] if other else [None,None],
             review=reviews(b) if kind=='week' and not partial else {}))
-    result = dict(until=date(end),rows=rows,errors=[local[1],other[1] if other else None],
+    result = dict(until=date(end),audits=audit_counts(windows[0][1],end),rows=rows,errors=[local[1],other[1] if other else None],
                   gaps=len(gaps),activity=bool(days))
     tmp = ROOT/'history.tmp'
     tmp.write_text(json.dumps(result,allow_nan=False))

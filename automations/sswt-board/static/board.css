@@ -314,3 +314,8 @@ a { color: inherit; }
 
 /* shown/total in the filter row (filters.js): right-aligned, wraps with the chips */
 .fcount { margin-left: auto; padding: 2px 4px; font-size: 11px; font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.board-tabs { display:flex; align-items:baseline; gap:14px; }
+.board-tabs a { color:var(--muted); text-decoration:none; }
+.board-tabs a[aria-current] { color:var(--text); font-weight:600; }
+.board-tabs a:hover { color:var(--accent); text-decoration:underline; }

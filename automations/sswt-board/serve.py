@@ -87,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         with open(path, "rb") as f:
             data = f.read()
-        if name == "board.html":
+        if name in ("board.html", "productivity.html"):
             token = "" if self._tailnet() else TOKEN
             data = data.replace(b"__SSWT_TOKEN__", token.encode())
             data = data.replace(b"__SSWT_PREFS__", prefs_json().encode())
@@ -103,6 +103,16 @@ class Handler(BaseHTTPRequestHandler):
                 path = path[len(prefix):] or "/"
         if path in ("/", "/index.html"):
             return self._static("board.html")
+        if path == "/productivity":
+            return self._static("productivity.html")
+        if path == "/api/productivity":
+            if not self._write_allowed_get():
+                return self._send(403, {"error": "Open Productivity on jake1."})
+            try:
+                with open(os.path.expanduser("~/.claude/automations/session-scorecard/history.json"), "rb") as f:
+                    return self._send(200, f.read())
+            except OSError:
+                return self._send(503, {"error": "Waiting for the first history collection."})
         if path == "/api/board":
             data, err = board.get()
             if data is None:

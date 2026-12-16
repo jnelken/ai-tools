@@ -1,0 +1,44 @@
+main { max-width:1100px; margin:auto; padding:18px clamp(12px,3vw,36px) 40px; font-size:13px; }
+header,.toolbar,.controls-row,.legend,#focus { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+header,.toolbar { justify-content:space-between; }
+header { padding-bottom:16px; border-bottom:1px solid var(--line); }
+.toolbar { margin:22px 0 15px; }
+h1 { margin:0; font-size:22px; font-weight:600; letter-spacing:-.6px; }
+.seg button { padding:6px 12px; font-size:12px; }
+.plot { padding:16px; background:var(--panel); border:1px solid var(--line); border-radius:var(--r-lg); }
+select { color:var(--text); background:var(--panel); padding:6px; border:1px solid var(--line); border-radius:5px; font:inherit; max-width:100%; }
+#delivery,.blue { color:var(--accent); }
+#signal,.gold,#warning { color:var(--amber); }
+#host { margin-left:auto; }
+#focus { margin:19px 0 4px; font:12px var(--mono); min-height:30px; }
+#focus strong { font-size:20px; font-weight:500; }
+#chart { cursor:crosshair; touch-action:pan-y; }
+svg { display:block; width:100%; }
+svg text { font:11px var(--mono); fill:var(--muted); }
+.legend,#coverage,p { color:var(--muted); font-size:12px; line-height:1.65; }
+.legend { justify-content:space-between; }
+label { cursor:pointer; }
+input { vertical-align:middle; accent-color:var(--accent); }
+#annotations { display:flex; flex-wrap:wrap; gap:6px 16px; }
+#annotations button { padding:0; border:0; background:none; color:var(--muted); text-align:left; font-size:12px; margin-top:10px; }
+#annotations b { color:var(--purple); font:12px var(--mono); }
+#annotations button:hover,td button:hover { text-decoration:underline; }
+details { border-top:1px solid var(--line); margin-top:19px; }
+summary { font-weight:600; cursor:pointer; padding:14px 0; }
+.scroll { overflow:auto; }
+table { width:100%; border-collapse:collapse; font:12px var(--mono); white-space:nowrap; }
+th,td { text-align:right; padding:8px 10px; border-bottom:1px solid var(--line); }
+th { font:500 11px var(--sans); color:var(--muted); }
+th:first-child,td:first-child { position:sticky; left:0; text-align:left; background:var(--bg); }
+tr.marked td { background:var(--chip); }
+td button { background:none; border:0; padding:0; color:var(--accent); }
+@media(max-width:550px) {
+  .plot { padding:10px; }
+  .controls-row { gap:6px; }
+  select { font-size:12px; }
+  #host { margin-left:0; }
+  #focus { gap:7px; font-size:11px; }
+  #focus strong { font-size:17px; }
+  h1 { font-size:19px; }
+}
+.seg button:disabled { opacity:.45; cursor:default; }
