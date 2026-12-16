@@ -37,6 +37,8 @@ Not automated, whatever the accept rate: spec or design choices, QA ownership, s
 
 Before telling me UI work is ready, done or ready to QA, whether you built it or a dispatched agent did, run the “Required evidence before UI sign-off” in `~/.ai-tools/skills/ui-hygiene/SKILL.md`: each visible change asked for, beside the screenshot, story or measurement that shows it next to its siblings with populated data. Open every file you cite. Anything without one is reported as not checked in the same message. If you notice sibling items built two different ways while reading code for any reason, say so then.
 
+**Screenshots on UI PRs are never a question.** Every UI PR gets before/after screenshots in its description, and nobody asks Jake whether to add them or to sign in for them (Jake, 2026-12-14 and again 2026-12-16: "this is always the case, stop asking"). A dispatched agent on jake2 captures them with Playwright and reports the file paths; jake2 has no GitHub-signed browser, so the coordinator session on jake1 uploads them into the PR description with `/screenshot-pr`. Put that division of labor in every UI agent brief, and never relay an agent's "should I add screenshots / will Jake sign in" as a Decision.
+
 ## Secrets and `.env` files
 
 Worktrees and agent hosts use local, git-ignored `.env` files. 1Password Environments are authoritative for mapped names, and the `ENV` vault holds unmigrated entries. Never print values. **On an agent host (jake2, any Mac driven remotely), never run `op`**. Ask Jake to run `zsh-secrets scratch pull <NAME>` on his workstation, with `--environment` when the name has distinct sources. Read `~/.ai-tools/instructions/reference/secrets-env.md` before pulling, rotating, moving or writing any secret.
