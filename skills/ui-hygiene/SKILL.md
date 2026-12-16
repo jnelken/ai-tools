@@ -92,6 +92,11 @@ Each argument is a story id, optionally `=<scope css>` (default `#storybook-root
 
 Check the script still catches the known cases (the "Owner" row outlier, low contrast, hover-only text, layout shift): run `scripts/check-fixtures.sh` from a repo with Playwright installed; every line must print `ok`.
 
+For layout and interaction changes, follow [working space and transitions](review-measurements.md).
+Measure usable content and compare occupied space with a populated peer.
+For changing controls, include an observe step covering the interaction and
+its reversal. Report the measured consequence and any missing evidence.
+
 ### 3. Run the agent
 
 Dispatch one Agent call with `subagent_type: "ui-hygiene"`: worktree path, scope, the URLs and steps from step 1, the storage-state path, and any "already answered" lines. It reads sibling markup in the code, runs the census, reads the screenshots, applies `/impeccable`'s audit lens (findings only) and returns one block: surfaces measured, surfaces not measured, findings as questions, and a style count.

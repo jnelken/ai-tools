@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Project inbox</title>
+<style>
+  body { margin: 0; font: 16px/20px system-ui; }
+  main { height: 100vh; display: flex; flex-direction: column; }
+  header { flex: none; height: 120px; }
+  .stack header { height: 300px; }
+  ol { margin: 0; padding: 0; overflow: auto; flex: 1; }
+  li { height: 40px; position: relative; list-style: none; }
+  .stack ol { margin-inline: 80px; }
+  .tight li { height: 20px; }
+  time, button { position: absolute; top: 0; right: 8px; }
+  button { visibility: hidden; }
+  .delay button { transition: visibility 220ms; }
+  li:hover time, li:focus-within time { visibility: hidden; }
+  li:hover button, li:focus-within button { visibility: visible; }
+</style>
+<main>
+  <header><h1>Project inbox</h1><input aria-label="Search" type="search"></header>
+  <ol></ol>
+</main>
+<script>
+  document.querySelector('main').className = location.search.slice(1).split('&').join(' ');
+  const list = document.querySelector('ol');
+  for (let i = 1; i <= 30; i++) {
+    const row = document.createElement('li');
+    row.tabIndex = 0;
+    row.innerHTML = 'Solar portfolio review ' + i + ' <time>Sep 28</time><button>Archive</button>';
+    list.append(row);
+  }
+</script>

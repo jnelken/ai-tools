@@ -18,6 +18,10 @@ path from the principles and specify a counterexample to test. Name a populated
 story and observable success criterion when the task can be reproduced there.
 Resolve clear choices directly. Ask only about material tradeoffs, with a
 recommendation. Include the result in the existing plan.
+For each job choose realistic stress cases across data volume, available space,
+timing and input method. Predict the visible failure and how to disprove it.
+For open briefs use the planning examples to identify a precedent and state
+which decision it changes.
 
 **Review** — Caller dispatches ux-reviewer with requirements and reachability,
 withholding implementation rationale until independent findings. Compare base
@@ -62,6 +66,14 @@ readable as soon as they return when the user moves away.
 For saved items, use the [saved-items walkthroughs](references/saved-items.md)
 during planning and review. Choose the cases relevant to the changed entry
 points, metadata or visibility settings.
+
+During review, replay the applicable stress cases. For a crowded page, compare
+how many items a user can read or act on before scrolling. For a state change,
+check the transition and rapid reversal with UI hygiene's frame evidence.
+Report any loss of access, readability or context.
+
+Coordinators use [blind calibration](references/calibration.md) when evaluating
+reviewer changes or a missed case.
 
 Use the [planning examples](references/planning-examples.md) to calibrate a
 review when the brief leaves the interaction or page structure open.

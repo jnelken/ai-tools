@@ -1,0 +1,7 @@
+[
+  {"hover":"li:first-child"},
+  {"observe":{"name":"Leave row","targets":["li:first-child time","li:first-child button"],"actions":[{"hover":"header"}]}},
+  {"focus":"li:first-child"},
+  {"wait":260},
+  {"observe":{"name":"Move focus","targets":["li:first-child time","li:first-child button"],"actions":[{"focus":"input"}]}}
+]

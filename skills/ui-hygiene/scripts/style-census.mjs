@@ -8,7 +8,7 @@
 //
 //   node style-census.mjs --url <url> [--steps steps.json] [--scope <css>]
 //        [--storage-state state.json] [--save-storage-state state.json]
-//        [--viewport 1440x900] [--out <dir>] [--label <name>]
+//        [--content <css>] [--rows <css>] [--viewport 1440x900] [--out <dir>] [--label <name>]
 //
 // steps.json is an array run in order before measuring, e.g.
 //   [{"goto": "https://host/login"},
@@ -34,6 +34,8 @@
 //
 // Exit code: 0 measured (outliers or not), 2 could not measure.
 
+import { workingSpace } from "./working-space.mjs";
+import { beginObservation, summarizeTransition } from "./transitions.mjs";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -83,9 +85,23 @@ function resolveValue(value) {
   return value;
 }
 
-async function runSteps(page, steps, scope, snapshots) {
+async function runSteps(page, steps, scope, snapshots, transitions) {
   for (const step of steps) {
-    if (step.snapshot) snapshots.push({ name: String(step.snapshot), ...(await page.evaluate(snapshotLayout, scope)) });
+    if (step.observe) {
+      const { name, targets, actions, settleMs = 400 } = step.observe;
+      if (!name || !Array.isArray(actions) || !actions.length ||
+          !Number.isFinite(settleMs) || settleMs < 0 || settleMs > 5000 ||
+          actions.some(action => action.observe || action.goto))
+        throw new Error("Invalid transition observation");
+      await page.evaluate(beginObservation, { scope, targets });
+      await runSteps(page, actions, scope, snapshots, transitions);
+      await page.waitForTimeout(settleMs);
+      const frames = await page.evaluate(() => window.__finishHygieneObservation());
+      if (frames.length < 3) throw new Error("Insufficient animation frames");
+      transitions.push(summarizeTransition(name, targets, frames));
+    }
+    else if (step.focus) await page.locator(step.focus).focus();
+    else if (step.snapshot) snapshots.push({ name: String(step.snapshot), ...(await page.evaluate(snapshotLayout, scope)) });
     else if (step.goto) await page.goto(step.goto, { waitUntil: "domcontentloaded" });
     else if (step.click) await page.locator(step.click).first().click();
     else if (step.hover) await page.locator(step.hover).first().hover();
@@ -467,6 +483,26 @@ function toMarkdown(label, url, findings, census, groupCount, lenses) {
     }
     lines.push("");
   }
+  const { space, transitions } = lenses;
+  lines.push("## Working space", "");
+  if (space.page)
+    lines.push(`Page region ${space.page.region} keeps ${space.page.height}px (${(100 * space.page.share).toFixed(1)}% of viewport height).`);
+  if (!space.measured) lines.push("Not measured — " + space.reason);
+  else {
+    lines.push(`Visible region starts at y=${space.top}px and spans ${space.height}px (${space.viewportPercent}% of viewport height).`);
+    lines.push(`Content width: ${space.width}px within ${space.scopeWidth}px visible scope.`);
+    lines.push(`Approximate content coverage ${space.occupiedPercent}%, whitespace ${100 - space.occupiedPercent}%.`);
+    if (space.rowCandidates) lines.push(`Rows in view: ${space.fullRows} complete, ${space.partialRows} partial.`);
+  }
+  lines.push("", "## Transitions", "");
+  if (!transitions.length) lines.push("Not sampled. Use an observe step for changing states.");
+  for (const transition of transitions) {
+    lines.push(`### ${transition.name} (${transition.frames.length} samples over ${transition.frames.at(-1).ms}ms)`, "");
+    if (!transition.signals.length) lines.push("No signals in sampled frames.");
+    for (const signal of transition.signals)
+      lines.push(`- ${signal.label} from ${signal.firstMs} to ${signal.lastMs}ms (${signal.samples} samples)`);
+  }
+  lines.push("");
   lines.push("## Timestamp alignment across rows", "");
   const measuredDates = lenses.dateColumns.reduce((sum, column) => sum + column.count, 0);
   lines.push(`Rows measured: ${measuredDates}`, "");
@@ -538,9 +574,10 @@ async function main() {
     await page.goto(String(args.url), { waitUntil: "domcontentloaded" });
     const scopeArg = args.scope ? String(args.scope) : null;
     const snapshots = [];
+    const transitions = [];
     if (args.steps) {
       try {
-        await runSteps(page, JSON.parse(readFileSync(String(args.steps), "utf8")), scopeArg, snapshots);
+        await runSteps(page, JSON.parse(readFileSync(String(args.steps), "utf8")), scopeArg, snapshots, transitions);
       } catch (error) {
         // Leave a picture of where the steps stopped, then fail.
         await page.screenshot({ path: path.join(outDir, `${label}-failed.png`) }).catch(() => {});
@@ -560,11 +597,16 @@ async function main() {
     const { groups, dateColumns, census, contrast, unknownBackdrops, hoverOnly } = await page.evaluate(measure, scope);
     if (snapshots.length) snapshots.push({ name: "final", ...(await page.evaluate(snapshotLayout, scope)) });
     const shifts = snapshots.length > 1 ? diffSnapshots(snapshots) : null;
+    const space = scope && (await page.locator(scope).count()) > 1
+      ? { measured: false, reason: "Choose one scope for working space" }
+      : await page.evaluate(workingSpace, {
+        scope, content: args.content, rows: args.rows,
+      });
     const findings = analyse(groups);
     if (scope) await page.locator(scope).first().screenshot({ path: path.join(outDir, `${label}.png`) });
     else await page.screenshot({ path: path.join(outDir, `${label}.png`) });
-    writeFileSync(path.join(outDir, `${label}.json`), JSON.stringify({ url: args.url, scope, groups, dateColumns, findings, census, contrast, unknownBackdrops, hoverOnly, shifts }, null, 2));
-    const markdown = toMarkdown(label, String(args.url), findings, census, groups.length, { dateColumns, contrast, unknownBackdrops, hoverOnly, shifts });
+    writeFileSync(path.join(outDir, `${label}.json`), JSON.stringify({ url: args.url, scope, space, transitions, groups, dateColumns, findings, census, contrast, unknownBackdrops, hoverOnly, shifts }, null, 2));
+    const markdown = toMarkdown(label, String(args.url), findings, census, groups.length, { space, transitions, dateColumns, contrast, unknownBackdrops, hoverOnly, shifts });
     writeFileSync(path.join(outDir, `${label}.md`), markdown);
     console.log(markdown);
     console.log(`\nFiles: ${path.join(outDir, label)}.{md,json,png}`);

@@ -29,4 +29,27 @@ expect dates 'Pinned drift.*right inset 50px, expected 8px' 'alignment: pinned d
 run --url "file://$HERE/fixtures/date-columns.html" --scope "#aligned" --out "$OUT" --label aligned
 expect aligned 'Rows measured: 2' 'alignment: includes differently sized labels'
 reject aligned 'expected [0-9]+px' 'alignment: different label widths share a right edge'
+for variant in regular stack tight delay; do
+  run --url "file://$HERE/fixtures/workspace.html?$variant" --viewport 1016x505 --scope main --content ol --rows li --steps "$HERE/fixtures/workspace.steps.json" --out "$OUT" --label "$variant"
+done
+expect regular '385px .*76%' 'working area below header'
+expect regular '9 complete, 1 partial' 'clipped row counted separately'
+expect stack '856px within 1016px' 'nested content loses horizontal room'
+expect stack 'Page region main keeps 505px' 'outer panel measured independently'
+expect stack '205px .*41%' 'stacked headers reduce usable height'
+expect stack '5 complete, 1 partial' 'stacked headers reduce visible records'
+reject regular 'Overlap ' 'immediate visibility swap is clean'
+node - "$OUT" <<'NODE' || fail=1
+const assert = require("node:assert/strict");
+const read = name => require(process.argv[2] + "/" + name + ".json");
+assert.ok(read("tight").space.occupiedPercent > read("regular").space.occupiedPercent);
+console.log("ok   tighter rows increase content coverage");
+const observations = read("delay").transitions;
+assert.equal(observations.length, 2);
+for (const observation of observations) {
+  assert.ok(observation.signals.some(signal => signal.label.startsWith("Overlap ")));
+  assert.equal(observation.frames.at(-1).boxes[1].visible, false);
+  console.log("ok   collision before settling: " + observation.name);
+}
+NODE
 exit $fail
