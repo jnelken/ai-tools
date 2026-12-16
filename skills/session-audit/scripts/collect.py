@@ -39,6 +39,7 @@ class Turn:
     event: str
     path: Path
     line: int
+    replied_at: datetime = None
 
 
 def parse_timestamp(value):
@@ -103,6 +104,7 @@ def human_claude(row):
 def read_turns(source, path, start, until, errors):
     session, cwd = path.stem, ""
     preceding = ""
+    replied_at = None
     interactive = False
     with path.open(encoding="utf-8", errors="replace") as transcript:
         for line, raw in enumerate(transcript, 1):
@@ -139,6 +141,7 @@ def read_turns(source, path, start, until, errors):
             if not message:
                 continue
             if kind == "assistant":
+                replied_at = parse_timestamp(row.get("timestamp"))
                 preceding = (preceding + "\n" + message)[-12000:]
                 continue
             message = ATTACHMENT.sub("", message).strip()
@@ -147,8 +150,9 @@ def read_turns(source, path, start, until, errors):
             stamp = parse_timestamp(row.get("timestamp"))
             if stamp and start <= stamp < until:
                 yield Turn(source, session, stamp, cwd or "", message, preceding.strip(),
-                           event, path, line)
+                           event, path, line, replied_at)
             preceding = ""
+            replied_at = None
 
 
 @lru_cache(maxsize=None)
