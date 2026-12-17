@@ -18,7 +18,7 @@ agent-run --profile runtime/slackagent -- claude -p 'Your request'
 agent-run --profile runtime/text -- codex exec -m gpt-6.1-sol 'Return OK'
 ```
 
-Direct Claude/Codex starts (including desktop) receive a short global bootstrap instructing the model to run the resolver. This is model-mediated, not a pre-launch guarantee. The wrapper composes before launching. Desktop tool configuration is unchanged. A remote-control session can stay at a code root: resolve each target repository again before working there, and read local/nested repository instructions. Policies from another target confer no permissions on the current target. Begin new sessions after changing profile sources; existing prompts are not rewritten.
+Direct Claude/Codex starts (including desktop) receive a short global bootstrap instructing the model to run the resolver. This is model-mediated, not a pre-launch guarantee. The wrapper composes before launching. The bootstrap uses `resolve --brief`, which writes the profile to a private file under `~/.cache/agent-profiles/` and prints its path and line count. Read the full file, using consecutive ranges if the read tool caps output. Use `--text` when another program consumes the complete profile on stdout. A remote-control session can stay at a code root: resolve each target repository again before working there, and read local/nested repository instructions. Policies from another target confer no permissions on the current target. Begin new sessions after changing profile sources; existing prompts are not rewritten.
 
 The work profile's automatic `post-pr` workflow includes main-targeted internal-tools PRs: the review post precedes their existing merge-rollup queue. The skill and `pr-review-batch` automation own the gates and handoff.
 

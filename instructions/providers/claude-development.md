@@ -39,13 +39,13 @@ Once conversation context passes roughly 50% of the window, proactively recommen
 
 ## Parallelize with Subagents
 
-Whenever a task breaks into independent pieces, run them concurrently through the in-process Agent / Workflow tools (see below for forks and preset agents).
+Apply the machine’s placement rules first. Send heavy work to its designated agent host when one is configured. Run independent pieces concurrently through Agent or Workflow when in-process placement is appropriate.
 
 Independent means: no piece edits a file another piece touches, and no piece needs another's output as input. Research questions, isolated file/codebase lookups, per-repo or per-target checks (e.g. auditing several PRs, checking several services), and non-overlapping edits are common cases. Launch the independent remainder concurrently; sequence work with real dependencies.
 
 **Parallel is the default across repos, PRs and workspaces.** Work in different repos or worktrees (`/post-pr` runs, per-repo checks, sswt dispatches, reviews) goes out concurrently unless one piece needs another's output or edits the same files or state. A sequencing hint ("run the API one first") is a preference; flag any ordering risk, and serialize when explicitly required or when the dependency is real.
 
-An agent given its own worktree starts with no dependencies installed. Tell it to install them first (`mise exec -- pnpm install --frozen-lockfile` in woodrow/api), and never symlink another worktree's `node_modules`: pnpm will try to purge the shared copy.
+An agent on the agent host with a fresh worktree installs its own dependencies first (`mise exec -- pnpm install --frozen-lockfile` in woodrow/api). Keep `node_modules` in the same worktree because pnpm can purge a symlinked copy.
 
 For suitable in-process sub-work, default to `subagent_type: "fork"` when it does not need a fresh perspective and its raw tool output is not worth keeping in context. Forks inherit full conversation context and share the prompt cache. Use a fresh agent type (or explicit `model` override) when it needs a clean start or a different model.
 

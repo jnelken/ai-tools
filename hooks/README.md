@@ -465,7 +465,7 @@ Append to an existing `PreToolUse` array rather than replacing it.
 
 ## sswt-host-guard.sh
 
-A **PreToolUse hook on Bash** for the human-led work Mac (acts only when `hostname -s` is `jake1` and the machine profile is `work-mac`; a no-op everywhere else, so it is safe in the shared settings base). It blocks (exit 2) `superset workspaces create` / `ws create` that has no `--host`, including one that passes `--local`. The Superset CLI defaults to this machine, so the jake2-offload rule in `instructions/machine/` was being skipped by omission; requiring `--host` makes placement a deliberate choice: jake2's id by default, jake1's id when the agent decides jake1 is right. Quoted text is ignored; append `# sswt-host-ok` to bypass. Tests: `bash hooks/tests/sswt-host-guard.test.sh`.
+A **PreToolUse hook on Bash** in Claude and Codex. It runs on jake1 with the `work-mac` machine profile. Superset workspace creation requires `--host`. A literal jake2 host ID requires a sample younger than 120 seconds and checks for a memory hold. A fresh unknown sample passes with a warning. An agent workspace on jake1 gets a live local pressure check. Append `# sswt-host-ok` as a shell comment to bypass. Run `bash hooks/tests/sswt-host-guard.test.sh` for the policy tests.
 
 Wiring (dotfiles `claude/settings.base.json`, a `PreToolUse` entry with matcher `Bash`):
 
@@ -515,3 +515,16 @@ Native SessionEnd depends on Claude invoking its hook; SIGKILL or power loss can
 record a finish. Supervised sessions can log normal termination/timeouts, but also
 cannot survive SIGKILL of the supervisor. Other machines pick up hooks on their next
 install/sync; external launchers that disable hooks must use `claude-session`.
+
+## fanout-host-guard.py
+
+A **PreToolUse hook** for Claude Agent and Workflow and Codex agent spawns. It checks local memory on jake1 under the `work-mac` profile. Warning or critical macOS pressure, or 90% used, holds all new local agents. Heavy roles and briefs get jake2 dispatch instructions. Read-only roles still receive the local pressure check. For an approved heavy local launch with headroom, put `fanout-local-ok: <reason>` on its own line in a readable brief. A Codex brief can arrive encrypted. The guard allows explicit read-only roles with headroom and sends other opaque requests to jake2. The check fails open on errors or after 4.5 seconds.
+
+Claude loads the hook from dotfiles’ rendered settings. Codex reads the two PreToolUse registrations from its merged `hooks.json`. Review and trust the new entries in `/hooks` in a fresh Codex session. The installed CLI’s spawn hook name is `collaborationspawn_agent`; the matcher also handles `spawn_agent`. Run `bash hooks/tests/fanout-host-guard.test.sh`.
+
+### Memory probe
+
+- `host-mem check --host local` samples the current Mac. `--host jake2` samples the agent host over a throwaway Superset terminal. A desktop-attached host closes the probe by pane. A headless host disposes the terminal directly.
+- `host-mem check --host jake2 --json` prints the dispatch reading. Each check saves its latest reading to `~/.claude/state/host-mem/<host>.json`, including the percentage used, free GiB, pressure, hold and slot count. A failed sample records an unknown verdict and exits successfully.
+- `host-mem wait --host jake2 --below 80 --interval 120 --timeout 30m` polls for a measured recovery, exiting 3 on timeout. Run it under a Monitor if jake2 is held.
+- Defaults are `HOST_MEM_HOLD=90`, `HOST_MEM_RESUME=80`, `HOST_MEM_LOCAL_HOLD=90`, `HOST_MEM_AGENT_GB=4`, and `HOST_MEM_RESERVE_GB=4`. Slots round down after reserving free memory. Tests can set `HOST_MEM_FAKE_USED` to a percentage or `@<path>` to read an updated percentage at each sample.

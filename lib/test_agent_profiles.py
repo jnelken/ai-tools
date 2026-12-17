@@ -21,6 +21,29 @@ class Profiles(unittest.TestCase):
         r=self.base/('repo '+owner);r.mkdir();subprocess.run(['git','init','-q',str(r)],check=True)
         subprocess.run(['git','-C',str(r),'remote','add','origin',f'git@github.com:{owner}/example.git'],check=True)
         return r
+    def test_brief_points_to_complete_profile_and_keeps_text_mode(self):
+        repo = self.repo('Concentro-Inc')
+        env = dict(os.environ, AGENT_MACHINE='work-mac',
+                   AGENT_PROFILE_CONFIG=str(self.base / 'absent.json'))
+        command = [str(p.ROOT / 'bin/agent-profile'), 'resolve', '--harness', 'claude',
+                   '--target', str(repo)]
+        brief = subprocess.check_output([*command, '--brief'], env=env, text=True)
+        full = subprocess.check_output([*command, '--text'], env=env, text=True)
+        path = self.home / '.cache/agent-profiles/development-work-work-mac-claude.md'
+        self.assertEqual(path.read_text(encoding='utf-8') + '\n', full)
+        self.assertTrue(len(brief.splitlines()) < 40)
+        line_count = len(path.read_text(encoding='utf-8').splitlines())
+        self.assertIn(f'File: {path} ({line_count} lines)', brief)
+        self.assertIn('Read this file in full', brief)
+        self.assertIn('machine/work-mac.md', brief)
+        self.assertIn('Offload agent work to jake2', full)
+        self.assertNotIn('Offload agent work to jake2', brief)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        path.write_text('obsolete')
+        subprocess.check_output([*command, '--brief'], env=env, text=True)
+        self.assertEqual(path.read_text(encoding='utf-8') + '\n', full)
+        self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_code_root(self):
         root=self.home/'code';root.mkdir()
         self.assertEqual(p.classify(root,{})[0],'work')

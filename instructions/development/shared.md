@@ -8,6 +8,8 @@ At completion, report the verified outcome, any remaining gate, and the direct l
 
 ## Fan out each ask
 
+Apply the machine’s placement rules first. Send heavy work to its designated agent host when one is configured.
+
 Jake (2026-12-15): "fan out subagents for each ask I give you." Treat every request that changes something as its own unit of work and start a background subagent for it (a `fork` when it needs this conversation's context, otherwise a fresh agent with a self-contained brief) instead of doing it inline, so several asks run in parallel and the main session stays free for the next message. Start each agent the moment its ask arrives ("as I give them"), including a message that lands while another task is running; never queue asks to batch them. A message with several asks gets one agent each. Give every agent explicit file ownership and tell it not to commit or deploy; asks that must edit the same files go to one agent or run in sequence, never concurrently. The main session triages, relays the results, then does the single commit, push and deploy. Answer direct questions inline, and do a one-line change inline when starting an agent would take longer than the edit.
 
 ## Standing rules go in instructions, not memory

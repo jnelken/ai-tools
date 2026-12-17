@@ -723,10 +723,10 @@ section_hooks() {
   wire_claude_weekly_guard_hooks
   wire_agent_budget_hooks
   local entry
-  for entry in agent-budget fanout; do
+  for entry in agent-budget fanout host-mem; do
     [ -f "$SRC_ROOT/bin/$entry" ] || continue
     mkdir -p "$HOME/.local/bin"
-    link_one "$SRC_ROOT/bin/$entry" "$HOME/.local/bin/$entry" "budget CLI"
+    link_one "$SRC_ROOT/bin/$entry" "$HOME/.local/bin/$entry" "agent CLI"
   done
 
   # Diff symlinked hook scripts against settings.json to flag ones that are

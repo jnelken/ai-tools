@@ -4,8 +4,10 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
+import tempfile
 
 from personal_code_dir import code_dir
 
@@ -215,6 +217,31 @@ def runtime_args(result, harness, args, config):
     return ['exec', '--ignore-user-config', '--ignore-rules', '--strict-config', *clean,
             *overrides(values), *(['--', *prompt] if prompt else [])]
 
+def write_brief(result, harness):
+    cache = Path.home() / '.cache' / 'agent-profiles'
+    cache.mkdir(parents=True, exist_ok=True)
+    profile = result['profile'].replace('/', '-')
+    machine = result['machine'] or 'none'
+    destination = cache / f'{profile}-{machine}-{harness}.md'
+    instructions = result['instructions']
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=cache, delete=False) as temporary:
+        temporary_path = Path(temporary.name)
+        try:
+            temporary.write(instructions)
+            temporary.close()
+            temporary_path.replace(destination)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+    print(f"Profile: {result['profile']} ({harness})")
+    print(f'Machine: {machine} ({socket.gethostname()})')
+    print(f'File: {destination} ({len(instructions.splitlines())} lines)')
+    print('Sources: ' + ', '.join(str(Path(source).relative_to(ROOT / 'instructions'))
+                                 for source in result['sources']))
+    print('Read this file in full with your file-read tool before substantive work. '
+          'If the tool limits output, read consecutive sections through the final line. '
+          'Do not pipe, grep or truncate it.')
+
+
 def main():
     # Windows consoles default to a legacy code page that can't print the status glyphs.
     sys.stdout.reconfigure(encoding='utf-8'); sys.stderr.reconfigure(encoding='utf-8')
@@ -223,8 +250,10 @@ def main():
     parser.add_argument('--profile', default=os.environ.get('AGENT_PROFILE','development/auto'))
     parser.add_argument('--target', default=os.getcwd())
     parser.add_argument('--harness', choices=['claude','codex'])
-    parser.add_argument('--text', action='store_true')
-    parser.add_argument('--explain', action='store_true')
+    output=parser.add_mutually_exclusive_group()
+    output.add_argument('--text', action='store_true')
+    output.add_argument('--explain', action='store_true')
+    output.add_argument('--brief', action='store_true', help='write the full profile to a cache file and print its path')
     argv=sys.argv[1:]
     split=argv.index('--') if '--' in argv else len(argv)
     args=parser.parse_args(argv[:split]); command=argv[split+1:]
@@ -236,7 +265,8 @@ def main():
         target=path(args.target)
         result=resolve(args.profile,target,harness,config)
         if args.command=='resolve':
-            if args.text: print(result['instructions'])
+            if args.brief: write_brief(result, harness)
+            elif args.text: print(result['instructions'])
             else:
                 del result['instructions'];result['config_file']=str(config_path)
                 result['optional_runtime_mcp_files']=config.get('runtime',{}).get(harness,{}).get('mcp_files',[])
