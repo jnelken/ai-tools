@@ -234,22 +234,11 @@ provider, or launch implementation. Test with fake providers:
 
 ### Slack summary
 
-Each completed run posts one line — outcome · repo · duration, plus the cadence when backed off —
-to `$ADVANCE_ROADMAP_SLACK_WEBHOOK`, falling back to `$SLACK_CCUSAGE_WEBHOOK_URL`. With neither
-set the step is a silent no-op, and a failed post never fails the run.
-
-**Where the webhook goes:** `~/.claude/automations/secrets.env`, sourced by `run.sh`.
-
-```bash
-install -m 600 /dev/null ~/.claude/automations/secrets.env
-echo 'export ADVANCE_ROADMAP_SLACK_WEBHOOK="https://hooks.slack.com/services/..."' \
-  >> ~/.claude/automations/secrets.env
-```
-
-Not the plist — that's committed to this repo, and a webhook URL is a credential. Not `~/.zshrc`
-either: launchd hands a scheduled job a bare environment and never reads a login shell's rc files,
-which is why this file exists at all. It sits outside the repo, so there's nothing to gitignore.
-Skipped runs never reach the Slack step, so only completed runs post.
+Advance-roadmap is personal only. Run and batch summaries go through the personal
+Slackagent in the Forest Fam Slack workspace. If the sender or destination cannot
+be verified, delivery is skipped and the run outcome stays available locally.
+Work Slack accounts, Sparky, and incoming webhooks are ineligible for roadmap
+notifications, including failure and fallback notices.
 
 ### Orchestrator / worker split
 

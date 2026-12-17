@@ -11,13 +11,27 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/advance-roadmap-record-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 ROOT="$TMP/root"; SKILLS="$TMP/skills"; BIN="$TMP/bin"
-mkdir -p "$ROOT/lib" "$SKILLS" "$BIN" "$TMP/code/demo"
+mkdir -p "$ROOT/lib" "$SKILLS" "$BIN" "$TMP/code/demo" "$TMP/home"
 git init -q "$TMP/code/demo"
 git -C "$TMP/code/demo" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m base
 git -C "$TMP/code/demo" update-ref refs/remotes/origin/main HEAD
 cp "$HERE/run.sh" "$HERE/worker.sh" "$ROOT/"
 cp "$HERE/lib/workqueue.py" "$HERE/lib/runrecord.py" "$HERE/lib/tokens.py" "$HERE/lib/workspaces.py" "$HERE/lib/models.sh" "$ROOT/lib/"
-cp "$HERE/lib/post_run_summary.mjs" "$HERE/lib/notification_policy.py" "$ROOT/lib/"
+cp "$HERE/lib/"{post_run_summary.mjs,post_failure_alert.mjs,personal_slack.mjs,notification_policy.py} "$ROOT/lib/"
+# The production launcher sets its own PATH. Inject test transports only in its temporary copy.
+ln -s "$(node -p 'process.execPath')" "$BIN/node"
+python3 - "$ROOT/run.sh" "$BIN" <<'PY'
+from pathlib import Path
+import sys
+launcher = Path(sys.argv[1])
+launcher.write_text(launcher.read_text().replace('export PATH="', f'export PATH="{sys.argv[2]}:', 1))
+PY
+cat > "$BIN/curl" <<'SH'
+#!/bin/zsh
+print 'unexpected curl invocation' >> "$TEST_CURL_CALLS"
+exit 1
+SH
+chmod +x "$BIN/curl"
 # This suite exercises records, not plan reuse; each fake orchestrator result is independent.
 print -r -- 'raise SystemExit(0)' > "$ROOT/lib/pendingplan.py"
 . "$ROOT/lib/models.sh"
@@ -129,7 +143,10 @@ chmod +x "$BIN/preflight"
 grep -q '^(raw JSON, no fence) to: ' "$ROOT/worker.sh" || { echo "FAIL: prompt format changed"; exit 1; }
 
 run() {
-  env -u SLACK_CCUSAGE_WEBHOOK_URL -u ADVANCE_ROADMAP_SLACK_WEBHOOK \
+  env -u ADVANCE_ROADMAP_SLACK_CHANNEL -u NODE_OPTIONS -u NODE_PATH \
+    SLACK_CCUSAGE_WEBHOOK_URL='data:text/plain,unused' ADVANCE_ROADMAP_SLACK_WEBHOOK='data:text/plain,unused' \
+    TEST_CURL_CALLS="$TMP/curl-calls" \
+    HOME="$TMP/home" \
     ADVANCE_ROADMAP_SLACKAGENT_DIR="${TEST_SLACKAGENT_DIR:-$TMP/no-slackagent}" PERSONAL_CODE_DIR="$TMP/code" DOTFILES_PERSONAL_MACHINE=1 \
     ADVANCE_ROADMAP_ROOT="$ROOT" ADVANCE_ROADMAP_SKILL_DIR="$SKILLS" ADVANCE_ROADMAP_CONDUCTOR_DIR="$SKILLS" \
     ADVANCE_ROADMAP_SECRETS=/dev/null ADVANCE_ROADMAP_NOTIFY=0 \
@@ -289,22 +306,15 @@ check "echoed example fence is not a result" "$(last worker_result_source)" None
 check "echoed example does not ship"         "$(last outcome)" incomplete
 
 # Continuous quota skips also post exactly once; the fake Slack module records locally.
-mock_slack="$TMP/slackagent"
-mkdir -p "$mock_slack/scripts" "$mock_slack/src" "$mock_slack/node_modules/dotenv" "$mock_slack/node_modules/@slack/web-api"
-print '{"type":"module"}' > "$mock_slack/package.json"
-touch "$mock_slack/scripts/post-roadmap-summary.mjs"
-print 'exports.config = () => ({});' > "$mock_slack/node_modules/dotenv/index.js"
-print 'exports.WebClient = class {};' > "$mock_slack/node_modules/@slack/web-api/index.js"
-cat > "$mock_slack/src/roadmap-summary.js" <<'JS'
-import {readFileSync, appendFileSync} from 'node:fs';
-export const DEFAULT_ROADMAP_CHANNEL = '#eng';
-export const loadRunRecord = (path, stamp) => readFileSync(path, 'utf8').trim().split('\n').map(JSON.parse).find(r => r.stamp === stamp);
-export const postRoadmapSummary = async ({record}) => appendFileSync(process.env.TEST_POSTS, record.outcome + '\n');
-JS
-TEST_SLACKAGENT_DIR="$mock_slack" TEST_POSTS="$TMP/slack-posts" SLACK_BOT_TOKEN=test \
+python3 "$HERE/tests/slack_fixture.py" "$TMP"
+TEST_SLACKAGENT_DIR="$TMP/slackagent" TEST_SLACK_POSTS="$TMP/slack-posts.jsonl" \
   ADVANCE_ROADMAP_CONTINUOUS=1 ADVANCE_ROADMAP_BATCH_PID=$$ ADVANCE_ROADMAP_LANE=1 \
   FAKE_NO_PLANNER=1 run good file
-check "continuous quota skip sends one run summary" "$(cat "$TMP/slack-posts")" skipped-quota
+check "continuous quota skip sends one run summary" "$(jq -rs 'map(.text) | join(",")' "$TMP/slack-posts.jsonl")" skipped-quota
+TEST_SLACKAGENT_DIR="$TMP/slackagent" TEST_SLACK_POSTS="$TMP/slack-posts.jsonl" \
+  TEST_SLACK_AUTH='{"team_id":"T05C2KYHTDL"}' run good file
+check "standalone run with mismatched bot workspace sends nothing" "$(wc -l < "$TMP/slack-posts.jsonl" | tr -d ' ')" 1
+[ ! -e "$TMP/curl-calls" ] || { echo "FAIL: attempted webhook fallback"; exit 1; }
 ADVANCE_ROADMAP_CONTINUOUS=1 run noitem bookkeeping
 check "continuous no-item result runs one bookkeeping worker" "$(last worker)" cursor
 check "continuous no-item remains a scheduling result" "$(last outcome)" blocked-no-item

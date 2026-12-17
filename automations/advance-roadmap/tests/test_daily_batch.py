@@ -9,10 +9,12 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from datetime import datetime
 from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
+from slack_fixture import fake_slack
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
@@ -179,7 +181,9 @@ class DailyBatchTest(unittest.TestCase):
             identity=hashlib.sha256(b'no-subscription').hexdigest(), attempted_at=now+3600,
             observed_at=now, source='oauth_usage', windows={
                 'five_hour': {'used_percentage': 0}, 'seven_day': {'used_percentage': 0}})))
-        self.env = {**os.environ, 'HOME': str(self.root),
+        isolated_env = {key: value for key, value in os.environ.items()
+                        if not key.startswith(('ADVANCE_ROADMAP_', 'SLACK_', 'TEST_SLACK_', 'SUPERSET_', 'NODE_'))}
+        self.env = {**isolated_env, **fake_slack(self.root), 'HOME': str(self.root),
                     'AGENT_BUDGET_CLAUDE_HOME': str(self.root / '.claude'),
                     'ADVANCE_ROADMAP_CODEX_SESSIONS': str(self.root / '.codex/sessions'),
                     'ADVANCE_ROADMAP_USAGE_PROBES': '0', 'ANTHROPIC_API_KEY': 'test-disable-oauth',
@@ -191,6 +195,10 @@ class DailyBatchTest(unittest.TestCase):
                     'FAKE_PYTHON': sys.executable, 'PYTHONDONTWRITEBYTECODE': '1',
                     'ADVANCE_ROADMAP_THREADS_PER_REPO': '1', 'ADVANCE_ROADMAP_BATCH_SUMMARY': '0',
                     'ADVANCE_ROADMAP_THREAD_RELEASE_GAP_S': '0'}
+        isolation = ExitStack()
+        self.addCleanup(isolation.close)
+        isolation.enter_context(patch.dict(os.environ, self.env, clear=True))
+        isolation.enter_context(patch('urllib.request.urlopen', side_effect=AssertionError('unexpected HTTP delivery')))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -864,7 +872,6 @@ PYTHON
         self.run_batch()
         state = self.state()
         self.assertEqual(state['budget']['held'][0]['repo'], 'a')
-        self.assertIn('Budget hold: a:', daily_batch.quota_line(state))
         self.assertEqual(state['budget']['providers']['codex']['reserved_pct'], 0)
         self.assertIn('headroom', state['budget']['providers']['codex']['windows']['five_hour'])
         leases = json.loads((self.root / '.claude/state/agent-budget/leases.json').read_text())
@@ -1141,7 +1148,6 @@ raise SystemExit(daily_batch.main())
         self.assertEqual([i['outcome'] for i in state['queue']], ['skipped-quota', 'skipped-quota'])
         self.assertEqual([(q['provider'], q['role'], sorted(q['repos']), q['reset_epoch'])
                           for q in state['quota_paused']], [('cursor', 'worker', ['a', 'b'], 1792000000)])
-        self.assertIn('cursor out of quota for 2 repo(s)', daily_batch.quota_line(state))
 
     def test_lanes_gated_by_an_earlier_planner_limit_are_in_the_quota_summary(self):
         for name in 'abc':
@@ -1177,9 +1183,6 @@ raise SystemExit(daily_batch.main())
         summary = daily_batch.quota_paused(state)
         self.assertEqual([(q['provider'], q['repos'], q['reset_at'], q['cause']) for q in summary],
                          [('cursor', ['a'], 'r500', 'auto pool 96%'), ('codex', ['a'], 'r100', 'usage limit')])
-        self.assertEqual(daily_batch.quota_line({'quota_paused': summary}),
-                         'cursor out of quota for 1 repo(s), resets r500; '
-                         'codex out of quota for 1 repo(s), resets r100.')
 
     def test_failed_planner_does_not_hold_barrier(self):
         for name in 'ab':
@@ -1323,16 +1326,7 @@ raise SystemExit(daily_batch.main())
     def test_one_summary_after_every_thread_has_stopped(self):
         if not shutil.which('node'):
             self.skipTest('node is not installed')
-        slack = self.root / 'slackagent'
-        (slack / 'scripts').mkdir(parents=True)
-        (slack / 'scripts/post-roadmap-summary.mjs').write_text(
-            "import { appendFileSync, readFileSync } from 'node:fs';\n"
-            "const i = process.argv.indexOf('--batch');\n"
-            "const state = JSON.parse(readFileSync(process.argv[i + 1], 'utf8'));\n"
-            f"appendFileSync({json.dumps(str(self.root / 'slack-posts.jsonl'))}, "
-            "JSON.stringify({time: Date.now() / 1000, phase: state.phase, lanes: state.queue.length}) + '\\n');\n")
-        events = self.threaded(FAKE_VERDICT='approve', ADVANCE_ROADMAP_BATCH_SUMMARY='1',
-                               ADVANCE_ROADMAP_SLACKAGENT_DIR=str(slack))
+        events = self.threaded(FAKE_VERDICT='approve', ADVANCE_ROADMAP_BATCH_SUMMARY='1')
         posts = [json.loads(line) for line in (self.root / 'slack-posts.jsonl').read_text().splitlines()]
         self.assertEqual(len(posts), 1)
         self.assertEqual((posts[0]['phase'], posts[0]['lanes']), ('done', 2))
@@ -1342,39 +1336,39 @@ raise SystemExit(daily_batch.main())
     def test_bot_summary_does_not_append_context_after_the_bulletin(self):
         if not shutil.which('node'):
             self.skipTest('node is not installed')
-        slack = self.root / 'slackagent'
-        (slack / 'scripts').mkdir(parents=True)
-        posts = self.root / 'bot-posts.jsonl'
-        (slack / 'scripts/post-roadmap-summary.mjs').write_text(
-            "import { appendFileSync } from 'node:fs';\n"
-            f"appendFileSync({json.dumps(str(posts))}, JSON.stringify({{text:'Batch summary'}})+'\\n');\n")
         directory = self.root / 'summary'
         directory.mkdir()
         (directory / 'batch.json').write_text(json.dumps({'queue': [],
             'review_fallback': 'review fallback: cross-provider (cursor gated until reset)', 'budget': {
             'held': [{'repo':'a', 'reason':'shared headroom'}]}}))
-        with patch.object(daily_batch, 'ROOT', self.root), patch.object(
-                daily_batch, 'slackagent_script', return_value=slack / 'scripts/post-roadmap-summary.mjs'):
+        with patch.object(daily_batch, 'ROOT', self.root):
             self.assertTrue(daily_batch.post_slack_summary(directory))
-        records = [json.loads(line) for line in posts.read_text().splitlines()]
+        records = [json.loads(line) for line in (self.root / 'slack-posts.jsonl').read_text().splitlines()]
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]['text'], 'Batch summary')
-        self.assertIn('review fallback: cross-provider (cursor gated until reset)',
-                      daily_batch.quota_line(json.loads((directory / 'batch.json').read_text())))
 
     def test_failed_summary_never_fails_the_batch(self):
         if not shutil.which('node'):
             self.skipTest('node is not installed')
-        slack = self.root / 'slackagent'
-        (slack / 'scripts').mkdir(parents=True)
-        (slack / 'scripts/post-roadmap-summary.mjs').write_text("process.exit(3);\n")
         self.repo('a')
-        self.env.update({'ADVANCE_ROADMAP_BATCH_SUMMARY': '1', 'ADVANCE_ROADMAP_SLACKAGENT_DIR': str(slack),
-                         'ADVANCE_ROADMAP_SLACK_WEBHOOK': '', 'SLACK_CCUSAGE_WEBHOOK_URL': '',
-                         'ADVANCE_ROADMAP_SECRETS': str(self.root / 'none.env')})
+        self.env.update({'ADVANCE_ROADMAP_BATCH_SUMMARY': '1', 'TEST_SLACK_FAIL': '1',
+                         'SLACK_CCUSAGE_WEBHOOK_URL': 'data:text/plain,unused',
+                         'ADVANCE_ROADMAP_SLACK_WEBHOOK': 'data:text/plain,unused'})
         self.run_batch()
         self.assertFalse(self.state()['summary_posted'])
         self.assertEqual(self.state()['phase'], 'done')
+        self.assertFalse((self.root / 'slack-posts.jsonl').exists())
+
+    def test_preflight_failure_uses_the_verified_batch_transport(self):
+        if not shutil.which('node'):
+            self.skipTest('node is not installed')
+        with patch.object(daily_batch, 'ROOT', self.root), patch.dict(
+                os.environ, {'ADVANCE_ROADMAP_BATCH_SUMMARY': '1', 'SLACK_CCUSAGE_WEBHOOK_URL': 'data:text/plain,unused'}):
+            self.assertTrue(daily_batch.notify_preflight_failure('2026-12-17', 'fake failure'))
+            with patch.dict(os.environ, {'TEST_SLACK_AUTH': '{"url":"https://concentro.slack.com/","team_id":"T05C2KYHTDL"}'}):
+                self.assertFalse(daily_batch.notify_preflight_failure('2026-12-17', 'fake failure'))
+        posts = [json.loads(line) for line in (self.root / 'slack-posts.jsonl').read_text().splitlines()]
+        self.assertEqual([(post['phase'], post['channel']) for post in posts], [('failed', 'CFIXTURE')])
 
     def fake_followup(self):
         (self.root / 'followup.py').write_text(

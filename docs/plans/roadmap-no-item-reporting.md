@@ -3,7 +3,7 @@
 > **Machines:** personal — advance-roadmap and Slackagent run only on personal machines
 
 ## Status
-Reconciled with newer main: preserve its static redacted webhook fallback. The separate Slackagent checkout is unavailable on this machine, so its rendering was not exercised.
+No-item reporting uses the personal Slackagent in Forest Fam. The webhook fallback was retired after it delivered a test notice to Concentro on 2026-12-17.
 
 ## Decisions
 - Preserve the existing outcome token for consumers; add a scoped backlog assessment to the run record.
@@ -13,7 +13,7 @@ Reconciled with newer main: preserve its static redacted webhook fallback. The s
 - The Nov 18 investigation found excluded DEV-276 and DEV-227's unshipped DEV-223 prerequisite despite unfinished tickets remaining.
 
 ## Open threads
-- [x] Preserve the snapshot-based assessment and planner reasons in the run record for Slackagent; retain the static webhook fallback's redaction boundary.
+- [x] Preserve the snapshot-based assessment and planner reasons in the run record for Slackagent.
 - [x] Verify complete, incomplete, empty, and unavailable snapshots and the second-thread path with focused tests. The existing batch suite requires Unix `fcntl` and cannot run on Windows.
 
 ## Approach

@@ -1388,82 +1388,35 @@ def quota_paused(state):
     return list(out.values())
 
 
-def quota_line(state):
-    parts = [f'{q["provider"] or "?"} out of quota for {len(q["repos"])} repo(s)'
-             + (f', resets {q["reset_at"]}' if q.get("reset_at") else "")
-             for q in state.get("quota_paused") or []]
-    text = ("; ".join(parts) + ".") if parts else ""
-    return "\n".join(filter(None, (state.get("review_fallback"), text, budget_hold_line(state))))
-
-
-def budget_hold_line(state):
-    held = (state.get("budget") or {}).get("held") or []
-    return ("Budget hold: " + "; ".join(f'{i["repo"]}: {i["reason"]}' for i in held) + ".") if held else ""
-
-
 def slackagent_script():
-    code = shared.code_dir() or ""
-    base = Path(os.environ.get("ADVANCE_ROADMAP_SLACKAGENT_DIR", str(Path(code) / "slackagent")))
+    configured = os.environ.get("ADVANCE_ROADMAP_SLACKAGENT_DIR")
+    code = shared.code_dir() if not configured else None
+    if not configured and not code:
+        return None
+    base = Path(configured) if configured else Path(code) / "slackagent"
     return base / "scripts" / "post-roadmap-summary.mjs"
 
 
-def webhook_url():
-    url = os.environ.get("ADVANCE_ROADMAP_SLACK_WEBHOOK") or os.environ.get("SLACK_CCUSAGE_WEBHOOK_URL")
-    if url:
-        return url
-    secrets = Path(os.environ.get("ADVANCE_ROADMAP_SECRETS", str(Path.home() / ".claude/automations/secrets.env")))
-    try:
-        for line in secrets.read_text().splitlines():
-            match = re.match(r"\s*(?:export\s+)?(ADVANCE_ROADMAP_SLACK_WEBHOOK|SLACK_CCUSAGE_WEBHOOK_URL)=(.*)", line)
-            if match:
-                return match.group(2).strip().strip("'\"")
-    except OSError:
-        pass
-    return ""
-
-
 def post_slack_summary(directory):
-    """Post one summary for the whole batch through slackagent; webhook text if that fails."""
+    """Send the batch summary through the verified personal Slackagent client."""
     script = slackagent_script()
     node = shutil.which("node")
-    args = ["--batch", str(directory / "batch.json"), "--runs", str(ROOT / "runs.jsonl")]
-    text = ""
-    command = [node, str(script)]
-    if node and script.exists():
-        try:
-            done = subprocess.run([*command, *args], capture_output=True, text=True,
-                                  timeout=120, stdin=subprocess.DEVNULL)
-            if done.returncode == 0:
-                shared.log("posted the batch summary to Slack")
-                return True
-            shared.log(f"slackagent batch post failed: {(done.stderr or done.stdout).strip()[-300:]}")
-            dry = subprocess.run([*command, *args, "--dry-run"], capture_output=True, text=True,
-                                 timeout=60, stdin=subprocess.DEVNULL)
-            text = dry.stdout.strip() if dry.returncode == 0 else ""
-        except (OSError, subprocess.TimeoutExpired) as error:
-            shared.log(f"slackagent batch post could not run: {error}")
-    else:
-        shared.log("no slackagent post script; batch summary not posted through slackagent")
-    url = webhook_url()
-    if not url:
+    if not node or not script or not script.is_file():
+        shared.log("Slackagent unavailable; batch summary not posted")
         return False
-    state = shared.read_json(directory / 'batch.json') or {}
-    if not text:
-        from slack_fallback import notice
-        text = notice(f'advance-roadmap · Batch {state.get("date")}',
-                      f'Status: {state.get("phase") or "unknown"}.', quota_line(state))
-    if state.get("followups_line") and state["followups_line"] not in text:
-        text = f'{text} {state["followups_line"]}'
+    command = [node, str(shared.HERE / "lib/post_batch_summary.mjs"), "--script", str(script),
+               "--batch", str(directory / "batch.json"), "--runs", str(ROOT / "runs.jsonl")]
     try:
-        import urllib.request
-        request = urllib.request.Request(url, data=json.dumps({"text": text}).encode(),
-                                         headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=15):
-            shared.log("posted the batch summary through the webhook")
-            return True
-    except Exception as error:  # a Slack outage must never fail the batch
-        shared.log(f"webhook batch post failed: {error}")
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        shared.log("Slackagent batch summary could not run or timed out")
         return False
+    if done.returncode:
+        detail = next((line for line in done.stderr.splitlines() if line.startswith("Error: Roadmap Slack")), "")
+        shared.log(f"Slackagent batch post failed: {detail}" if detail else "Slackagent batch post failed")
+        return False
+    shared.log("posted the batch summary to personal Slack")
+    return True
 
 
 def main():

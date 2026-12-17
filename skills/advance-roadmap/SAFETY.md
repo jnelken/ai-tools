@@ -8,6 +8,18 @@ commit, merge, or push (see WORKER.md).
 
 ## Hard safety rules (never violate)
 
+- **Slack delivery stays inside Forest Fam.** Run summaries, batch bulletins, preflight
+  failures, and run alerts use the verified personal Slackagent client. Read the bot
+  token and `SLACK_BOT_USER_ID` from the dedicated personal Slackagent `.env`.
+  Slack's `auth.test` must confirm the pinned workspace `T7V0LG7LN`, the exact
+  `https://forest-fam.slack.com/` URL, and the configured bot user. Refuse Sparky.
+  Resolve the default `#eng` or configured channel to a channel ID. Before posting,
+  joining, or updating, verify that it belongs to Forest Fam and has no active or pending
+  Slack Connect share. The installed bot needs `chat:write` and `channels:read` for public
+  channels or `groups:read` for private channels. Joining a public channel uses `channels:join`.
+  Missing credentials, scopes, or verification leave the result in
+  local records and logs. Agents must never send these notifications themselves or use
+  incoming webhooks as a fallback.
 - **Personal repos only.** Run `git -C <repo> remote get-url origin` and require the owner to be
   `jnelken`. `ROADMAP.md` is a personal-repo convention; Concentro repos (`woodrow`, `api`,
   `folio-platform`, anything under `Concentro-Inc`) track direction in Linear and must NEVER be
