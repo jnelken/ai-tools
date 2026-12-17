@@ -10,7 +10,8 @@ to their parent. Example for a table:
 ```
 
 Compare populated peers or base and proposed versions using identical data,
-scroll position and viewport. In Woodrow repeat at 1270x630 and 1016x505.
+scroll position and viewport. In Woodrow use the declared evidence viewport
+of 1270×630 at scale 1.5 and repeat at the required 1016×505 size.
 Apply the existing 65% page-height floor to the active panel or main region
 covered by Woodrow's ThinkPad smoke spec. Then report where work starts, how
 many complete rows remain, and which header, banner or footer consumed space.

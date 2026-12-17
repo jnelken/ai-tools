@@ -6,7 +6,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$(mktemp -d)"
 LOCK="${AI_TOOLS_HOME:-$HOME/.ai-tools}/bin/playwright-lock"
-run() { "$LOCK" run --label ui-hygiene-check -- node "$HERE/style-census.mjs" "$@" >/dev/null 2>"$OUT/err" || { echo "FAIL: census could not run: $(cat "$OUT/err")"; exit 2; }; }
+run() { "$LOCK" run --label ui-hygiene-check -- node "$HERE/style-census.mjs" --viewport 1440x900 "$@" >/dev/null 2>"$OUT/err" || { echo "FAIL: census could not run: $(cat "$OUT/err")"; exit 2; }; }
 fail=0
 expect() { # file, pattern, description
   if grep -qE "$2" "$OUT/$1.md"; then echo "ok   $3"; else echo "FAIL $3"; fail=1; fi

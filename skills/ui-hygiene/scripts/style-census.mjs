@@ -10,6 +10,11 @@
 //        [--storage-state state.json] [--save-storage-state state.json]
 //        [--content <css>] [--rows <css>] [--viewport 1440x900] [--out <dir>] [--label <name>]
 //
+// Viewport (CSS pixels): an explicit --viewport wins; otherwise the width and
+// height of the target repo's declared "UI evidence viewport" (AGENTS.md or
+// CLAUDE.md of the current directory's repo, see ui-evidence-viewport.mjs);
+// otherwise 1440x900. A declared scale sets the browser's device pixel ratio.
+//
 // steps.json is an array run in order before measuring, e.g.
 //   [{"goto": "https://host/login"},
 //    {"fill": ["input[type=email]", "user@example.com"]},
@@ -35,6 +40,7 @@
 // Exit code: 0 measured (outliers or not), 2 could not measure.
 
 import { workingSpace } from "./working-space.mjs";
+import { resolveEvidenceViewport } from "./ui-evidence-viewport.mjs";
 import { beginObservation, summarizeTransition } from "./transitions.mjs";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -471,7 +477,8 @@ function analyse(groups) {
 }
 
 function toMarkdown(label, url, findings, census, groupCount, lenses) {
-  const lines = [`# Style census: ${label}`, "", `URL: ${url}`, "", `Sibling groups measured: ${groupCount}`, ""];
+  const { viewport } = lenses;
+  const lines = [`# Style census: ${label}`, "", `URL: ${url}`, "", `Viewport: ${viewport.width}x${viewport.height} CSS px at scale ${viewport.scale} (${viewport.source})`, "", `Sibling groups measured: ${groupCount}`, ""];
   lines.push("## Sibling groups with differences", "");
   if (!findings.length) lines.push("None: every measured group is uniform.", "");
   for (const finding of findings) {
@@ -552,6 +559,25 @@ function toMarkdown(label, url, findings, census, groupCount, lenses) {
   return lines.join("\n");
 }
 
+function chooseViewport(args) {
+  if (args.viewport !== undefined) {
+    const match = /^(\d+)[x×](\d+)$/.exec(String(args.viewport));
+    const width = Number(match?.[1]);
+    const height = Number(match?.[2]);
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+      console.error("style-census: --viewport expects positive dimensions in WxH format");
+      process.exit(2);
+    }
+    return { width, height, scale: 1, source: "--viewport" };
+  }
+  const declared = resolveEvidenceViewport();
+  if (declared.declared) {
+    const { width, height, scale, source } = declared;
+    return { width, height, scale, source: `declared in ${source}` };
+  }
+  return { width: 1440, height: 900, scale: 1, source: "default" };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.url) {
@@ -559,7 +585,9 @@ async function main() {
     process.exit(2);
   }
   const { chromium } = loadPlaywright();
-  const [width, height] = String(args.viewport || "1440x900").split("x").map(Number);
+  const viewport = chooseViewport(args);
+  const { width, height, scale } = viewport;
+  console.error(`style-census: viewport ${width}x${height} at scale ${scale} (${viewport.source})`);
   const outDir = path.resolve(String(args.out || "style-census-out"));
   const label = String(args.label || "surface");
   mkdirSync(outDir, { recursive: true });
@@ -568,6 +596,7 @@ async function main() {
   try {
     const context = await browser.newContext({
       viewport: { width, height },
+      deviceScaleFactor: scale,
       storageState: args["storage-state"] ? String(args["storage-state"]) : undefined,
     });
     const page = await context.newPage();
@@ -605,8 +634,8 @@ async function main() {
     const findings = analyse(groups);
     if (scope) await page.locator(scope).first().screenshot({ path: path.join(outDir, `${label}.png`) });
     else await page.screenshot({ path: path.join(outDir, `${label}.png`) });
-    writeFileSync(path.join(outDir, `${label}.json`), JSON.stringify({ url: args.url, scope, space, transitions, groups, dateColumns, findings, census, contrast, unknownBackdrops, hoverOnly, shifts }, null, 2));
-    const markdown = toMarkdown(label, String(args.url), findings, census, groups.length, { space, transitions, dateColumns, contrast, unknownBackdrops, hoverOnly, shifts });
+    writeFileSync(path.join(outDir, `${label}.json`), JSON.stringify({ url: args.url, viewport, scope, space, transitions, groups, dateColumns, findings, census, contrast, unknownBackdrops, hoverOnly, shifts }, null, 2));
+    const markdown = toMarkdown(label, String(args.url), findings, census, groups.length, { viewport, space, transitions, dateColumns, contrast, unknownBackdrops, hoverOnly, shifts });
     writeFileSync(path.join(outDir, `${label}.md`), markdown);
     console.log(markdown);
     console.log(`\nFiles: ${path.join(outDir, label)}.{md,json,png}`);

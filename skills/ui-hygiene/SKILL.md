@@ -66,6 +66,7 @@ Run from the repo (Playwright is resolved from the current directory), one brows
     --out "$OUT" --label add-filter-menu
 ```
 
+- Pass `--viewport WxH` when the task specifies a CSS viewport. Run a second pass for each required secondary size. Without the flag, the census reads the target repo's `UI evidence viewport: 1270×630 at scale 1.5` declaration in the nearest `AGENTS.md` or `CLAUDE.md` up to the Git root. It follows symlinks and applies the declared device scale to the browser. Measurements stay in CSS pixels. The default is 1440×900 at scale 1. Include the viewport and source from the census report when sharing evidence. `scripts/ui-evidence-viewport.mjs [--repo <dir>]` prints the declaration as JSON.
 - `--steps` is a JSON list of `goto`, `click`, `hover`, `fill`, `press`, `wait` (ms or selector) and `eval` that reaches the state. Write passwords as `"$ENV:AI_USER_PW"` and export the variable; never put a secret in the file.
 - `--save-storage-state` after a login, `--storage-state` on later runs, so one login serves every surface.
 - `--scope` limits the measurement to the control (for a Radix popover: `[data-radix-popper-content-wrapper]`).
@@ -90,7 +91,7 @@ For Storybook stories there is a wrapper that starts Storybook on a private port
 
 Each argument is a story id, optionally `=<scope css>` (default `#storybook-root`). On a remote host with no browser window (jake2) this is the way to measure: it is headless.
 
-Check the script still catches the known cases (the "Owner" row outlier, low contrast, hover-only text, layout shift): run `scripts/check-fixtures.sh` from a repo with Playwright installed; every line must print `ok`.
+`scripts/check-viewport.sh` needs only node and git and proves the declaration and fallbacks resolve (symlinked `CLAUDE.md`, nested files, undeclared repos). Check the script still catches the known cases (the "Owner" row outlier, low contrast, hover-only text, layout shift): run `scripts/check-fixtures.sh` from a repo with Playwright installed; every line must print `ok`.
 
 For layout and interaction changes, follow [working space and transitions](review-measurements.md).
 Measure usable content and compare occupied space with a populated peer.

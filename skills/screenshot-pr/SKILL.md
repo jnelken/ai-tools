@@ -38,6 +38,16 @@ The Netlify check (`netlify/partner-concentro/deploy-preview`) links to a `*.net
 
 **Use localhost when the user explicitly asks for it** (e.g. "screenshot from localhost", "use the dev server", or when capturing uncommitted work that isn't pushed yet), **or when the PR's base isn't the repo's default branch.** Netlify only builds previews for PRs based on `main`, so a sub-PR into a `feature/*` trunk never gets one — don't poll for it, go straight to localhost. In that case, swap the deploy-preview URL for `http://localhost:5173` and start a dev server if it's not running. Against stage in woodrow that is `VITE_LOCAL_STAGE_TOKEN_AUTH=true VITE_API_URL=https://stage.api.concentro.io pnpm run dev` (via `superset terminals create`); without the token-auth flag, sign-in returns 200 but the page just reloads.
 
+## Viewport
+
+Resolve the capture size in this order, and name the winner and its source in the Phase 2 proposal and the final report:
+
+1. **An explicit size from the task** (the user's words, the ticket, a `/post-pr` brief). It wins as stated. A secondary size the task requires is captured the same way, at its own stated size.
+2. **The target repo's declared UI evidence viewport.** Phase 1 reads the target checkout's `AGENTS.md` or `CLAUDE.md`, following symlinks. A line such as `UI evidence viewport: 1270×630 at scale 1.5` gives the CSS width and height and the requested device scale.
+3. **`1280×800`** when there is no declaration. Use `375×667` for an explicitly mobile PR without a task size or declaration.
+
+`browser_resize` sets the CSS viewport. If the capture session cannot apply the declared device scale, capture the declared CSS size and report the actual scale with the screenshot.
+
 ## The shape of the output
 
 A single PNG saved to `.playwright-mcp/screenshots/<slug>-<unix-ts>.png` (gitignored) and embedded in the PR description above the second top-level (`## `) section header. By convention the first section is `## Summary` or `## TL;DR`; the screenshot lands between that section's body and the next `## ` heading. Reference an existing PR like #1011 for the target shape — GitHub renders uploaded files as `<img src="https://github.com/user-attachments/assets/…" />` markdown.
@@ -53,6 +63,7 @@ Run in parallel:
 - `gh pr checks <PR_NUMBER> --json name,state,link` — find the Netlify deploy-preview check.
 - `gh pr view <PR_NUMBER> --json baseRefName -q .baseRefName` — a non-default base means no preview; take the localhost path in Phase 3.
 - `git diff origin/main...HEAD --name-only` — list changed files for diff analysis.
+- `node ~/.claude/skills/ui-hygiene/scripts/ui-evidence-viewport.mjs --repo "$(git rev-parse --show-toplevel)"` — the viewport the target repo declares for UI evidence (see [Viewport](#viewport)).
 - Confirm the test-user credentials are present in `.env` (use whatever variable names your project uses, e.g. `APP_USER_EMAIL` / `APP_USER_PASSWORD`).
 
 Hold the PR JSON in mind — you'll need `url` and `number` for navigation, and `body` for the second-header insertion point.
@@ -68,7 +79,7 @@ When the diff is ambiguous, look at the PR body for hints — what does the user
 
 Send the user one short message proposing:
 - **Route**: e.g. `/dashboard/settings` or `/` (the home/sidebar surface)
-- **Viewport**: default `1280×800`. Use `375×667` only if the PR is explicitly mobile.
+- **Viewport** from the task, target repo declaration, or the default in [Viewport](#viewport).
 - **Setup**: any clicks/hovers needed to make the change visible (e.g. "expand the sidebar", "open the variable popover").
 - **Why this**: one-line rationale tying the route back to the diff.
 
