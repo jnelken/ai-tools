@@ -31,8 +31,8 @@ python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-a
 ```
 
 To review all named designs, run `python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/art-gallery.py"`.
-Use `$ascii-replace` when Jake wants a design replaced; reviewing or replacing artwork
-does not invoke the cleanup workflow.
+Use `$ascii-fix` to visually audit or repair designs, and `$ascii-replace` to replace
+one. Reviewing or editing artwork does not invoke the cleanup workflow.
 
 ## Handoff marker
 

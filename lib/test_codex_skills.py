@@ -11,6 +11,7 @@ TARGETS = {
     'ux-review': 'skills/ux-review',
     'self-destruct': 'skills/self-destruct/codex',
     'ascii-replace': 'skills/ascii-replace',
+    'ascii-fix': 'skills/ascii-fix',
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
@@ -162,6 +163,13 @@ class CodexSkillTests(unittest.TestCase):
     def test_missing_art_fails_before_installing_anything(self):
         for path in (self.deploy / 'skills/self-destruct/assets/art').glob('*.txt'):
             path.unlink()
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Missing maintained source', result.stderr)
+        self.assertFalse(self.codex.exists())
+
+    def test_missing_ascii_renderer_fails_before_installing_anything(self):
+        (self.deploy / 'skills/ascii-fix/scripts/render.py').unlink()
         result = self.install()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Missing maintained source', result.stderr)

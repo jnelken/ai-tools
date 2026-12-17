@@ -30,6 +30,7 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 | [`handoff`](skills/handoff) | Close out the session, spawn and verify a successor, then mark the old tab reapable without disturbing the successor; `--cloud` targets a claude.ai cloud session instead |
 | [`self-destruct`](skills/self-destruct) | End a session with guarded workspace cleanup, or a non-destructive artwork sign-off for root checkouts and verified handoffs. Handoff marks only the old tab as reapable. |
 | [`ascii-replace`](skills/ascii-replace) | Replace an unwanted self-destruct illustration while preserving the artwork rotation. |
+| [`ascii-fix`](skills/ascii-fix) | Visually audit and repair ASCII illustrations, including the self-destruct rotation. |
 | [`clean-sswts`](skills/clean-sswts) | Sweep Superset workspaces from a project's root checkout. Classify by PR state, dirtiness and liveness, use the shared reaper for finished worktrees, rename drifted ones, and surface the rest. |
 | [`reap-adv-roadmap-sswts`](skills/reap-adv-roadmap-sswts) | Survey and safely reap finished advance-roadmap workspaces using terminal and merge evidence |
 | [`revive`](skills/revive) | Revive a dead session (claude.ai Remote Control link, `session_` id, UUID, or none to find unarchived dead ones across this Mac and the OMEN): map it to its transcript, autopsy why it died (power, reboot, CLI update, OAuth, WSL), propose a guardrail, then reattach the original thread or, failing that, resume it in a new thread |
@@ -79,6 +80,7 @@ from the deploy clone (`${AI_TOOLS_HOME:-$HOME/.ai-tools}`):
 |---|---|
 | `self-destruct` | [`skills/self-destruct/codex`](skills/self-destruct/codex), a small adapter that reads the canonical instructions and uses the canonical scripts live |
 | `ascii-replace` | [`skills/ascii-replace`](skills/ascii-replace), for replacing a named self-destruct illustration |
+| `ascii-fix` | [`skills/ascii-fix`](skills/ascii-fix), for visually auditing and fixing ASCII artwork |
 | `handoff` | [`skills/handoff`](skills/handoff), which still creates a **Claude** successor |
 | `close-out` | [`skills/close-out/public`](skills/close-out/public) |
 | `pick-up` | [`skills/pick-up/public`](skills/pick-up/public) |
