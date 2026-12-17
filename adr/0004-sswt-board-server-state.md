@@ -25,6 +25,12 @@ The board keeps its state in small JSON files on the Mac that runs it, under `~/
 - Under dry run (`SSWT_BOARD_DRY_RUN=1`) each file is `<name>.dry-run.json`, so a test server never touches the real ones.
 - localStorage values from before move to the server once, then are removed from the browser.
 
+### Verified handoffs
+
+The board attaches a verified handoff to the live Codex card using its Paradev host, workspace, and terminal IDs. It uses the receipt's Codex session ID when the board has no live binding and ignores receipts that conflict with a known binding. Source tabs may close without losing the successor's provenance. A receipt never creates a card.
+
+The local board reads verified receipts from its own Claude config. For jake2 it retrieves only the identity fields for currently visible Codex terminals over the existing authenticated Paradev relay. The collector batches new terminal IDs and retries once after at least a minute to allow the handoff to finish writing. Transport failures leave the normal board available. Briefs and their private file paths stay on the source host.
+
 ## Alternatives considered
 
 - **Keep localStorage.** No CLI or poll access, and every browser drifts.

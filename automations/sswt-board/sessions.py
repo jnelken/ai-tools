@@ -74,9 +74,23 @@ def reference_catalog(host, data, prs, errors, catalog):
     return out
 
 
+def apply_handoff(card, host_id, receipt):
+    """Attach the IDs from an already verified, host-scoped receipt."""
+    if (not receipt or card["agent"] != "codex" or card["stale"]
+            or receipt.get("hostId") not in (None, host_id)
+            or receipt["workspace"] != card["workspace_id"] or receipt["terminal"] != card["id"]):
+        return
+    successor = receipt["codexSessionId"]
+    if card["session"] not in (None, "", successor):
+        return
+    card["session"] = successor
+    card["handoff"] = {"source_claude_session_id": receipt["sourceClaudeSessionId"]}
+
+
 def cards_for(host, data, catalog, binds, live_registry, refs=None):
     metas = {w["id"]: w for w in data["workspaces"]}
     projects = {p["id"]: p for p in data["projects"]}
+    receipts = data.get("handoff_receipts", {})
     cards, occupied = [], set()
     for ws in data["snapshot"].get("workspaces", []):
         meta = metas.get(ws["id"], ws)
@@ -112,6 +126,7 @@ def cards_for(host, data, catalog, binds, live_registry, refs=None):
                         terminals=[t], ws_terminals=terms, turn_failed=b.get("event") == "Failed",
                         stale=bool(data.get("stale")),
                         last_activity=(b.get("at") or meta.get("lastActivityAt") or 0) / 1000)
+            apply_handoff(card, host.id, receipts.get((ws["id"], t["id"])))
             cards.append(card)
     for target in catalog:
         if target["id"] not in occupied:

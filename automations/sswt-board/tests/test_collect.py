@@ -49,6 +49,37 @@ class Helpers(unittest.TestCase):
         self.assertTrue(pr["autoMerge"])
         self.assertEqual(pr["labels"], ["merge-queued"])
 
+    def test_host_data_collects_receipts_once_from_the_healthy_snapshot(self):
+        host = collect.Host("remote-id", "jake2", False, True)
+        snapshot = {"workspaces": []}
+        workspaces = [{"id": "ws"}]
+        projects = [{"id": "proj"}]
+        receipts = {("ws", "successor"): {}}
+        rows = {"workspaces": workspaces, "projects": projects}
+
+        def receive(actual_host, data, pjson, home):
+            self.assertIs(actual_host, host)
+            self.assertEqual(data, {"snapshot": snapshot, "workspaces": workspaces, "projects": projects})
+            self.assertIs(pjson, collect.pjson)
+            self.assertEqual(home, collect.HOME)
+            return receipts
+
+        with (mock.patch.object(collect, "cli_snapshot", return_value=snapshot),
+              mock.patch.object(collect, "pjson", side_effect=lambda name, *_: rows[name]),
+              mock.patch.object(collect.H, "collect", side_effect=receive) as lookup):
+            data = collect.host_data(host)
+            lookup.assert_called_once()
+            self.assertIs(data["handoff_receipts"], receipts)
+
+    def test_optional_receipt_error_does_not_fail_host_snapshot(self):
+        host = collect.Host("remote-id", "jake2", False, True)
+        with (mock.patch.object(collect, "cli_snapshot", return_value={"workspaces": []}),
+              mock.patch.object(collect, "pjson", return_value=[]),
+              mock.patch.object(collect.H, "collect", side_effect=OSError("/private/receipt-path"))):
+            data = collect.host_data(host)
+        self.assertEqual(data["handoff_receipts"], {})
+        self.assertNotIn("/private/", json.dumps(data))
+
 
 class Build(unittest.TestCase):
     def test_build_places_cards_and_strips_bodies(self):

@@ -39,6 +39,8 @@
       g ? ["worktree", [g.dirty ? "dirty" : "clean", g.net_new ? "vs main: " + g.net_new : null, g.post_pr_marks ? "post-pr marks" : null].filter(Boolean).join(" · ")] : null,
       c.manual && c.manual.reason ? ["hold", c.manual.reason] : null,
       c.snoozed ? ["snoozed", SB.snooze.when(c.snoozed)] : null,
+      c.handoff ? ["session ID", c.session] : null,
+      c.handoff ? ["handoff", "From Claude · " + c.handoff.source_claude_session_id] : null,
       ...(c.role === "orchestrator" ? c.targets || [] : []).map(target),
       ["activity", SB.ago(c.last_activity) + (SB.ago(c.last_activity) === "now" ? "" : " ago")],
     ].filter(Boolean);
