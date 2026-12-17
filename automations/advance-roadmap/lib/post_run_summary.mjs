@@ -42,6 +42,6 @@ if (values['dry-run']) {
   const { client, channel, ownerUserId } = await personalSlack(script, summary.DEFAULT_ROADMAP_CHANNEL);
   const decisions = decisionsModule && new decisionsModule.RoadmapDecisions({ ownerUserId, client, root: dirname(values.runs) });
   const response = await summary.postRoadmapSummary({ client, record, channel,
-    onPosted: decisions ? (message) => decisions.register(message) : undefined });
+    onPosted: decisions ? (message) => message.channel === channel && decisions.register(message) : undefined });
   console.log(`Posted run ${record.stamp} (${response?.ts || 'accepted'})`);
 }

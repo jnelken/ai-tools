@@ -15,7 +15,9 @@ commit, merge, or push (see WORKER.md).
   `https://forest-fam.slack.com/` URL, and the configured bot user. Refuse Sparky.
   Resolve the default `#eng` or configured channel to a channel ID. Before posting,
   joining, or updating, verify that it belongs to Forest Fam and has no active or pending
-  Slack Connect share. Missing credentials, scopes, or verification leave the result in
+  Slack Connect share. The installed bot needs `chat:write` and `channels:read` for public
+  channels or `groups:read` for private channels. Joining a public channel uses `channels:join`.
+  Missing credentials, scopes, or verification leave the result in
   local records and logs. Agents must never send these notifications themselves or use
   incoming webhooks as a fallback.
 - **Personal repos only.** Run `git -C <repo> remote get-url origin` and require the owner to be

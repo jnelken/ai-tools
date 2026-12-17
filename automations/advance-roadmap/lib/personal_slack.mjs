@@ -7,6 +7,7 @@ const TEAM_ID = 'T7V0LG7LN';
 const channelId = /^[CG][A-Z0-9]+$/;
 
 async function lookupChannel(client, destination) {
+  if (typeof destination !== 'string') throw new Error('Invalid roadmap Slack channel');
   if (channelId.test(destination)) return destination;
   if (!/^#[a-z0-9_-]+$/.test(destination)) throw new Error('Invalid roadmap Slack channel');
   const matches = new Set();
@@ -18,7 +19,9 @@ async function lookupChannel(client, destination) {
     });
     if (page?.ok !== true || !Array.isArray(page.channels)) throw new Error('Channel lookup failed');
     for (const channel of page.channels) {
-      if (channel.name === destination.slice(1) && channelId.test(channel.id)) matches.add(channel.id);
+      if (channel.name === destination.slice(1) && typeof channel.id === 'string' && channelId.test(channel.id)) {
+        matches.add(channel.id);
+      }
     }
     cursor = page.response_metadata?.next_cursor;
     if (cursor && (typeof cursor !== 'string' || cursors.has(cursor))) throw new Error('Channel lookup failed');
@@ -70,7 +73,8 @@ export async function personalSlack(script, defaultChannel) {
     throw new Error('Roadmap Slack identity check failed');
   }
   if (auth?.ok !== true || auth.url !== WORKSPACE_URL || auth.team_id !== TEAM_ID ||
-      !/^B[A-Z0-9]+$/.test(auth.bot_id ?? '') || auth.user_id !== botUserId || auth.is_enterprise_install === true ||
+      typeof auth.bot_id !== 'string' || !/^B[A-Z0-9]+$/.test(auth.bot_id) ||
+      auth.user_id !== botUserId || auth.is_enterprise_install === true ||
       typeof auth.user !== 'string' || !auth.user.trim() || /sparky/i.test(auth.user)) {
     throw new Error('Roadmap Slack identity does not match the verified personal bot');
   }
@@ -86,8 +90,9 @@ export async function personalSlack(script, defaultChannel) {
   // Slackagent formats summaries and handles join/retry. Its client can act only
   // as the authenticated bot, in this channel, after checking for Slack Connect.
   const write = (method) => async (args) => {
-    if (args?.channel !== channel || ['token', 'team_id', 'username', 'as_user', 'icon_url', 'icon_emoji']
-      .some((key) => Object.hasOwn(args, key))) {
+    const request = { ...args };
+    if (request.channel !== channel || ['token', 'team_id', 'username', 'as_user', 'icon_url', 'icon_emoji']
+      .some((key) => Object.hasOwn(request, key))) {
       throw new Error('Roadmap Slack refused a channel or sender override');
     }
     try {
@@ -97,7 +102,7 @@ export async function personalSlack(script, defaultChannel) {
     }
     let response;
     try {
-      response = await method(args);
+      response = await method(request);
     } catch (error) {
       // Preserve Slackagent's retry after joining a verified channel.
       if (error?.data?.error === 'not_in_channel') {

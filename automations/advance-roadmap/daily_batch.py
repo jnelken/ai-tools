@@ -1389,8 +1389,11 @@ def quota_paused(state):
 
 
 def slackagent_script():
-    code = shared.code_dir() or ""
-    base = Path(os.environ.get("ADVANCE_ROADMAP_SLACKAGENT_DIR", str(Path(code) / "slackagent")))
+    configured = os.environ.get("ADVANCE_ROADMAP_SLACKAGENT_DIR")
+    code = shared.code_dir() if not configured else None
+    if not configured and not code:
+        return None
+    base = Path(configured) if configured else Path(code) / "slackagent"
     return base / "scripts" / "post-roadmap-summary.mjs"
 
 
@@ -1398,7 +1401,7 @@ def post_slack_summary(directory):
     """Send the batch summary through the verified personal Slackagent client."""
     script = slackagent_script()
     node = shutil.which("node")
-    if not node or not script.is_file():
+    if not node or not script or not script.is_file():
         shared.log("Slackagent unavailable; batch summary not posted")
         return False
     command = [node, str(shared.HERE / "lib/post_batch_summary.mjs"), "--script", str(script),
@@ -1410,7 +1413,7 @@ def post_slack_summary(directory):
         return False
     if done.returncode:
         detail = next((line for line in done.stderr.splitlines() if line.startswith("Error: Roadmap Slack")), "")
-        shared.log(f"Slackagent batch post failed{f': {detail}' if detail else ''}")
+        shared.log(f"Slackagent batch post failed: {detail}" if detail else "Slackagent batch post failed")
         return False
     shared.log("posted the batch summary to personal Slack")
     return True
