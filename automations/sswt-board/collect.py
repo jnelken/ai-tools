@@ -12,13 +12,18 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import decisions
 import models
 import state
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+import sswt_handoff_receipts as H  # noqa: E402
 
 PARADEV = os.environ.get("SSWT_BOARD_PARADEV", "paradev")
 HOME = os.path.expanduser("~")
@@ -104,7 +109,12 @@ def host_data(host):
         snap = pool.submit(cli_snapshot, host)
         wss = pool.submit(pjson, "workspaces", "list", *host.flags)
         projs = pool.submit(pjson, "projects", "list", *host.flags)
-        return {"snapshot": snap.result(), "workspaces": wss.result(), "projects": projs.result()}
+        data = {"snapshot": snap.result(), "workspaces": wss.result(), "projects": projs.result()}
+    try:
+        data["handoff_receipts"] = H.collect(host, data, pjson, HOME)
+    except (OSError, RuntimeError, ValueError):
+        data["handoff_receipts"] = {}
+    return data
 
 
 # ── GitHub ───────────────────────────────────────────────────────────────────

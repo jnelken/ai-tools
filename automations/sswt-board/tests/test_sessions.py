@@ -21,6 +21,9 @@ C = load("collect")
 S = load("stages")
 SS = load("sessions")
 
+CLAUDE_SESSION = "6c264f01-947b-42d9-b9d3-0f1c1b6ed583"
+CODEX_SESSION = "01a284d2-3d2c-784e-8d59-607cf88decdf"
+
 class Sessions(unittest.TestCase):
     def setUp(self):
         self.host = C.Host("h", "jake1", True, True)
@@ -115,6 +118,71 @@ class Sessions(unittest.TestCase):
         c = next(c for c in self.cards() if c["id"] == "supademo")
         self.assertIsNone(c["session"])
         self.assertFalse(c["turn_failed"])
+
+    def receipt(self):
+        row = {"hostId": self.host.id, "workspace": "wt", "terminal": "worker",
+               "codexSessionId": CODEX_SESSION, "sourceClaudeSessionId": CLAUDE_SESSION}
+        self.data["handoff_receipts"] = {("wt", "worker"): row}
+        return row
+
+    def test_remote_successor_keeps_provenance_after_source_is_gone(self):
+        self.host.local = False
+        self.host.name = "jake2"
+        self.data["snapshot"]["workspaces"] = self.data["snapshot"]["workspaces"][-1:]
+        receipt = self.receipt()
+        receipt.update(brief="/private/brief-path", receipt="/private/receipt-path", paneId="pane")
+        cards = self.cards()
+        self.assertEqual([c["id"] for c in cards], ["worker"])
+        self.assertEqual(cards[0]["session"], CODEX_SESSION)
+        self.assertEqual(cards[0]["handoff"], {"source_claude_session_id": CLAUDE_SESSION})
+        self.assertNotIn("/private/", json.dumps(cards))
+
+    def test_receipt_from_authenticated_host_can_omit_host_id(self):
+        for host_fields in ({}, {"hostId": None}):
+            with self.subTest(host_fields=host_fields):
+                row = self.receipt()
+                row.pop("hostId")
+                row.update(host_fields)
+                worker = next(c for c in self.cards() if c["id"] == "worker")
+                self.assertEqual(worker["session"], CODEX_SESSION)
+
+    def test_exact_receipt_identity_and_codex_provider_are_required(self):
+        for field in ("hostId", "workspace", "terminal"):
+            with self.subTest(field=field):
+                self.receipt()[field] = "other"
+                worker = next(c for c in self.cards() if c["id"] == "worker")
+                self.assertIsNone(worker["session"])
+                self.assertNotIn("handoff", worker)
+        self.receipt()
+        self.data["snapshot"]["workspaces"][-1]["terminals"][0]["agent"]["id"] = "claude"
+        worker = next(c for c in self.cards() if c["id"] == "worker")
+        self.assertIsNone(worker["session"])
+        self.assertNotIn("handoff", worker)
+
+    def test_live_session_conflict_wins_and_a_match_keeps_provenance(self):
+        self.receipt()
+        different = "01a284d2-3d2c-784e-8d59-607cf88decdc"
+        for sid in (different, CODEX_SESSION):
+            with self.subTest(sid=sid):
+                self.binds["worker"] = {"session": sid}
+                worker = next(c for c in self.cards() if c["id"] == "worker")
+                self.assertEqual(worker["session"], sid)
+                self.assertEqual("handoff" in worker, sid == CODEX_SESSION)
+
+    def test_receipt_cannot_revive_an_ended_or_missing_successor(self):
+        self.receipt()
+        self.binds["worker"] = {"ended": 1000}
+        self.assertNotIn("worker", [c["id"] for c in self.cards()])
+        self.host.local = False
+        self.data["snapshot"]["workspaces"][-1]["terminals"] = []
+        self.assertNotIn("worker", [c["id"] for c in self.cards()])
+
+    def test_receipt_does_not_enrich_stale_snapshot(self):
+        self.receipt()
+        self.data["stale"] = True
+        worker = next(c for c in self.cards() if c["id"] == "worker")
+        self.assertIsNone(worker["session"])
+        self.assertNotIn("handoff", worker)
 
 if __name__ == "__main__":
     unittest.main()
