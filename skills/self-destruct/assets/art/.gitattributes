@@ -1,0 +1,2 @@
+# Blank ending rows are part of the fixed-height artwork canvas.
+*.txt whitespace=-blank-at-eof

@@ -30,6 +30,10 @@ artwork last. Never print both.
 python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/random-art.py"
 ```
 
+To review all named designs, run `python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/self-destruct/scripts/art-gallery.py"`.
+Use `$ascii-replace` when Jake wants a design replaced; reviewing or replacing artwork
+does not invoke the cleanup workflow.
+
 ## Handoff marker
 
 When handoff calls this skill after verifying that a successor is running, use the tab-only

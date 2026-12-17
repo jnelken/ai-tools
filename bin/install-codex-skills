@@ -9,6 +9,7 @@ import sys
 SKILLS = {
     'ux-review': 'skills/ux-review',
     'self-destruct': 'skills/self-destruct/codex',
+    'ascii-replace': 'skills/ascii-replace',
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
@@ -43,7 +44,8 @@ def install(root, codex_home):
         'skills/self-destruct/scripts/teardown.sh',
         'skills/self-destruct/scripts/reap-workspace.sh',
         'skills/self-destruct/scripts/close-tab.sh',
-        'skills/self-destruct/assets/art/bomb.txt',
+        'skills/self-destruct/scripts/random-art.py',
+        'skills/self-destruct/scripts/art-gallery.py',
         'commands/resolve-conflict.md', 'commands/tighten.md', 'commands/validate.md',
         'agents/ux-reviewer.md', 'agents/researcher.md', 'agents/ui-hygiene.md', 'agents/codex/README.md',
         'skills/ui-hygiene/scripts/style-census.mjs',
@@ -51,6 +53,9 @@ def install(root, codex_home):
     for source in required:
         if not source.is_file():
             raise FileNotFoundError(f'Missing maintained source: {source}')
+    art = root / 'skills/self-destruct/assets/art'
+    if not any(art.glob('*.txt')):
+        raise FileNotFoundError(f'Missing maintained source: artwork in {art}')
 
     pending = []
     conflicts = []

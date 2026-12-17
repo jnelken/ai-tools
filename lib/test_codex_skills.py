@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     'ux-review': 'skills/ux-review',
     'self-destruct': 'skills/self-destruct/codex',
+    'ascii-replace': 'skills/ascii-replace',
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
@@ -159,7 +160,8 @@ class CodexSkillTests(unittest.TestCase):
         self.assertFalse(self.codex.exists())
 
     def test_missing_art_fails_before_installing_anything(self):
-        (self.deploy / 'skills/self-destruct/assets/art/bomb.txt').unlink()
+        for path in (self.deploy / 'skills/self-destruct/assets/art').glob('*.txt'):
+            path.unlink()
         result = self.install()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Missing maintained source', result.stderr)

@@ -3,6 +3,8 @@
 import ast
 import importlib.util
 import io
+import subprocess
+import sys
 from contextlib import redirect_stdout
 from pathlib import Path
 import unittest
@@ -18,8 +20,8 @@ SPEC.loader.exec_module(random_art)
 class ArtTest(unittest.TestCase):
     def test_all_art_fits_the_original_bomb_canvas(self):
         files = sorted(ART.glob("*.txt"))
-        self.assertGreaterEqual(len(files), 3)
-        self.assertIn(ART / "bomb.txt", files)
+        self.assertGreaterEqual(len(files), 64)
+        self.assertEqual(len({path.read_text() for path in files}), len(files))
         for path in files:
             with self.subTest(path=path.name):
                 lines = path.read_text().splitlines()
@@ -37,6 +39,14 @@ class ArtTest(unittest.TestCase):
                     random_art.main()
                 choose.assert_called_once_with(files)
                 self.assertEqual(output.getvalue(), selected.read_text())
+
+    def test_gallery_includes_every_named_artwork(self):
+        gallery = subprocess.check_output(
+            [sys.executable, str(ROOT / "scripts" / "art-gallery.py")], text=True
+        )
+        for path in sorted(ART.glob("*.txt")):
+            with self.subTest(path=path.name):
+                self.assertIn(f"## {path.stem}\n\n```text\n{path.read_text()}```", gallery)
 
     def test_handoff_marker_matches_the_reaper_contract(self):
         repo = ROOT.parents[1]
