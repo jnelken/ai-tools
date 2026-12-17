@@ -38,6 +38,44 @@ class QuotaTests(unittest.TestCase):
         self.assertEqual(rows[0]['quota']['status'], 'fresh')
         self.assertEqual((self.state / 'quota-snapshots.jsonl').stat().st_mode & 0o777, 0o600)
 
+    def test_weekly_boundary_and_rollover(self):
+        for pct, expected in ((84.9, 'ok'), (85, 'over')):
+            with self.subTest(pct=pct), patch.object(q, 'work_machine', return_value=True), patch.object(
+                    q, 'probe', return_value=({'seven_day': {'used_percentage': pct, 'resets_at': 2100}}, None)), patch.object(
+                    q.time, 'time', return_value=2000) as clock:
+                (self.state / 'quota-snapshot-cache.json').unlink(missing_ok=True)
+                self.assertEqual(q.weekly_guard(refresh=True, env={})['state'], expected)
+                clock.return_value = 2100
+                self.assertEqual(q.weekly_guard(env={})['state'], 'unknown')
+
+    def test_weekly_guard_ignores_stale_observations_and_other_accounts(self):
+        with patch.object(q, 'work_machine', return_value=True), patch.object(
+                q, 'probe', return_value=({'seven_day': {'used_percentage': 91, 'resets_at': 5000}}, None)), patch.object(
+                q.time, 'time', return_value=2000) as clock:
+            self.assertEqual(q.weekly_guard(refresh=True, env={})['state'], 'over')
+            with patch.object(q, 'token', return_value='other-credential'):
+                self.assertEqual(q.weekly_guard(env={})['state'], 'unknown')
+            clock.return_value = 2901
+            self.assertEqual(q.weekly_guard(env={})['state'], 'unknown')
+
+    def test_weekly_guard_is_work_machine_subscription_only(self):
+        with patch.object(q, 'work_machine', return_value=False), patch.object(q, 'quota') as probe:
+            self.assertEqual(q.weekly_guard(refresh=True, env={})['state'], 'ineligible')
+            probe.assert_not_called()
+        with patch.object(q, 'work_machine', return_value=True), patch.object(q, 'quota') as probe:
+            for auth in ('ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'ANTHROPIC_BASE_URL'):
+                self.assertEqual(q.weekly_guard(refresh=True, env={auth: 'set'})['state'], 'ineligible')
+            probe.assert_not_called()
+
+    def test_over_guard_defer_print_launch_before_session_start(self):
+        over = dict(state='over', used_percentage=85, reset_epoch=2100)
+        with patch.object(q, 'weekly_guard', return_value=over), patch.object(q, 'snapshot') as snapshot, patch.object(
+                q.subprocess, 'Popen') as spawn, contextlib.redirect_stderr(io.StringIO()) as output:
+            self.assertEqual(q.run(['claude', '-p', 'some task']), 3)
+            self.assertIn('weekly quota guard (85% >= 85%', output.getvalue())
+            snapshot.assert_not_called()
+            spawn.assert_not_called()
+
     def test_unavailable_is_not_zero(self):
         with patch.object(q, 'probe', return_value=(None, 'http_429')):
             data = q.quota()

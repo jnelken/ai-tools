@@ -585,6 +585,16 @@ print(bool(b.acquire('codex','planner',pid=int(sys.argv[2]))))
         b.write_json(b.claude_home() / 'automations/advance-roadmap/providers-usage.json', state)
         self.assertEqual(b.readings('codex')['windows']['five_hour']['live'], 69)
 
+    def test_weekly_guard_prevents_new_claude_admission_at_85(self):
+        self.readings.stop()
+        quota = {'age_seconds': 0, 'windows': {'five_hour': {'used_percentage': 10},
+                                                'seven_day': {'used_percentage': 85}}}
+        with patch.object(b.claude_quota, 'quota', return_value=quota), patch.object(
+                b.claude_quota, 'weekly_guard', return_value=dict(state='over', used_percentage=85)):
+            reading = b.readings('claude')
+        self.assertEqual(reading['windows']['seven_day'], {'live': 85, 'cap': 85})
+        self.assertEqual(b.capacity(reading, [], 'claude', 'worker', {'five_hour': 1, 'seven_day': 1}, 1), 0)
+
     def test_cursor_selects_role_pool(self):
         reading = {'windows': {'auto': {'live': 100, 'cap': 100}, 'api': {'live': 50, 'cap': 100}}}
         with patch.dict(os.environ, ADVANCE_ROADMAP_CURSOR_REVIEW_MODEL='named'):

@@ -699,10 +699,17 @@ def readings(provider, root=None, probe=True):
             if q.get('source') != 'oauth_usage':
                 q['windows'] = {}
         fresh = number(q.get('age_seconds')) and q['age_seconds'] <= MAX_AGE
-        return {'source': q.get('source'), 'observed_at': q.get('observed_at'), 'error': q.get('error'), 'windows': {
+        windows = {
             name: {'live': value.get('used_percentage') if fresh else None, 'cap': cap}
             for name, cap in [('five_hour', usage.MAX_FIVE_HOUR_PCT), ('seven_day', usage.MAX_SEVEN_DAY_PCT)]
-            for value in [q.get('windows', {}).get(name, {})]}}
+            for value in [q.get('windows', {}).get(name, {})]
+        }
+        guard = claude_quota.weekly_guard()
+        if guard['state'] == 'over':
+            windows['seven_day'] = {'live': guard['used_percentage'],
+                                    'cap': min(claude_quota.WEEKLY_GUARD_PCT, usage.MAX_SEVEN_DAY_PCT)}
+        return {'source': q.get('source'), 'observed_at': q.get('observed_at'),
+                'error': q.get('error'), 'windows': windows}
     state = usage.load(Path(root) if root else claude_home() / 'automations/advance-roadmap')
     prov = state['providers'][provider]
     observed = (prov.get('observed_epoch') or epoch(prov.get('observed_at'))) if provider == 'codex' else epoch(prov.get('included', {}).get('observed_at'))

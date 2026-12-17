@@ -62,9 +62,15 @@ PROVIDERS_USAGE = os.path.join(ROOT, "providers-usage.json")
 RUNS_JSONL = os.path.join(ROOT, "runs.jsonl")
 LOG_TAIL_CHARS = 4000
 
-# Thresholds mirror lib/usage.py (same defaults, same env overrides). Kept in sync by hand;
-# shown so the page can say whether the next run would be gated. Claude and Codex share them.
+# Base thresholds mirror lib/usage.py; Claude has an additional guard on work Macs.
 MAX_SEVEN_DAY_PCT = float(os.environ.get("ADVANCE_ROADMAP_MAX_WEEKLY_PCT", 90))
+CLAUDE_WEEKLY_CAP = MAX_SEVEN_DAY_PCT
+try:
+    import claude_quota  # _personal_code_dir_module() adds the shared lib to sys.path.
+    if claude_quota.work_machine() and claude_quota.subscription_env(os.environ):
+        CLAUDE_WEEKLY_CAP = min(CLAUDE_WEEKLY_CAP, claude_quota.WEEKLY_GUARD_PCT)
+except ImportError:
+    pass
 MAX_FIVE_HOUR_PCT = float(os.environ.get("ADVANCE_ROADMAP_MAX_FIVE_HOUR_PCT", 70))
 MAX_CURSOR_PCT = float(os.environ.get("ADVANCE_ROADMAP_MAX_CURSOR_PCT", 95))
 # worker.sh draws Cursor usage from the Auto pool unless a named model is pinned;
@@ -607,7 +613,7 @@ def write_state(runs):
 # "measured zero" mean very different things when deciding whether to run.
 # (provider key, pool key, label, gate cap or None when the pool isn't gated)
 POOLS = {
-    "claude": (("five_hour", "5-hour", MAX_FIVE_HOUR_PCT), ("seven_day", "7-day", MAX_SEVEN_DAY_PCT)),
+    "claude": (("five_hour", "5-hour", MAX_FIVE_HOUR_PCT), ("seven_day", "7-day", CLAUDE_WEEKLY_CAP)),
     "codex": (("five_hour", "5-hour", MAX_FIVE_HOUR_PCT), ("weekly", "Weekly", MAX_SEVEN_DAY_PCT)),
 }
 # Within this many points of the cap the bar turns amber.

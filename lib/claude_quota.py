@@ -1,13 +1,16 @@
 """Best-effort, account-wide quota snapshots; never invokes a model or refreshes OAuth."""
 import argparse
 import datetime
-import json
 import hashlib
+import json
+import math
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import urllib.error
@@ -15,13 +18,30 @@ import urllib.request
 from contextlib import contextmanager
 
 
+WEEKLY_GUARD_PCT = 85
+WEEKLY_MAX_AGE_S = 15 * 60
+WORK_HOSTS = frozenset({"jake1", "jake2"})
+
+
+def work_machine():
+    return socket.gethostname().split(".", 1)[0].lower() in WORK_HOSTS
+
+
+def subscription_env(env):
+    return not any(env.get(key) for key in (
+        "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+    ))
+
+
 @contextmanager
-def locked(path):
+def locked(path, bounded=False):
     import fcntl
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
     with os.fdopen(fd, 'a') as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        mode = fcntl.LOCK_EX | (fcntl.LOCK_NB if bounded else 0)
+        fcntl.flock(handle, mode)
         yield
 
 
@@ -29,14 +49,15 @@ def state_dir():
     return Path.home() / '.claude' / 'state'
 
 
-def token():
+def token(env=None):
+    env = os.environ if env is None else env
     # Respect the CLI's explicit authentication override. Never print credentials.
-    if os.environ.get('CLAUDE_CODE_OAUTH_TOKEN'):
-        return os.environ['CLAUDE_CODE_OAUTH_TOKEN']
-    if os.environ.get('ANTHROPIC_API_KEY'):
+    if not subscription_env(env):
         return None
+    if env.get('CLAUDE_CODE_OAUTH_TOKEN'):
+        return env['CLAUDE_CODE_OAUTH_TOKEN']
     # macOS CLI authentication lives in Keychain; the old file can remain expired.
-    if sys.platform == 'darwin' and not os.environ.get('CLAUDE_CONFIG_DIR'):
+    if sys.platform == 'darwin' and not env.get('CLAUDE_CONFIG_DIR'):
         try:
             result = subprocess.run(['security', 'find-generic-password', '-s', 'Claude Code-credentials', '-w'],
                                     capture_output=True, text=True, timeout=2)
@@ -46,7 +67,7 @@ def token():
                     return value
         except (OSError, ValueError, subprocess.TimeoutExpired):
             pass
-    config = Path(os.environ.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude')))
+    config = Path(env.get('CLAUDE_CONFIG_DIR', str(Path.home() / '.claude')))
     try:
         data = json.loads((config / '.credentials.json').read_text()).get('claudeAiOauth', {})
         if data.get('expiresAt', float('inf')) / 1000 > time.time():
@@ -68,7 +89,8 @@ def windows(data):
 
 def load(path):
     try:
-        return json.loads(path.read_text())
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -90,12 +112,39 @@ def probe(credential):
         return None, 'probe_failed'  # Never log a response body, headers, token or exception string.
 
 
-def quota():
+def write_cache(path, cache):
+    fd, temp_path = tempfile.mkstemp(dir=path.parent, prefix=path.name + '.')
+    try:
+        with os.fdopen(fd, 'w') as handle:
+            json.dump(cache, handle)
+        os.replace(temp_path, path)
+    finally:
+        Path(temp_path).unlink(missing_ok=True)
+
+
+def quota(*, refresh=True, env=None, for_guard=False):
     state = state_dir()
     cache_path = state / 'quota-snapshot-cache.json'
-    with locked(state / 'quota-probe.lock'):
+    credential = token() if env is None else token(env)
+    try:
+        return read_quota(cache_path, credential, refresh=refresh, for_guard=for_guard)
+    except BlockingIOError:
+        # Another session already owns the network refresh. The prior cache is atomic.
+        return read_quota(cache_path, credential, refresh=False, for_guard=for_guard)
+
+
+@contextmanager
+def quota_lock(cache_path, refresh, for_guard):
+    if refresh:
+        with locked(cache_path.parent / 'quota-probe.lock', bounded=for_guard):
+            yield
+    else:
+        yield
+
+
+def read_quota(cache_path, credential, *, refresh, for_guard):
+    with quota_lock(cache_path, refresh, for_guard):
         now = time.time()
-        credential = token()
         identity = hashlib.sha256((credential or 'no-subscription').encode()).hexdigest()
         cache = load(cache_path)
         if cache.get('identity') != identity:
@@ -108,7 +157,7 @@ def quota():
             next_probe = cache.get('attempted_at', 0) + (300 if cache.get('error') == 'http_429' else 120)
         if cache.get('error') != 'http_429':
             next_probe = max(next_probe, cache.get('attempted_at', 0) + 120)
-        if now >= next_probe:
+        if refresh and now >= next_probe:
             value, error = probe(credential)
             cache['attempted_at'] = now
             cache['error'] = error
@@ -120,11 +169,9 @@ def quota():
                 cache.update(rate_limit_failures=failures, next_probe_at=now + min(1800, 300 * 2 ** (failures - 1)))
             else:
                 cache['next_probe_at'] = now + 120
-            fd = os.open(cache_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, 'w') as handle:
-                json.dump(cache, handle)
-        if not cache.get('windows'):
-            cached = load(state / 'claude-usage.json')
+            write_cache(cache_path, cache)
+        if not for_guard and not cache.get('windows'):
+            cached = load(cache_path.parent / 'claude-usage.json')
             value = windows(cached)
             if credential and value and isinstance(cached.get('timestamp'), (int, float)):
                 cache.update(windows=value, observed_at=cached['timestamp'], source='statusline_cache')
@@ -135,7 +182,48 @@ def quota():
             'status': ('unavailable' if not cache.get('windows') else
                        'stale' if cache.get('error') or cache.get('source') != 'oauth_usage' or now - observed > 120 else 'fresh'),
             'windows': cache.get('windows', {}), 'error': cache.get('error'),
+            **({'identity': identity if credential else None} if for_guard else {}),
         }
+
+
+def reset_epoch(value):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        try:
+            reset = datetime.datetime.fromisoformat(value.replace('Z', '+00:00'))
+            return reset.timestamp() if reset.tzinfo else None
+        except (ValueError, OSError, OverflowError):
+            pass
+    return None
+
+
+def weekly_guard(refresh=False, env=None):
+    env = os.environ if env is None else env
+    result = dict(state='unknown', used_percentage=None, reset_epoch=None, identity=None)
+    if not work_machine() or not subscription_env(env):
+        return dict(result, state='ineligible')
+    try:
+        reading = quota(refresh=refresh, env=env, for_guard=True)
+        if not reading['identity']:
+            return dict(result, state='ineligible')
+        if reading['source'] != 'oauth_usage':
+            return result
+        now = time.time()
+        observed = reading['observed_at']
+        window = reading['windows'].get('seven_day', {})
+        pct = window.get('used_percentage')
+        reset = reset_epoch(window.get('resets_at'))
+        if (not isinstance(observed, (int, float)) or isinstance(observed, bool)
+                or not 0 <= now - observed <= WEEKLY_MAX_AGE_S
+                or reset is None or reset <= now
+                or not isinstance(pct, (int, float)) or isinstance(pct, bool)
+                or not 0 <= pct <= 100):
+            return result
+        return dict(state='over' if pct >= WEEKLY_GUARD_PCT else 'ok',
+                    used_percentage=pct, reset_epoch=reset, identity=reading['identity'])
+    except (OSError, AttributeError, ValueError, TypeError, KeyError):
+        return result
 
 
 def snapshot(event, **context):
@@ -153,6 +241,16 @@ def snapshot(event, **context):
 
 
 def run(command, label=None, env=None):
+    # Headless callers retain their output contract and see the existing quota exit
+    # status before any model starts. Interactive Claude remains advisory.
+    options = command[1:command.index('--')] if '--' in command else command[1:]
+    if '-p' in options or '--print' in options:
+        guard = weekly_guard(refresh=True, env=env)
+        if guard['state'] == 'over':
+            reset = datetime.datetime.fromtimestamp(guard['reset_epoch']).astimezone().isoformat()
+            print(f"claude-session: weekly quota guard ({guard['used_percentage']:g}% >= "
+                  f"{WEEKLY_GUARD_PCT}%, resets {reset}); deferred", file=sys.stderr)
+            return 3
     launch_id = str(uuid.uuid4())
     context = {'launch_id': launch_id, 'label': label, 'session_id': None}
     snapshot('start', **context)
@@ -189,12 +287,17 @@ def run(command, label=None, env=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=['hook', 'run'])
+    parser.add_argument('mode', choices=['hook', 'run', 'weekly-guard'])
     parser.add_argument('--label')
     argv = sys.argv[1:]
     split = argv.index('--') if '--' in argv else len(argv)
     args = parser.parse_args(argv[:split])
     args.command = argv[split + 1:]
+    if args.mode == 'weekly-guard':
+        guard = weekly_guard(refresh=True)
+        guard.pop('identity')
+        print(json.dumps(guard))
+        return 0
     if args.mode == 'hook':
         if os.environ.get('CLAUDE_QUOTA_MANAGED'):
             return 0

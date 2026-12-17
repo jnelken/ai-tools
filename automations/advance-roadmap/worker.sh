@@ -591,6 +591,7 @@ last_hit=""     # the last provider stopped by a limit banner
 # A released daily-batch worker is reserved on one provider. We may route past that
 # reservation only when its CLI cannot start (auth/missing); a live limit still ends here.
 LEASED_WORKER="${ADVANCE_ROADMAP_BUDGET_WORKER:-}"
+CLAUDE_WEEKLY_DEFERRED=0
 for provider in "${providers[@]}"; do
   if [ "${ADVANCE_ROADMAP_INCREMENTAL:-0}" = 1 ] && [ -n "$LEASED_WORKER" ] \
       && [ "$provider" != "$LEASED_WORKER" ]; then
@@ -602,6 +603,12 @@ for provider in "${providers[@]}"; do
   # only "over its gate"; a usage.py failure (1, 2) is no reading, which never blocks.
   gate="$(python3 "$USAGE_PY" --root "$ROOT" gate --role worker --provider "$provider" 2>/dev/null)"
   if [ $? -eq 3 ]; then
+    if [ "$provider" = claude ] && jq -e '.policy == "claude-weekly-guard"' <<<"$gate" >/dev/null; then
+      echo "(deferring Claude at its weekly guard: $gate)"
+      print -r -- "$gate" >> "$LIMITED_LOG"
+      CLAUDE_WEEKLY_DEFERRED=1
+      continue
+    fi
     if [ "${ADVANCE_ROADMAP_INCREMENTAL:-0}" = 1 ] && [ "${ADVANCE_ROADMAP_JOB_OVERRIDE:-0}" = 1 ] \
        && [ "$provider" = "${ADVANCE_ROADMAP_BUDGET_WORKER:-}" ] \
        && print -r -- "$gate" | python3 -c 'import json,sys; g=json.load(sys.stdin); raise SystemExit(0 if g.get("state") == "over" and "rate limit reached" not in (g.get("reason") or "").lower() else 1)' \
@@ -626,6 +633,13 @@ PY
     print -r -- "$gate" >> "$LIMITED_LOG"
     continue
     fi
+  fi
+  if [ "$provider" = codex ] && [ "$CLAUDE_WEEKLY_DEFERRED" = 1 ]; then
+    if ! routed_model="$("${AI_TOOLS_HOME:-$HOME/.ai-tools}/bin/resolve-codex-model" --claude-model "$CLAUDE_WORKER_MODEL")"; then
+      echo "(skipping Codex fallback — corresponding model tier unavailable)"
+      continue
+    fi
+    CODEX_WORKER_MODEL="$routed_model"
   fi
   echo "=== worker try provider=$provider mode=$WORKER_MODE stamp=$STAMP ($(date)) ==="
   rc=0

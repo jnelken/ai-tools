@@ -13,3 +13,4 @@ Accepted decisions explain intent, alternatives, and consequences. Operational i
 | [0007: The main session creates Paradev workspaces, not plain worktrees](0007-no-plain-worktrees-in-the-main-session.md) | Accepted | 2026-12-11 |
 | [0008: Sleep-disabling helpers go through sleep-guard](0008-sleep-guard.md) | Accepted | 2026-12-14 |
 | [0009: Weekly session scorecard](0009-weekly-session-scorecard.md) | Accepted | 2026-12-16 |
+| [0010: Guard Claude subscription usage on work Macs](0010-work-machine-claude-weekly-guard.md) | Accepted | 2026-12-17 |

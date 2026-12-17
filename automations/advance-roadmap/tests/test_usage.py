@@ -38,6 +38,22 @@ class ContinuousProbeTest(unittest.TestCase):
             usage.refresh(root)
             self.assertEqual((claude.call_count, codex.call_count, cursor.call_count), (2, 2, 2))
 
+class WeeklyGuardTest(unittest.TestCase):
+    def test_claude_work_routes_away_while_codex_keeps_its_existing_gate(self):
+        now = time.time()
+        state = usage.empty_state()
+        guard = dict(state="over", used_percentage=85, reset_epoch=now + 3600)
+        quota = mock.Mock(WEEKLY_GUARD_PCT=85)
+        quota.weekly_guard.return_value = guard
+        with mock.patch.object(usage, "probes_enabled", return_value=True), mock.patch.object(
+                usage, "load_claude_quota", return_value=quota):
+            gate = usage.provider_gate(state, "claude", "worker", now)
+            self.assertFalse(gate["available"])
+            self.assertEqual(gate["policy"], "claude-weekly-guard")
+            self.assertTrue(usage.provider_gate(state, "codex", "worker", now)["available"])
+            self.assertTrue(usage.provider_gate(state, "claude", "worker", now + 3600)["available"])
+
+
 FUTURE = int(time.time()) + 3600
 PAST = int(time.time()) - 3600
 

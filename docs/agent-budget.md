@@ -278,3 +278,25 @@ For isolated tests, set `HOME`, `AGENT_BUDGET_CLAUDE_HOME` and
 `ADVANCE_ROADMAP_USAGE_PROBES=0`, and mock Claude's quota helper. The account-root
 override controls budget data sources; Claude's existing helper still follows
 its own HOME/config rules. No tests should use live credentials or launch models.
+
+## Claude weekly guard on work Macs
+
+On jake1 and jake2 the additional subscription guard activates at 85% of
+Claude's all-model weekly window. Check the current decision using
+`~/.ai-tools/bin/claude-session weekly-guard`. It reports the state,
+percentage, and reset epoch using the account-matched OAuth cache. A stale
+reading or a reset clears the guard until a usable observation arrives. On other
+machines or with non-subscription credentials, the command reports
+`ineligible`.
+
+The guard advises interactive starts and asks the running Claude agent to use
+`/handoff --codex` for work that can continue in the same Paradev workspace.
+The planned Claude model sets the router tier. Opus maps to the latest Sol,
+Sonnet to the latest Terra, and Haiku to the latest Luna. The resolver checks
+the signed-in Codex catalog on the target machine. The old tab is eligible for
+cleanup after verification of the successor.
+
+New managed Claude headless work and budget admissions defer through their
+existing quota paths while the guard is active. Scheduled routes can use their
+existing alternatives. Use the scope and reset shown by the guard command to
+diagnose a defer.

@@ -256,6 +256,14 @@ def windows_gate(windows: list[tuple[str, Any, float]], now: float) -> dict[str,
 
 
 def claude_gate(prov: dict[str, Any], now: float) -> dict[str, Any]:
+    quota_module = load_claude_quota() if probes_enabled() else None
+    read_guard = getattr(quota_module, "weekly_guard", None)
+    if read_guard:
+        guard = read_guard()
+        if guard["state"] == "over" and now < guard["reset_epoch"]:
+            return {"state": "over", "reset_epoch": guard["reset_epoch"],
+                    "policy": "claude-weekly-guard",
+                    "reason": f"7d {guard['used_percentage']:g}% >= {quota_module.WEEKLY_GUARD_PCT:g}%"}
     return windows_gate([("5h", prov.get("five_hour"), MAX_FIVE_HOUR_PCT),
                          ("7d", prov.get("seven_day"), MAX_SEVEN_DAY_PCT)], now)
 
@@ -361,16 +369,24 @@ def _epoch(value: Any) -> float | None:
     return None
 
 
+def load_claude_quota():
+    try:
+        spec = importlib.util.spec_from_file_location("claude_quota", claude_quota_lib() / "claude_quota.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except (OSError, AttributeError, ImportError):
+        return None
+
+
 def live_claude_reading() -> dict[str, Any] | None:
     """Only OAuth observations from claude_quota.quota(); validate statusline fallback separately.
     None when probes are off, the module cannot be loaded or it has no OAuth windows."""
     if not probes_enabled():
         return None
     try:
-        spec = importlib.util.spec_from_file_location("claude_quota", claude_quota_lib() / "claude_quota.py")
-        module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-        spec.loader.exec_module(module)  # type: ignore[union-attr]
-        quota = module.quota()
+        module = load_claude_quota()
+        quota = module.quota() if module else None
     except Exception:  # noqa: BLE001 — a broken probe must not break routing
         return None
     windows = quota.get("windows") if isinstance(quota, dict) else None
