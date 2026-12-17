@@ -214,8 +214,8 @@ def owners(c):
 
     A lease (or open item) blocks only when its block names this workspace id, worktree path,
     branch or a bound agent session id (the lease's own session field included). A lease naming
-    none of them belongs to someone else. The lease's expected time is a hint, never an expiry,
-    and a lease that cannot be parsed still blocks.
+    none of them belongs to someone else. The lease's expected time is a hint, never an expiry;
+    an unparseable lease naming this workspace still blocks.
     """
     needles = owner_needles(c)
     for rel in ('.in-progress/claimed.md', '.in-progress/owners.md', '.in-progress/open.md',
@@ -231,12 +231,11 @@ def owners(c):
             low = block.lower()
             named = any(n.lower() in low for n in needles)
             item = next((ln.strip() for ln in block.splitlines() if ln.strip()), '')[:60]
-            if '- Lease:' in block:
+            if '- Lease:' in block and named:
                 rows = [ln for ln in block.splitlines() if '- Lease:' in ln]
                 if any(not LEASE_LINE.match(ln) for ln in rows):
                     raise Refusal(f'unparseable lease in {rel} ({item}); settle ownership first')
-                if named:
-                    raise Refusal(f'pending owner/lease naming this workspace in {rel} ({item}); settle ownership first')
+                raise Refusal(f'pending owner/lease naming this workspace in {rel} ({item}); settle ownership first')
             elif named and re.search(r'^- \[ \]', block, re.M):
                 raise Refusal(f'pending owner/lease naming this workspace in {rel} ({item}); settle ownership first')
     queue = Path(os.environ.get('ADVANCE_ROADMAP_ROOT', Path(HOME, '.claude/automations/advance-roadmap')))

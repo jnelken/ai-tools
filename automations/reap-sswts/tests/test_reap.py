@@ -720,11 +720,16 @@ class ReapTest(unittest.TestCase):
         self.claimed(f'Superset workspace {WS} follow-up')
         self.assertIn('lease', self.targeted('--check', rc=1)['reason'])
 
-    def test_unparseable_lease_still_blocks(self):
+    def test_unparseable_lease_naming_workspace_still_blocks(self):
         (self.root/'.in-progress').mkdir()
-        (self.root/'.in-progress/claimed.md').write_text('- [ ] Datadog naming\n  - Lease: broken lease line\n')
+        (self.root/'.in-progress/claimed.md').write_text('- [ ] Follow-up on feat\n  - Lease: broken lease line\n')
         out = self.targeted('--check', rc=1)
         self.assertIn('lease', out['reason']); self.assertIn('unparseable', out['reason'])
+
+    def test_unrelated_unparseable_lease_does_not_block(self):
+        (self.root/'.in-progress').mkdir()
+        (self.root/'.in-progress/claimed.md').write_text('- [ ] Datadog naming\n  - Lease: broken lease line\n')
+        self.assertTrue(self.targeted('--check')['ok'])
 
     def test_unreadable_owner_file_blocks(self):
         (self.root/'.in-progress').mkdir()
