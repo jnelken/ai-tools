@@ -24,6 +24,14 @@ Each automation keeps its own `logs/` locally under `~/.claude/automations/<name
 — a real directory outside the deploy clone, which is why it's runtime output and never
 makes the deploy clone dirty.
 
+## Running the tests (POSIX only)
+
+The automations are macOS/Linux software: they use `launchd`, `fcntl`/`os.killpg` and POSIX shell.
+Their test suites (`automations/*/tests`) are POSIX-only and run on the Mac. **On native Windows
+(OMEN) the launchd automations are intentionally off, so do not run these suites there**: most of
+`advance-roadmap`'s fail for platform reasons, not regressions. Only `punchin.py` (and its
+`test_punchin.py`) is expected to work on Windows. Don't port or skip tests to make them pass there.
+
 ## Skill-backed automations
 
 An automation is a schedule plus a skill name; nothing else. The procedure lives in

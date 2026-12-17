@@ -44,6 +44,8 @@ schedule and the skill name, run through `bin/skill-automation`. See "Skill-back
 `automations/README.md`. Do not add a bespoke `run.sh` that embeds a prompt. A deterministic job with no
 model is not a skill: keep its script in `automations/<name>/` and run it through `bin/script-automation`.
 
+**Don't run `automations/*/tests` on native Windows.** They are POSIX-only and the automations are off there; see "Running the tests (POSIX only)" in `automations/README.md`. Only `test_punchin.py` applies on Windows.
+
 ## ADRs are required for devx systems (standing)
 
 **Any custom system that affects the long-term usage or scalability of Jake's devx setup gets an ADR in `adr/`, in the same change that builds it.** "Devx setup" covers this repo and `~/dotfiles`; dotfiles decisions are recorded here too. The test: a new or changed format, storage location, cross-tool convention, hook/skill architecture, or migration that later sessions, other machines or other coding tools will depend on. A bug fix, a prose edit or a single-skill tweak doesn't qualify.
