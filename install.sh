@@ -636,6 +636,37 @@ wire_claude_quota_hooks() {
   ' "$real" > "$real.tmp" && mv "$real.tmp" "$real"
 }
 
+# The Python guard enforces machine, account, and interactive-session eligibility.
+wire_claude_weekly_guard_hooks() {
+  command -v jq >/dev/null 2>&1 || return 0
+  [ -f "$SRC_ROOT/hooks/claude-weekly-guard.py" ] || return 0
+  python3 -B - "$SRC_ROOT/lib" <<'PY' || return 0
+import sys
+
+sys.path.insert(0, sys.argv[1])
+try:
+    from claude_quota import work_machine
+except ImportError:
+    sys.exit(1)
+sys.exit(0 if work_machine() else 1)
+PY
+  mkdir -p "$CLAUDE_DIR"
+  if [ -f "$SETTINGS" ]; then
+    backup_settings_once
+  else
+    echo '{}' > "$SETTINGS"
+  fi
+  local real; real="$(settings_target)"
+  local cmd='python3 "$HOME/.claude/hooks/claude-weekly-guard.py"'
+  jq --arg cmd "$cmd" '
+    reduce ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"][] as $event (. ;
+      if any((.hooks[$event] // [])[]?.hooks[]?; (.command // "" | contains("claude-weekly-guard.py")))
+      then . else .hooks[$event] = ((.hooks[$event] // []) + [{hooks:[{
+        type:"command", command:$cmd, timeout:(if $event == "PostToolUse" then 3 else 8 end)
+      }]}]) end)
+  ' "$real" > "$real.tmp" && mv "$real.tmp" "$real"
+}
+
 # Shared admission gate and exact-child lifecycle release; preserve custom hooks.
 wire_agent_budget_hooks() {
   command -v jq >/dev/null 2>&1 || return 0
@@ -689,6 +720,7 @@ section_hooks() {
   wire_ai_tools_sync_hook
   wire_ai_tools_deploy_guard_hook
   wire_claude_quota_hooks
+  wire_claude_weekly_guard_hooks
   wire_agent_budget_hooks
   local entry
   for entry in agent-budget fanout; do

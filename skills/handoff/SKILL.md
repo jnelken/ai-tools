@@ -2,13 +2,72 @@
 name: handoff
 description: >-
   Summarize the session's true state and spawn a continuation Claude agent in a new Superset terminal
-  tab (or a claude.ai cloud session with `--cloud`), after running the close-out sweep, so work
+  tab (Codex with `--codex`, or a claude.ai cloud session with `--cloud`), so work
   continues on a small accurate context. Use when the user wants to hand off, continue in a fresh
   session or tab, spin up a successor, or says the context is getting long or heavy. Arguments become
   the successor's mission.
 ---
 
 # Handoff
+
+## Codex continuation (`--codex [instructions]`)
+
+When the first argument is `--codex`, follow this section from start to finish. The quota
+hook can request this mode during unfinished work. A handoff can also be requested explicitly
+on any machine. Carry additional arguments into the mission within the user's approved scope.
+
+1. Identify the specific authorized work that is still actionable. End normally if the task is
+   empty, complete, paused by Jake, or waiting solely for Jake. Honor any instruction against
+   launching or transferring. Resolve or record the state of background jobs before handoff.
+   Only transfer once the parent and its jobs can stop writing to the handed-off worktree.
+2. Do a bounded close-out review of the current task and checkout. Preserve the workspace,
+   current branch, dirty files, and unpushed commits in place. Carry existing ticket, PR, and
+   lease references in the brief. Keep incidental findings in the brief and leave their filing,
+   pushes, deployments, workspace cleanup, and new permissions to the usual authorization gates.
+3. Save a private scratch brief with the user's actual task, verified local changes, current
+   worktree and branch, settled decisions, pending approvals and exact gates, and the remaining
+   work. End the brief with `## First useful actions` followed by concrete authorized steps Codex
+   can start immediately. Include specific checks and artifact paths. Keep secrets, raw transcripts,
+   and raw production data out of the brief. If a claimed item should transfer, include the
+   `lease.py claim` command with `--provider codex`, the successor's exact session ID from its
+   environment, and `--from` with the current Claude session ID.
+4. Give the helper the explicit planned Claude model when the user or accepted plan names one,
+   then the current Claude model when known. For the latter use available session metadata or the
+   latest real Claude assistant model in this session's transcript. If neither identifies a tier,
+   apply the existing task model router (`~/.claude/MODEL_ROUTER.md`) and pass its task tier.
+   The helper maps Opus to director, Sonnet to worker, and Haiku to screener. A current model outside
+   those families, such as Fable, uses the task router tier. The helper resolves
+   a concrete model on the current host, uses high effort for director and worker, and keeps the
+   screener's default effort.
+
+   ```bash
+   python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/handoff/scripts/launch-codex.py" \
+     --brief "$BRIEF" --router-tier "$ROUTER_TIER"
+   ```
+
+   Pass `--planned-model` and/or `--current-model` when available. The session ID defaults to
+   `CLAUDE_CODE_SESSION_ID`; supply `--session` only with the exact known ID. Use `--brief-only`
+   when the work can be preserved but live transfer is ruled out. The helper saves the brief under
+   the local Claude config directory before checking the workspace or attempting a launch. If
+   that directory is ephemeral or unwritable, give Jake the complete brief in the reply.
+
+   The launcher checks the exact local workspace path and source terminal, then uses the host's
+   configured Codex preset. Preserve task-level approvals in the successor brief and surface any
+   tool permission gate normally. Keep the brief available if the tool is denied.
+5. Treat a potentially successful launch as the transfer of write ownership. The helper records
+   the attempt before launch and verifies a live distinct Codex terminal, the requested model on
+   its status line, and an acceptance message from Codex's transcript. The successor starts the
+   authorized first actions without waiting for Jake to repeat instructions. Act on the result:
+
+   - **`verified`** — report the model, tab title and ID, workspace name and links. Run only the
+     [tab-only handoff marker path](../self-destruct/SKILL.md#handoff-marker). The parent stays
+     read-only for this workstream.
+   - **`unverified`** — report the brief, receipt, and terminal ID if known. Keep the parent tab
+     open and the workstream read-only while the result is uncertain. Inspect that attempt before
+     any further action. Avoid another launch or the reap marker.
+   - **`brief_saved`** — report the durable brief and the reason transfer could not proceed. Keep
+     the tab open. **`error`** means the durable result could not be confirmed. Give Jake the brief
+     if persistence failed and preserve the parent tab.
 
 ## Overview
 
