@@ -55,16 +55,24 @@ on any machine. Carry additional arguments into the mission within the user's ap
    configured Codex preset. Preserve task-level approvals in the successor brief and surface any
    tool permission gate normally. Keep the brief available if the tool is denied.
 5. Treat a potentially successful launch as the transfer of write ownership. The helper records
-   the attempt before launch and verifies a live distinct Codex terminal, the requested model on
-   its status line, and an acceptance message from Codex's transcript. The successor starts the
-   authorized first actions without waiting for Jake to repeat instructions. Act on the result:
+   the attempt in a private per-source receipt under `~/.claude/handoffs/codex/` (or under
+   `CLAUDE_CONFIG_DIR` when set). Verification requires a live distinct successor terminal,
+   the requested model and Codex session ID from its current status line, and an acceptance
+   message from its Codex transcript. The successor starts the authorized first actions without
+   waiting for Jake to repeat instructions.
 
-   - **`verified`** — report the model, tab title and ID, workspace name and links. Run only the
-     [tab-only handoff marker path](../self-destruct/SKILL.md#handoff-marker). The parent stays
-     read-only for this workstream.
-   - **`unverified`** — report the brief, receipt, and terminal ID if known. Keep the parent tab
-     open and the workstream read-only while the result is uncertain. Inspect that attempt before
-     any further action. Avoid another launch or the reap marker.
+   - **`verified`** — print the source Claude session ID (`sourceClaudeSessionId`), successor
+     Codex session ID (`codexSessionId`), and receipt path (`receipt`). Report the Paradev
+     workspace name, links and ID (`workspace`), the Paradev tab title and terminal ID
+     (`terminal`), and any Paradev host ID (`hostId`) or attached pane ID (`paneId`). A
+     background terminal can verify with a null `paneId`. The parent stays read-only for this
+     workstream. For a freshly verified launch, run the
+     [tab-only handoff marker path](../self-destruct/SKILL.md#handoff-marker). A repeat invocation
+     can report saved verification with `replayed: true`. Report that receipt and keep the
+     parent tab open because the saved result only records verification at launch time.
+   - **`unverified`** — report the brief, receipt, and Paradev terminal ID if known. Keep the
+     parent tab open and the workstream read-only while the result is uncertain. Inspect that
+     attempt before any further action. Avoid another launch or the reap marker.
    - **`brief_saved`** — report the durable brief and the reason transfer could not proceed. Keep
      the tab open. **`error`** means the durable result could not be confirmed. Give Jake the brief
      if persistence failed and preserve the parent tab.

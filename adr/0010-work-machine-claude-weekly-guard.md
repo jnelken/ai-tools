@@ -13,6 +13,8 @@ Use the existing OAuth usage probe and its account-matched cache. The guard acti
 
 Interactive Claude shows an advisory and hands off actionable work at a safe checkpoint on a supported Paradev workspace. The existing handoff skill owns the brief, destination and succession. Use the planned Claude model first, then the current Claude family, then the task tier. Opus goes to Sol, Sonnet to Terra and Haiku to Luna. Resolve the latest supported model on the destination host with the existing Codex app-server catalog lookup. Keep the source tab open until the successor takes the brief in the same workspace.
 
+Each verified Claude-to-Codex handoff records the old Claude session, new Codex session, and Paradev host, workspace, and terminal in the existing private launch receipt. A pane ID is optional because a terminal can run without a desktop pane. The short confirmation repeats the IDs so an orchestrator can record them in its worker roster. The on-disk receipt survives closing the source tab and distinguishes verified handoffs from launches that may have started but could not be verified.
+
 Managed headless starts defer at the guard and follow existing routing or queue behavior. The five-hour limits and Codex budget remain independent. Running headless jobs retain their leases and complete normally.
 
 ## Alternatives considered

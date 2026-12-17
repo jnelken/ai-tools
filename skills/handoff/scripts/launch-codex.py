@@ -16,6 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 ALIASES = {'director': 'gpt-latest-sol', 'worker': 'gpt-latest-terra', 'screener': 'gpt-latest-luna'}
 SESSION_ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
+CODEX_SESSION_ID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', re.I)
 MODEL_ID = re.compile(r'gpt-[A-Za-z0-9._-]{1,100}')
 BRIEF_LIMIT = 16_000
 VERIFY_SECONDS = 45
@@ -146,13 +147,22 @@ def launch_prompt(brief, nonce):
     )
 
 
-def has_model(screen, model, effort):
-    # Match Codex's status row, not a model name mentioned in the rendered prompt.
-    effort_pattern = r'(?:\s+[\w-]+)?' if not effort else r'\s+high'
-    return bool(re.search(rf'^\s*{re.escape(model)}{effort_pattern}\s+·', screen, re.I | re.M))
+def footer_session_id(screen, branch, model, effort):
+    # The two bottom rows contain the configured status line and Codex's shortcut hints.
+    # Keep the model check and thread ID on the same row, outside the prompt and scrollback.
+    rows = screen.splitlines()
+    if len(rows) != 2 or not re.match(r'^ +(?:← for agents · )?\? for shortcuts(?: |$)', rows[1]):
+        return None
+    effort_pattern = r' high' if effort else r'(?: (?:none|minimal|low|medium|high|xhigh|max|ultra))?'
+    status = re.fullmatch(
+        rf' +(?i:{re.escape(model)}{effort_pattern}) · {re.escape(branch)} · '
+        rf'((?i:{CODEX_SESSION_ID.pattern}))(?: ·(?: .*)?)? *',
+        rows[0],
+    )
+    return status[1] if status else None
 
 
-def verify(executable, workspace_id, terminal_id, model, effort, nonce):
+def verify(executable, workspace_id, terminal_id, branch, model, effort, nonce):
     deadline = time.monotonic() + VERIFY_SECONDS
     while True:
         remaining = deadline - time.monotonic()
@@ -162,16 +172,55 @@ def verify(executable, workspace_id, terminal_id, model, effort, nonce):
             terminal = live_terminal(executable, workspace_id, terminal_id, timeout=2)
             if terminal:
                 args = ('--workspace', workspace_id, '--terminal', terminal_id)
-                screen = local_cli(executable, 'terminals', 'read', *args, timeout=2)
+                screen = local_cli(executable, 'terminals', 'read', *args, '--max-lines', '2', timeout=2)
+                if screen.get('terminalId') != terminal_id:
+                    raise HandoffError('The read did not identify the successor terminal.')
+                session_id = footer_session_id(screen.get('text', ''), branch, model, effort)
+                if not session_id:
+                    raise HandoffError('The Codex status footer did not verify the successor session.')
                 transcript = local_cli(executable, 'agents', 'read', *args, timeout=2)
                 accepted = re.search(rf'^Assistant: Handoff accepted {re.escape(nonce)}\s*$',
                                      transcript.get('text', ''), re.M)
-                if (screen.get('terminalId') == terminal_id and transcript.get('harness') == 'codex'
-                        and has_model(screen.get('text', ''), model, effort) and accepted):
-                    return terminal
+                if (transcript.get('harness') == 'codex' and accepted
+                        and transcript.get('terminalId', terminal_id) == terminal_id
+                        and transcript.get('workspaceId', workspace_id) == workspace_id):
+                    return terminal, session_id
         except (HandoffError, AttributeError, KeyError, TypeError):
             pass
         time.sleep(2)
+
+
+def attached_pane_id(executable, workspace_id, terminal_id):
+    try:
+        # Unlike terminal reads, panes list is local by default and has no --local flag.
+        layout = json.loads(command([executable, 'panes', 'list', '--workspace', workspace_id, '--json'],
+                                    timeout=2))
+        if layout.get('workspaceId', workspace_id) != workspace_id:
+            return None
+        tabs = [*layout.get('tabs', []), *(layout.get('sidebar') or {}).get('tabs', [])]
+        pane_ids = {
+            pane['id'] for tab in tabs for pane in tab.get('panes', [])
+            if pane.get('terminalId') == terminal_id and isinstance(pane.get('id'), str)
+            and SESSION_ID.fullmatch(pane['id'])
+        }
+        return next(iter(pane_ids)) if len(pane_ids) == 1 else None
+    except (HandoffError, AttributeError, TypeError, ValueError):
+        return None
+
+
+def existing_attempt(receipt_path, session, brief_only):
+    if not brief_only:
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
+            if (receipt.get('status') == 'verified' and receipt.get('sourceClaudeSessionId') == session
+                    and CODEX_SESSION_ID.fullmatch(receipt.get('codexSessionId') or '')
+                    and SESSION_ID.fullmatch(receipt.get('workspace') or '')
+                    and SESSION_ID.fullmatch(receipt.get('terminal') or '')):
+                return {**receipt, 'receipt': str(receipt_path), 'replayed': True}
+        except (OSError, AttributeError, TypeError, ValueError):
+            pass
+    return {'status': 'unverified', 'detail': 'A launch was already attempted. Inspect its receipt.',
+            'receipt': str(receipt_path)}
 
 
 def handoff(options, config):
@@ -180,8 +229,7 @@ def handoff(options, config):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     receipt_path = directory / f'{session}.launch.json'
     if receipt_path.exists():
-        return {'status': 'unverified', 'detail': 'A launch was already attempted. Inspect its receipt.',
-                'receipt': str(receipt_path)}
+        return existing_attempt(receipt_path, session, options.brief_only)
 
     brief = read_brief(options.brief)
     digest = hashlib.sha256(brief.encode()).hexdigest()[:16]
@@ -203,7 +251,11 @@ def handoff(options, config):
 
     workspace_id = workspace['id']
     receipt = {'workspace': workspace_id, 'workspaceName': workspace.get('name'), 'model': model,
-               'brief': str(brief_path), 'status': 'unverified'}
+               'brief': str(brief_path), 'status': 'unverified', 'sourceClaudeSessionId': session,
+               'codexSessionId': None, 'paneId': None}
+    host_id = workspace.get('hostId')
+    if isinstance(host_id, str) and SESSION_ID.fullmatch(host_id):
+        receipt['hostId'] = host_id
     reply.update(receipt, receipt=str(receipt_path))
     nonce = secrets.token_hex(12)
     try:
@@ -223,13 +275,16 @@ def handoff(options, config):
             raise HandoffError('Launch response did not identify a distinct successor terminal.')
         receipt['terminal'] = terminal_id
         atomic_write(receipt_path, json.dumps(receipt))
-        terminal = verify(executable, workspace_id, terminal_id, model, effort, nonce)
-        if not terminal:
-            raise HandoffError('Codex acceptance and the requested model could not both be verified.')
+        verified = verify(executable, workspace_id, terminal_id, workspace['branch'], model, effort, nonce)
+        if not verified:
+            raise HandoffError('Codex acceptance, the requested model, and the Codex session ID '
+                               'could not all be verified.')
     except (HandoffError, OSError, AttributeError, TypeError, ValueError) as error:
         detail = str(error) if isinstance(error, HandoffError) else 'Paradev launch result could not be verified.'
         return {**reply, **receipt, 'detail': detail}
-    receipt.update(status='verified', title=terminal.get('title'),
+    terminal, session_id = verified
+    receipt.update(status='verified', title=terminal.get('title'), codexSessionId=session_id,
+                   paneId=attached_pane_id(executable, workspace_id, terminal_id),
                    webUrl=workspace.get('webUrl'), url=workspace.get('url'))
     atomic_write(receipt_path, json.dumps(receipt))
     return {**reply, **receipt}

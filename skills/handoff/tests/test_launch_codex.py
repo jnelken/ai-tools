@@ -17,6 +17,10 @@ SAFE_PRESET = {'id': 'safe-preset-id', 'presetId': 'codex', 'command': 'codex', 
                'promptTransport': 'argv', 'promptArgs': ['--'],
                'args': ['--sandbox', 'workspace-write', '--ask-for-approval', 'on-request']}
 BYPASS = {**SAFE_PRESET, 'id': 'unsafe-preset-id', 'args': ['--dangerously-bypass-approvals-and-sandbox']}
+CODEX_ID = '01a28491-8519-7202-af51-5a71b6767923'
+OTHER_CODEX_ID = '01a28491-8519-7202-af51-5a71b6767924'
+HINTS = '  ← for agents · ? for shortcuts                   ⚠ 3 warnings · f2 to view'
+FOOTER = f'  GPT-6.2-Terra high · work-branch · {CODEX_ID} · Context 8% used · 48.1K used'
 
 
 class LaunchTests(unittest.TestCase):
@@ -31,8 +35,9 @@ class LaunchTests(unittest.TestCase):
                                           planned_model='', current_model='', router_tier='worker')
         self.workspace = {'id': 'workspace', 'worktreePath': str(self.base), 'name': 'next task',
                           'branch': 'work-branch', 'url': 'superset://v2-workspace/workspace',
-                          'webUrl': 'https://app.paradev.com/workspaces/workspace'}
+                          'webUrl': 'https://app.paradev.com/workspaces/workspace', 'hostId': 'host'}
         self.parent = {'workspaceId': 'workspace', 'terminalId': 'parent', 'exited': False}
+        self.receipt_path = self.base / 'handoffs' / 'codex' / 'source.launch.json'
 
     def test_model_priority_and_default_screener_effort(self):
         resolver = Mock(side_effect=lambda args, **_: 'gpt-6-' + args[1].rsplit('-', 1)[1] + '\n')
@@ -104,25 +109,91 @@ class LaunchTests(unittest.TestCase):
                 launch.handoff(self.options, self.base)
             which.assert_not_called()
 
-    def test_verified_launch_requires_explicit_model_and_acceptance(self):
+    def test_verified_receipt_keeps_paradev_and_provider_ids(self):
         child = {'terminalId': 'child', 'title': 'Codex'}
         command = Mock(return_value={'kind': 'terminal', 'sessionId': 'child'})
+
+        def verify_launch(*args):
+            partial = json.loads(self.receipt_path.read_text())
+            self.assertEqual(partial['status'], 'unverified')
+            self.assertEqual(partial['terminal'], 'child')
+            self.assertEqual(partial['sourceClaudeSessionId'], 'source')
+            self.assertIsNone(partial['codexSessionId'])
+            self.assertIsNone(partial['paneId'])
+            return child, CODEX_ID
+
         with (patch.object(launch.shutil, 'which', return_value='superset'),
               patch.object(launch, 'verified_workspace', return_value=(self.workspace, 'parent')),
               patch.object(launch, 'select_preset', return_value='safe-preset-id'),
               patch.object(launch, 'resolve_model', return_value=('gpt-6.2-terra', ['--effort', 'high'])),
               patch.object(launch, 'local_cli', command),
-              patch.object(launch, 'verify', return_value=child) as verify):
+              patch.object(launch, 'verify', side_effect=verify_launch) as verify,
+              patch.object(launch, 'attached_pane_id', return_value='pane-child') as pane):
             result = launch.handoff(self.options, self.base)
         self.assertEqual(result['status'], 'verified')
+        self.assertEqual(result['workspace'], 'workspace')
         self.assertEqual(result['terminal'], 'child')
+        self.assertEqual(result['hostId'], 'host')
+        self.assertEqual(result['sourceClaudeSessionId'], 'source')
+        self.assertEqual(result['codexSessionId'], CODEX_ID)
+        self.assertEqual(result['paneId'], 'pane-child')
+        pane.assert_called_once_with('superset', 'workspace', 'child')
         args = command.call_args.args
         self.assertEqual(args[:11], ('superset', 'agents', 'create', '--workspace', 'workspace',
                                      '--agent', 'safe-preset-id', '--model', 'gpt-6.2-terra', '--effort', 'high'))
         self.assertIn(self.brief.read_text(), args[-1])
         nonce = verify.call_args.args[-1]
         self.assertNotIn(nonce, args[-1])
-        self.assertEqual(json.loads(Path(result['receipt']).read_text())['status'], 'verified')
+        receipt = Path(result['receipt'])
+        self.assertEqual(receipt, self.receipt_path)
+        self.assertEqual(stat.S_IMODE(receipt.stat().st_mode), 0o600)
+        self.assertEqual(json.loads(receipt.read_text()), {k: v for k, v in result.items() if k != 'receipt'})
+        self.brief.unlink()
+        before = receipt.stat()
+        with patch.object(launch.shutil, 'which') as which:
+            replay = launch.handoff(self.options, self.base)
+            which.assert_not_called()
+        self.assertEqual(replay, {**result, 'replayed': True})
+        self.assertEqual(receipt.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertEqual(receipt.stat().st_ino, before.st_ino)
+
+    def test_verified_handoff_on_host_without_layout(self):
+        workspace = {key: value for key, value in self.workspace.items() if key != 'hostId'}
+        with (patch.object(launch.shutil, 'which', return_value='superset'),
+              patch.object(launch, 'verified_workspace', return_value=(workspace, 'parent')),
+              patch.object(launch, 'select_preset', return_value='safe-preset-id'),
+              patch.object(launch, 'resolve_model', return_value=('gpt-6-terra', [])),
+              patch.object(launch, 'local_cli', return_value={'kind': 'terminal', 'sessionId': 'child'}),
+              patch.object(launch, 'verify', return_value=({'title': 'Codex'}, CODEX_ID)),
+              patch.object(launch, 'command', side_effect=launch.HandoffError('No desktop layout')) as cmd):
+            result = launch.handoff(self.options, self.base)
+        self.assertEqual(result['status'], 'verified')
+        self.assertIsNone(result['paneId'])
+        self.assertNotIn('hostId', result)
+        cmd.assert_called_once_with(['superset', 'panes', 'list', '--workspace', 'workspace', '--json'],
+                                    timeout=2)
+
+    def test_existing_legacy_partial_or_unreadable_receipts_still_prevent_launch(self):
+        self.receipt_path.parent.mkdir(parents=True)
+        legacy = {'status': 'verified', 'workspace': 'workspace', 'terminal': 'child'}
+        current = {**legacy, 'sourceClaudeSessionId': 'source', 'codexSessionId': CODEX_ID}
+        for receipt, brief_only in (
+            ('{', False),
+            (json.dumps(legacy), False),
+            (json.dumps({**current, 'status': 'unverified'}), False),
+            (json.dumps({**current, 'sourceClaudeSessionId': 'other-source'}), False),
+            (json.dumps({**current, 'codexSessionId': 'not-a-uuid'}), False),
+            (json.dumps(current), True),
+        ):
+            with self.subTest(receipt=receipt, brief_only=brief_only):
+                self.options.brief_only = brief_only
+                self.receipt_path.write_text(receipt)
+                with patch.object(launch.shutil, 'which') as which:
+                    result = launch.handoff(self.options, self.base)
+                    which.assert_not_called()
+                self.assertEqual(result['status'], 'unverified')
+                self.assertEqual(result['receipt'], str(self.receipt_path))
+                self.assertEqual(self.receipt_path.read_text(), receipt)
 
     def test_timeout_or_bad_create_response_never_launches_twice(self):
         cli = Mock(side_effect=launch.HandoffError('create timed out'))
@@ -137,30 +208,101 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(first['status'], 'unverified')
         self.assertEqual(second['status'], 'unverified')
         self.assertTrue(Path(first['brief']).exists())
-        self.assertTrue(Path(first['receipt']).exists())
+        receipt = json.loads(Path(first['receipt']).read_text())
+        self.assertEqual(receipt['sourceClaudeSessionId'], 'source')
+        self.assertNotIn('terminal', receipt)
+        self.assertIsNone(receipt['codexSessionId'])
+        self.assertIsNone(receipt['paneId'])
         verify.assert_not_called()
         cli.assert_called_once()
 
-    def test_verification_requires_live_codex_transcript_ack_and_model_status_line(self):
-        terminal = {'terminalId': 'child', 'exited': False}
-        for live, harness, speaker, footer, expected in (
-            (terminal, 'codex', 'Assistant', ' GPT-6.2-Terra high · branch', terminal),
-            (None, 'codex', 'Assistant', ' GPT-6.2-Terra high · branch', None),
-            (terminal, 'claude', 'Assistant', ' GPT-6.2-Terra high · branch', None),
-            (terminal, 'codex', 'User', ' GPT-6.2-Terra high · branch', None),
-            (terminal, 'codex', 'Assistant', ' GPT-6.2-Sol high · branch', None),
-            (terminal, 'codex', 'Assistant', ' GPT-6.2-Terra medium · branch', None),
-            (terminal, 'codex', 'Assistant', 'launching GPT-6.2-Terra high · branch', None),
+    def test_unverified_successor_keeps_partial_terminal_receipt(self):
+        with (patch.object(launch.shutil, 'which', return_value='superset'),
+              patch.object(launch, 'verified_workspace', return_value=(self.workspace, 'parent')),
+              patch.object(launch, 'select_preset', return_value='safe-preset-id'),
+              patch.object(launch, 'resolve_model', return_value=('gpt-6-terra', [])),
+              patch.object(launch, 'local_cli', return_value={'kind': 'terminal', 'sessionId': 'child'}),
+              patch.object(launch, 'verify', return_value=None),
+              patch.object(launch, 'attached_pane_id') as pane):
+            result = launch.handoff(self.options, self.base)
+        self.assertEqual(result['status'], 'unverified')
+        self.assertEqual(result['terminal'], 'child')
+        self.assertIsNone(result['codexSessionId'])
+        self.assertIsNone(result['paneId'])
+        self.assertEqual(json.loads(self.receipt_path.read_text())['terminal'], 'child')
+        pane.assert_not_called()
+
+    def test_footer_requires_exact_model_branch_and_complete_uuid_on_status_row(self):
+        for footer, effort, expected in (
+            (FOOTER, ['--effort', 'high'], CODEX_ID),
+            (f'  GPT-6.2-Terra · work-branch · {CODEX_ID}', [], CODEX_ID),
+            (f'  GPT-6.2-Terra low · work-branch · {CODEX_ID} · Cont', [], CODEX_ID),
+            (f'  GPT-6.2-Terra high · work-branch · {CODEX_ID} ·', [], CODEX_ID),
+            (FOOTER.replace(CODEX_ID, CODEX_ID[:-1]), [], None),
+            (FOOTER.replace(CODEX_ID, f'{CODEX_ID}0'), [], None),
+            (FOOTER.replace(CODEX_ID, f'{CODEX_ID} extra'), [], None),
+            (FOOTER.replace('work-branch', 'work-branch-2'), [], None),
+            (FOOTER.replace('work-branch', CODEX_ID), [], None),
+            (FOOTER.replace(f'work-branch · {CODEX_ID}', CODEX_ID), [], None),
+            (FOOTER.replace(CODEX_ID, 'Context 8% used') + f' · {OTHER_CODEX_ID}', [], None),
+            (FOOTER.replace('Terra', 'Sol'), [], None),
+            (FOOTER.replace('high', 'medium'), ['--effort', 'high'], None),
+            (f'  › {FOOTER.lstrip()}', [], None),
+            (f'    {FOOTER}\n  unrelated bottom row', [], None),
         ):
-            screen = {'terminalId': 'child', 'text': footer}
-            transcript = {'harness': harness, 'text': f'{speaker}: Handoff accepted nonce\n'}
-            with (patch.object(launch, 'live_terminal', return_value=live),
-                  patch.object(launch, 'local_cli', side_effect=[screen, transcript]),
+            with self.subTest(footer=footer, effort=effort):
+                self.assertEqual(launch.footer_session_id(f'{footer}\n{HINTS}', 'work-branch',
+                                                          'gpt-6.2-terra', effort), expected)
+        self.assertIsNone(launch.footer_session_id(f'{FOOTER}\nshell output', 'work-branch',
+                                                  'gpt-6.2-terra', []))
+
+    def test_verification_requires_exact_live_terminal_and_codex_transcript_ack(self):
+        terminal = {'terminalId': 'child', 'exited': False}
+        screen = {'terminalId': 'child', 'text': f'{FOOTER}\n{HINTS}'}
+        transcript = {'harness': 'codex', 'text': 'Assistant: Handoff accepted nonce\n'}
+        for live, snapshot, history, expected in (
+            (terminal, screen, transcript, (terminal, CODEX_ID)),
+            (None, screen, transcript, None),
+            (terminal, {**screen, 'terminalId': 'another-terminal'}, transcript, None),
+            (terminal, {**screen, 'text': f'{FOOTER}\n  shell output'}, transcript, None),
+            (terminal, {**screen, 'text': f'  GPT-6.2-Terra high · work-branch\n{HINTS}'}, transcript, None),
+            (terminal, screen, {**transcript, 'harness': 'claude'}, None),
+            (terminal, screen, {**transcript, 'terminalId': 'another-terminal'}, None),
+            (terminal, screen, {**transcript, 'text': 'User: Handoff accepted nonce\n'}, None),
+            (terminal, screen, {**transcript, 'text': 'Assistant: Handoff accepted somebody-else\n'}, None),
+        ):
+            with (self.subTest(live=live, snapshot=snapshot, history=history),
+                  patch.object(launch, 'live_terminal', return_value=live) as listing,
+                  patch.object(launch, 'local_cli', side_effect=[snapshot, history]) as cli,
                   patch.object(launch.time, 'monotonic', side_effect=[0, 1, launch.VERIFY_SECONDS]),
                   patch.object(launch.time, 'sleep')):
-                result = launch.verify('superset', 'workspace', 'child', 'gpt-6.2-terra',
+                result = launch.verify('superset', 'workspace', 'child', 'work-branch', 'gpt-6.2-terra',
                                        ['--effort', 'high'], 'nonce')
-            self.assertEqual(result, expected)
+                self.assertEqual(result, expected)
+                listing.assert_called_once_with('superset', 'workspace', 'child', timeout=2)
+                if expected:
+                    self.assertEqual(cli.call_args_list[0].args, (
+                        'superset', 'terminals', 'read', '--workspace', 'workspace', '--terminal', 'child',
+                        '--max-lines', '2',
+                    ))
+                    self.assertEqual(cli.call_args_list[1].args, (
+                        'superset', 'agents', 'read', '--workspace', 'workspace', '--terminal', 'child',
+                    ))
+
+    def test_pane_lookup_matches_only_the_successor_terminal_in_either_area(self):
+        child = {'id': 'pane-child', 'terminalId': 'child'}
+        other = {'id': 'pane-other', 'terminalId': 'child-other'}
+        for main_panes, sidebar_panes, workspace_id, expected in (
+            ([child], [other], 'workspace', 'pane-child'),
+            ([other], [child], 'workspace', 'pane-child'),
+            ([other], [], 'workspace', None),
+            ([child], [], 'other-workspace', None),
+            ([child], [{'id': 'pane-child-2', 'terminalId': 'child'}], 'workspace', None),
+        ):
+            layout = {'workspaceId': workspace_id, 'tabs': [{'panes': main_panes}],
+                      'sidebar': {'tabs': [{'panes': sidebar_panes}]}}
+            with self.subTest(layout=layout), patch.object(launch, 'command', return_value=json.dumps(layout)):
+                self.assertEqual(launch.attached_pane_id('superset', 'workspace', 'child'), expected)
 
 
 if __name__ == '__main__':
