@@ -60,10 +60,11 @@ windows are the retired scheduler; its helpers are still imported.) The batch ru
 3. **Build.** Workers are released at the barrier, two threads of a repo at least 20s apart, a
    serialized thread only after its predecessor ends. Each worker's brief carries the approver's
    acknowledged conflicts and the sibling threads (WORKER.md *Threads*).
-4. **Summarize.** When the last thread has stopped, `daily_batch.py` posts **one** Slack summary
-   through Slackagent (ships first, no-item repos collapsed, threads grouped by repo). Daily-batch runs post one batch summary; quota-driven runs post each run individually.
-   The consecutive-failure alert is separate and still fires.
-   A lone `run.sh` outside a batch still posts its own line.
+4. **Summarize.** When the last thread has stopped, `daily_batch.py` posts **one** batch
+   summary (ships first, no-item repos collapsed, threads grouped by repo). Quota-driven and
+   standalone runs post individual summaries. Consecutive failures also raise a local alert.
+   All Slack notices, including failed preflights and run alerts, go through the verified
+   Forest Fam Slackagent client described in [SAFETY.md](SAFETY.md).
 
 **Then report what the run proved went wrong.** After a ship, a **project-cleanup** follow-up reads
 that run's records; after a batch/chain/conductor session, one **tooling-hardening** follow-up reads

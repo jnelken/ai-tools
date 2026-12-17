@@ -86,14 +86,9 @@ LOGDIR="$ROOT/logs"
 PROBE_FLAG="$ROOT/.dispatch-probe-done"
 STATE_FILE="$ROOT/state.json"
 
-# Secrets live outside this repo — the plist is committed, so a webhook URL must
-# never go in it. launchd gives a bare environment, so ~/.zshrc is never read
-# either; this file is the only thing that reaches a scheduled run.
+# launchd gives a bare environment, so source the scheduled run's configuration.
 SECRETS="${ADVANCE_ROADMAP_SECRETS:-$HOME/.claude/automations/secrets.env}"
 [ -r "$SECRETS" ] && . "$SECRETS"
-
-# Incoming webhook for the per-run summary. Unset = feature off, silently.
-SLACK_WEBHOOK="${ADVANCE_ROADMAP_SLACK_WEBHOOK:-${SLACK_CCUSAGE_WEBHOOK_URL:-}}"
 
 # A tick keeps shipping items back to back until one fails to ship or the chain
 # passes this many minutes. The check is at the end of a link, so the last item
@@ -283,40 +278,42 @@ on_exit() {
   post_continuous_summary
   cleanup_workspaces
 }
-post_continuous_summary() {
-  [ "${ADVANCE_ROADMAP_CONTINUOUS:-0}" = "1" ] && [ -n "$BATCH_PID" ] || return 0
-  [ "${ADVANCE_ROADMAP_RUN_SUMMARY:-1}" = "1" ] || return 0
-  # Milestone yields are recovery details, not user-facing run outcomes. Keep
-  # quota stops and requests for input visible, and fail open on unreadable data.
-  if python3 "$ROOT/lib/notification_policy.py" "$ROOT/runs.jsonl" "$STAMP" "$RUN_DIR"
-  then
-    echo "=== slack: routine checkpoint suppressed ===" >> "$LOG"
-    return 0
-  fi
+post_slack() {
+  local entry="$1"
+  shift
   local slackagent_dir="${ADVANCE_ROADMAP_SLACKAGENT_DIR:-$CODE_DIR/slackagent}"
   local script="$slackagent_dir/scripts/post-roadmap-summary.mjs"
-  if [ -f "$script" ] && python3 - "$ROOT/lib/post_run_summary.mjs" "$script" "$STAMP" "$ROOT/runs.jsonl" >> "$LOG" 2>&1 <<'PY'
+  if [ ! -f "$script" ]; then
+    echo "=== slack: Slackagent unavailable ===" >> "$LOG"
+    return 0
+  fi
+  if python3 - "$ROOT/lib/$entry" "$script" "$@" >> "$LOG" 2>&1 <<'PY'
 import subprocess, sys
 try:
-    sys.exit(subprocess.run(['node', sys.argv[1], '--script', sys.argv[2], '--stamp', sys.argv[3],
-                             '--runs', sys.argv[4]], timeout=120, stdin=subprocess.DEVNULL).returncode)
-except (OSError, subprocess.TimeoutExpired) as error:
-    print(f'slackagent run post failed: {error}', file=sys.stderr)
+    sys.exit(subprocess.run(['node', sys.argv[1], '--script', sys.argv[2], *sys.argv[3:]],
+                            timeout=120, stdin=subprocess.DEVNULL).returncode)
+except (OSError, subprocess.TimeoutExpired):
+    print('Slackagent could not run or timed out', file=sys.stderr)
     sys.exit(1)
 PY
   then
-    echo "=== slack: continuous run summary posted ===" >> "$LOG"
+    echo "=== slack: $entry posted ===" >> "$LOG"
+  else
+    echo "=== slack: $entry unavailable or refused (non-fatal) ===" >> "$LOG"
+  fi
+}
+post_run_summary() {
+  # Milestone yields are recovery details. Keep quota stops and requests for input visible.
+  if python3 "$ROOT/lib/notification_policy.py" "$ROOT/runs.jsonl" "$STAMP" "$RUN_DIR"; then
+    echo "=== slack: routine checkpoint suppressed ===" >> "$LOG"
     return 0
   fi
-  echo "=== slack: continuous run summary failed; trying webhook ===" >> "$LOG"
-  [ -n "$SLACK_WEBHOOK" ] && command -v jq >/dev/null 2>&1 || return 0
-  local summary payload
-  summary="$(python3 "$ROOT/lib/slack_fallback.py" run "$ROOT/runs.jsonl" "$STAMP")"
-  [ -n "$summary" ] || return 0
-  payload="$(jq -n --arg t "$summary" '{text:$t}')"
-  curl -sf -m 15 -X POST -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK" >/dev/null \
-    && echo "=== slack: continuous run webhook posted ===" >> "$LOG" \
-    || echo "=== slack: continuous run webhook failed ===" >> "$LOG"
+  post_slack post_run_summary.mjs --stamp "$STAMP" --runs "$ROOT/runs.jsonl"
+}
+post_continuous_summary() {
+  [ "${ADVANCE_ROADMAP_CONTINUOUS:-0}" = "1" ] && [ -n "$BATCH_PID" ] || return 0
+  [ "${ADVANCE_ROADMAP_RUN_SUMMARY:-1}" = "1" ] || return 0
+  post_run_summary
 }
 cleanup_workspaces() {
   if [ "$SUPERSET_MODE" = "1" ] && [ -f "$WORKSPACES_PY" ]; then
@@ -1339,43 +1336,11 @@ ln -sf "$LOG" "$LOGDIR/latest.log"
 regen_dashboard
 
 # ── Slack summary ─────────────────────────────────────────────────────────────
-# Slackagent posts this run to #eng as its bot, using the worker's short
-# slack_summary (falling back to the full drawer summary). It exits 0 for a deliberate skip
-# (skipped-* ticks are dashboard-only) and nonzero on a real failure — only then
-# does the old one-line webhook post below run as a fallback.
-SLACKAGENT_DIR="${ADVANCE_ROADMAP_SLACKAGENT_DIR:-$CODE_DIR/slackagent}"
-slackagent_posted=0
-# A run inside a daily batch posts nothing: daily_batch.py sends one summary when every thread has
-# stopped. Claiming "posted" also keeps the one-line webhook fallback below from firing per run.
+# Daily batches post after the last thread stops. Continuous runs post from the exit handler.
 if [ -n "$BATCH_PID" ]; then
-  slackagent_posted=1
-  echo "=== slack: left to the batch summary ===" >> "$LOG"
-fi
-if [ "$slackagent_posted" -eq 0 ] && python3 "$ROOT/lib/notification_policy.py" "$ROOT/runs.jsonl" "$STAMP" "$RUN_DIR"; then
-  slackagent_posted=1
-  echo "=== slack: routine checkpoint suppressed ===" >> "$LOG"
-fi
-if [ "$slackagent_posted" -eq 0 ] && [ -f "$SLACKAGENT_DIR/scripts/post-roadmap-summary.mjs" ]; then
-  if node "$ROOT/lib/post_run_summary.mjs" --script "$SLACKAGENT_DIR/scripts/post-roadmap-summary.mjs" --stamp "$STAMP" --runs "$ROOT/runs.jsonl" >> "$LOG" 2>&1; then
-    slackagent_posted=1
-  else
-    echo "=== slack: slackagent post failed; falling back to webhook ===" >> "$LOG"
-  fi
-fi
-
-# Fallback: use the run record for a compact bulleted webhook notice.
-# No webhook configured = no-op, not an error.
-if [ "$slackagent_posted" -eq 0 ] && [ -n "$SLACK_WEBHOOK" ] && [ -r "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
-  # Use this run's record, since parallel lanes may have changed state.json.
-  summary="$(python3 "$ROOT/lib/slack_fallback.py" run "$ROOT/runs.jsonl" "$STAMP")"
-  [ -n "$summary" ] && {
-    payload="$(jq -n --arg t "$summary" '{text:$t}')"
-    if curl -sf -m 15 -X POST -H 'Content-Type: application/json' -d "$payload" "$SLACK_WEBHOOK" >/dev/null; then
-      echo "=== slack: summary posted ===" >> "$LOG"
-    else
-      echo "=== slack: post failed (non-fatal) ===" >> "$LOG"
-    fi
-  }
+  echo "=== slack: summary handled by scheduler mode ===" >> "$LOG"
+else
+  post_run_summary
 fi
 
 # ── Failure alert ─────────────────────────────────────────────────────────────
@@ -1395,11 +1360,7 @@ fi
 if [ -n "$alert" ]; then
   echo "=== alert: $alert ===" >> "$LOG"
   [ "${ADVANCE_ROADMAP_NOTIFY:-1}" = "1" ] && osascript -e "display notification $(jq -rn --arg t "$alert" '$t|@json') with title \"advance-roadmap\" sound name \"Basso\"" >/dev/null 2>&1 || true
-  if [ -n "$SLACK_WEBHOOK" ] && command -v jq >/dev/null 2>&1; then
-    curl -sf -m 15 -X POST -H 'Content-Type: application/json' \
-      -d "$(python3 "$ROOT/lib/slack_fallback.py" alert "$alert" | jq -Rs '{text:.}')" "$SLACK_WEBHOOK" >/dev/null \
-      || echo "=== slack: alert post failed (non-fatal) ===" >> "$LOG"
-  fi
+  post_slack post_failure_alert.mjs
 fi
 
 # Queue this link's cleanup before a chain re-exec can skip the EXIT trap.
