@@ -33,7 +33,7 @@ class InstallerTests(unittest.TestCase):
         shutil.copy2(ROOT / 'bin/ai-tools-clone-lock', self.author / 'bin/ai-tools-clone-lock')
         shutil.copy2(ROOT / 'bin/install-codex-skills', self.author / 'bin/install-codex-skills')
         for name in ('self-destruct', 'ascii-replace', 'ascii-fix', 'handoff', 'close-out', 'pick-up',
-                     'instruction-profile-maintenance', 'post-pr', 'resolve-conflict',
+                     'find', 'resume-session', 'instruction-profile-maintenance', 'post-pr', 'resolve-conflict',
                      'tighten', 'validate', 'ui-hygiene', 'session-audit', 'ux-review'):
             shutil.copytree(ROOT / 'skills' / name, self.author / 'skills' / name)
         for directory in ('agents', 'commands', 'automations/reap-sswts'):
@@ -116,6 +116,7 @@ class InstallerTests(unittest.TestCase):
                              ('handoff', 'skills/handoff'),
                              ('close-out', 'skills/close-out/public'),
                              ('pick-up', 'skills/pick-up/public'),
+                             ('resume-session', 'skills/resume-session'),
                              ('session-audit', 'skills/session-audit')):
             self.assertEqual((self.test_home / '.codex/skills' / name).resolve(),
                              self.deploy / source)

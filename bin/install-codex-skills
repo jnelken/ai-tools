@@ -14,6 +14,7 @@ SKILLS = {
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
+    'resume-session': 'skills/resume-session',
     'session-audit': 'skills/session-audit',
     'instruction-profile-maintenance': 'skills/instruction-profile-maintenance',
     'post-pr': 'skills/post-pr',
@@ -39,6 +40,7 @@ def install(root, codex_home):
     required += [root / SKILLS[name] / 'agents/openai.yaml' for name in EXPLICIT_SKILLS]
     required += [source for source, _ in agent_pairs]
     required += [root / name for name in (
+        'skills/find/SKILL.md',
         'skills/self-destruct/SKILL.md',
         'automations/reap-sswts/jobs.py',
         'automations/reap-sswts/reap.py',

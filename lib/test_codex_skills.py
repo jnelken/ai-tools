@@ -15,6 +15,7 @@ TARGETS = {
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
+    'resume-session': 'skills/resume-session',
     'session-audit': 'skills/session-audit',
     'instruction-profile-maintenance': 'skills/instruction-profile-maintenance',
     'post-pr': 'skills/post-pr',
@@ -33,7 +34,7 @@ class CodexSkillTests(unittest.TestCase):
         self.deploy = self.home / '.ai-tools'
         for name in TARGETS:
             shutil.copytree(ROOT / 'skills' / name, self.deploy / 'skills' / name)
-        for directory in ('agents', 'commands', 'skills/ui-hygiene', 'automations/reap-sswts'):
+        for directory in ('agents', 'commands', 'skills/find', 'skills/ui-hygiene', 'automations/reap-sswts'):
             shutil.copytree(ROOT / directory, self.deploy / directory)
         self.codex = self.home / '.codex'
         self.env = dict(os.environ, HOME=str(self.home))
@@ -56,6 +57,8 @@ class CodexSkillTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_installed()
         self.assertTrue((self.codex / 'skills/ux-review/references/saved-items.md').is_file())
+        resume = (self.codex / 'skills/resume-session').resolve()
+        self.assertTrue((resume.parent / 'find/SKILL.md').is_file())
         roles = self.codex / 'agents'
         self.assertCountEqual((p.name for p in roles.iterdir()),
                               ['researcher.toml', 'ui-hygiene.toml', 'implementer.toml', 'ux-reviewer.toml'])

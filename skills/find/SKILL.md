@@ -17,6 +17,35 @@ description: >-
 **search memex → roll up to sessions → check which are live → list them (live first) → Jake picks →
 deeplink or resume.** Argument is the topic (`/find golden demo branch`). With none, ask what to look for.
 
+## Lookup only
+
+When a calling skill requests lookup only, resolve candidates and return their metadata to the
+caller. Use this section for that mode. Opening, messaging and provider resume are outside this mode,
+even for a single match.
+
+1. Try the supplied token as an exact Memex session ID across sources. With the CLI, use
+   `memex --no-update-check --non-interactive sessions --machine local --origin all --session-id="$selector" --format jsonl`.
+   Preserve the returned provider, machine and source path. The shape of an ID does not identify its
+   provider. An exact Paradev workspace, terminal or chat ID is a locator. Resolve it through the
+   host's workspace, terminal or chat metadata to a provider session before reading a transcript.
+2. For a name, check exact Memex labels and live Paradev workspace, terminal and session names.
+   Memex's `sessions` lists labels and supports `--count` and `--limit` for widening the scan. If
+   the selector is a topic or an alias, use step 1's hybrid and lexical searches across providers.
+   Without Memex MCP, run `memex --no-update-check --non-interactive search --machine local --content conversations --mode hybrid --limit 15 -- "$selector"`
+   and the corresponding `--mode lexical` search on the identifier spelling. Try the spaced form
+   of a hyphenated name if its literal search is empty, and check that the result concerns that work.
+   Roll up topical hits as in step 2. Preserve an explicitly selected exact transcript ID.
+3. Check ownership using the session's provider and originating host. Use step 3 for Claude and
+   `superset snapshot --json` (add `--host` when needed) for Paradev workspace, terminal and agent
+   state. Match the provider ID when exposed, or corroborate the host, cwd, branch and terminal.
+   Record an unverified owner state as unknown. Respect step 1b's host scope. For a requested host,
+   use its Memex machine ID in place of `local` when its index is federated, or run the same read-only
+   lookups on that host. Report any hosts whose metadata or index could not be read.
+4. Return the exact session ID, provider, machine, source path, label, cwd, last activity and
+   verified owner or workspace link when available. Prefer exact ID or exact name over a mention.
+   If plausible matches remain, return those choices. On a miss, check index freshness and state
+   where you looked.
+
 ## 1. Search
 
 Load `mcp__memex__search` and `mcp__memex__sessions` with one ToolSearch call, then run two searches
