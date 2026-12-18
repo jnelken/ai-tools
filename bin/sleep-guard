@@ -138,7 +138,7 @@ cmd_status() {
 # "sleep-guard" that spawns `/bin/sh sleep-guard.sh tick` and waits. The
 # trampoline is compiled from dotfiles' spawnwait.c; without it (or a compiler)
 # install falls back to running the script directly and says so.
-JAKE_AGENTS_SRC=${SLEEP_GUARD_SPAWNWAIT_SRC:-${DOTFILES:-$HOME/dotfiles}/libexec/jake-agents/spawnwait.c}
+JAKE_AGENTS_SRC=${SLEEP_GUARD_SPAWNWAIT_SRC:-${DOTFILES:-${HOME:-/var/root}/dotfiles}/libexec/jake-agents/spawnwait.c}
 INSTALL_DIR=/usr/local/libexec/jake-agents
 INSTALL_SCRIPT=$INSTALL_DIR/sleep-guard.sh
 INSTALL_TRAMPOLINE=$INSTALL_DIR/sleep-guard

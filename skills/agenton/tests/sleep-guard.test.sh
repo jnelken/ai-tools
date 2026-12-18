@@ -61,5 +61,6 @@ check "tick clears after 4h" 0 "$(flag)"
 # tick: flag off wipes stale state
 echo 5 > "$tmp/state/seen"; SLEEP_GUARD_NOW=1 "$guard" tick
 [ ! -e "$tmp/state/seen" ]; check "tick wipes state when flag is off" 0 $?
+env -u HOME -u DOTFILES -u SLEEP_GUARD_SPAWNWAIT_SRC "$guard" tick; check "tick works without HOME" 0 $?
 
 exit $fail
