@@ -15,7 +15,7 @@ TARGETS = {
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
-    'resume-session': 'skills/resume-session',
+    'peer-resume': 'skills/peer-resume',
     'session-audit': 'skills/session-audit',
     'instruction-profile-maintenance': 'skills/instruction-profile-maintenance',
     'post-pr': 'skills/post-pr',
@@ -57,7 +57,7 @@ class CodexSkillTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_installed()
         self.assertTrue((self.codex / 'skills/ux-review/references/saved-items.md').is_file())
-        resume = (self.codex / 'skills/resume-session').resolve()
+        resume = (self.codex / 'skills/peer-resume').resolve()
         self.assertTrue((resume.parent / 'find/SKILL.md').is_file())
         roles = self.codex / 'agents'
         self.assertCountEqual((p.name for p in roles.iterdir()),
@@ -72,6 +72,23 @@ class CodexSkillTests(unittest.TestCase):
                 discovered += [line.removeprefix('name: ').strip()
                                for line in text.splitlines() if line.startswith('name: ')]
         self.assertCountEqual(discovered, TARGETS)
+
+    def test_rename_removes_only_the_retired_managed_link(self):
+        old = self.codex / 'skills/resume-session'
+        old.parent.mkdir(parents=True)
+        old_source = self.deploy / 'skills/resume-session'
+        old.symlink_to(old_source, target_is_directory=True)
+
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.lexists(old))
+        self.assert_installed()
+
+        custom = self.home / 'custom resume skill'
+        old.symlink_to(custom, target_is_directory=True)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(old.readlink(), custom)
 
     def test_custom_homes_and_idempotence(self):
         custom = self.home / 'deploy clone'

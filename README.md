@@ -21,7 +21,7 @@ after installing SwiftBar (`brew install --cask swiftbar`).
 | [`conductor`](skills/conductor) | Human-driven "ship one item" that never implements in-process: the Claude session conducts Cursor (`agent`) as builder and Codex (`codex exec`, read-only) as reviewer via `worker.sh` / `review.sh`; owns the shared triage doc `ORCHESTRATOR.md` that `advance-roadmap`'s scheduler also reads |
 | [`babysit-pr`](skills/babysit-pr) | Iteratively address automated reviewer threads (Codex, CodeRabbit, etc.) on the current PR |
 | [`session-audit`](skills/session-audit) | Audit recent Claude and Codex conversations for repeated steering and execution gaps, then track redacted weekly findings in dotfiles |
-| [`resume-session`](skills/resume-session) | Find a past session by ID or name, read its Memex transcript, and continue unfinished work or cleanup in the current conversation |
+| [`peer-resume`](skills/peer-resume) | Find a past session by ID or name, read its Memex transcript, and continue unfinished work or cleanup in the current conversation |
 | [`close-out`](skills/close-out) | Sweep the conversation and machine for orphaned work, account for touched running-plan threads, and offer to copy recent harness plans into the repo |
 | [`logo-gestalt`](skills/logo-gestalt) | Gestalt logo design: symbol inventory, shared-vector matching, SVG + raster preview board, vision critique |
 | [`cleanup-local-branches`](skills/cleanup-local-branches) | Phased cross-repo cleanup of stale branches + worktrees with reflog-recovery log |
@@ -85,7 +85,7 @@ from the deploy clone (`${AI_TOOLS_HOME:-$HOME/.ai-tools}`):
 | `handoff` | [`skills/handoff`](skills/handoff), which still creates a **Claude** successor |
 | `close-out` | [`skills/close-out/public`](skills/close-out/public) |
 | `pick-up` | [`skills/pick-up/public`](skills/pick-up/public) |
-| `resume-session` | [`skills/resume-session`](skills/resume-session), using the [find workflow](skills/find) and Memex |
+| `peer-resume` | [`skills/peer-resume`](skills/peer-resume), using the [find workflow](skills/find) and Memex |
 | `instruction-profile-maintenance`, `post-pr` | [Profile maintenance](skills/instruction-profile-maintenance), [PR workflow](skills/post-pr) |
 | `resolve-conflict`, `tighten`, `validate` | Explicit Codex skills using the shared [command procedures](commands) |
 

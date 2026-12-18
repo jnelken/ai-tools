@@ -1,11 +1,11 @@
 ---
-name: resume-session
+name: peer-resume
 description: Resume unfinished work or cleanup in the current conversation using a past agent session's ID or name. Resolves the session with find and recovers its transcript with Memex across supported providers.
 ---
 
-# Resume session
+# Peer resume
 
-Use `$resume-session <session-id>` or `$resume-session <session name>`. Treat the full argument as
+Use `$peer-resume <session-id>` or `$peer-resume <session name>`. Treat the full argument as
 the selector. Ask for it if missing.
 
 1. Run [find's lookup-only workflow](../find/SKILL.md). Resolve this skill's directory symlink to

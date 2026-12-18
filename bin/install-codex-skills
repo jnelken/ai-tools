@@ -14,7 +14,7 @@ SKILLS = {
     'handoff': 'skills/handoff',
     'close-out': 'skills/close-out/public',
     'pick-up': 'skills/pick-up/public',
-    'resume-session': 'skills/resume-session',
+    'peer-resume': 'skills/peer-resume',
     'session-audit': 'skills/session-audit',
     'instruction-profile-maintenance': 'skills/instruction-profile-maintenance',
     'post-pr': 'skills/post-pr',
@@ -81,6 +81,13 @@ def install(root, codex_home):
         if not dest.exists() or dest.resolve() != source.resolve():
             raise OSError(f'Installed link does not resolve to its source: {dest}')
         print(f'Codex: {dest} -> {source}')
+
+    # Retire the installer-owned link after its replacement is installed.
+    old_resume = skills / 'resume-session'
+    if (old_resume.is_symlink() and not old_resume.exists()
+            and os.path.realpath(old_resume) == str(root / 'skills/resume-session')):
+        old_resume.unlink(missing_ok=True)
+        print(f'Codex: removed retired link {old_resume}')
 
 
 def main():
