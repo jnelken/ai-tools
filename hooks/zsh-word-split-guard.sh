@@ -75,7 +75,7 @@ if printf '%s' "$bare" | grep -Eq '(^|[;&|[:space:]])set[[:space:]]+--[[:space:]
   problems+=("\`set -- \$VAR\`: zsh does not word-split an unquoted \$VAR, so it becomes ONE positional arg. Use \`set -- \${=VAR}\` or an array.")
 fi
 if printf '%s' "$bare" | grep -Eq '(^|[;&|[:space:]])for[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]]+\$[A-Za-z_][A-Za-z0-9_]*[[:space:]]*(;|$)'; then
-  problems+=("\`for x in \$VAR\`: zsh loops once over the whole string. Use \`\${=VAR}\`, \`\${(f)VAR}\` for lines, or an array.")
+  problems+=("\`for x in \$VAR\`: zsh loops once over the whole string. For lines use \`while IFS= read -r x; do ...; done <<< \"\$VAR\"\`; otherwise spell the items out or use an array. Avoid zsh flags such as \`\${(f)VAR}\`: Claude Code can hold them at a safety prompt that a background agent cannot answer.")
 fi
 # `==`/`=` inside [[ … ]] / [ … ] is a comparison operator, not expansion.
 no_tests=$(printf '%s' "$bare" | sed -E 's/\[\[[^]]*\]\]//g; s/\[[[:space:]][^]]*[[:space:]]\]//g')

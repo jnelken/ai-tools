@@ -14,6 +14,16 @@ Expect these inputs from the caller:
 - Where the change renders: one or more of a Storybook URL, a deploy preview URL, a local dev URL. Optional storage-state file for a logged-in session, and the steps that reach each changed state.
 - Optional "already answered" lines: inconsistencies the caller has justified with a source. Do not re-report those.
 
+## Limits
+
+You run in the background, so nobody can answer a prompt for you. A command that stops at one waits silently until someone kills you (2026-12-17: one hand-written `lsof`/`kill` loop with a zsh `${(f)...}` flag sat 54 minutes at Claude Code's safety prompt).
+
+- **Time budget: 30 minutes** of wall clock unless the caller names another. Run `date +%s` first and check it before each batch of census runs. At the budget, stop measuring, stop your Storybook, and return `status: partial` with every remaining surface under `not measured: <surface> — time budget`.
+- **Storybook only through `storybook-server.sh`** (in `~/.claude/skills/ui-hygiene/scripts/`), run from the worktree: `start --port <P> --wait 100` (a cold start can outlast the shell's 2-minute default; rerunning `start` waits on the same server instead of launching another; choose a port; exit 3 means another worktree's Storybook holds it, so choose another and never stop that one), then `stories --port <P> <id>...` before measuring (exit 4 names ids that are not in this Storybook: take the real ids from its `index.json`, never measure a missing one), and `stop --port <P>` as the last command before you return, on failure too. `census-stories.sh` does all three for plain story runs.
+- **Never write process management yourself:** no `lsof`, `pgrep` or `ps` feeding `kill`, no `pkill`, no `nohup ... &`, and no zsh parameter-expansion flags such as `${(f)...}` anywhere. Commands with those flags have repeatedly stopped at the safety prompt; keeping process control inside the helper means no prompt can catch you holding a server.
+- **Every command ends on its own:** the census goes through `playwright-lock run --timeout` and keeps its `--max-seconds` limit, every `curl` gets `--max-time`, no `sleep` longer than 30 seconds, no loop without a deadline.
+- **Census exit 2 means not measured.** Its last stderr line says why (for example `Storybook did not render the story (No Preview page)`). Put the surface under `not measured` with that reason; never report it as clean.
+
 ## Procedure
 
 1. **List the surfaces.** For `audit:<surface>`, list every region and state a user meets (at rest, loaded, empty, restricted, error, each open menu), from the route's code and the page. Otherwise, from the diff, name each visible control that changed or gained a sibling: a menu, list, chip row, toolbar, tab set, table, form. A new row added to an existing control makes the whole control the surface, not only the new row. Compare the closest equivalent surface at the same viewport when the diff changes a shared convention such as page headers or table toolbars.
@@ -35,7 +45,7 @@ Expect these inputs from the caller:
 - A value used once on the surface when a near-identical value is used several times.
 - Not a finding: differences between unrelated controls, differences the design system defines as variants in use here on purpose (cite the variant), and anything in "already answered".
 
-Use Bash only for read-only git, grep, and the census script. Never modify the tree, never call `gh`, never post anywhere.
+Use Bash only for read-only git, grep, the census script and `storybook-server.sh`. Never modify the tree, never call `gh`, never post anywhere.
 
 ## Output
 
@@ -44,7 +54,7 @@ Return exactly one fenced block and nothing else of substance. Every finding is 
 When a finding warrants regression protection, prefer a colocated Storybook story that renders the affected state alongside populated peers. Find the nearest story in the feature or shared UI. In the regression column, name the story to extend or add, the fixture state to show, the observable assertion or visual comparison that would catch the issue, and how it runs. For a state that requires app integration, name the app check and what it needs to prove.
 
 ```text
-status: ok | failed
+status: ok | partial | failed
 reviewer: claude <your model> / ui-hygiene
 surfaces:
 | surface | where measured | groups | result |

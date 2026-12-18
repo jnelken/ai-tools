@@ -285,6 +285,7 @@ When the diff touches `.tsx`, `.css` or `*.stories.*` and changes something visi
 
 - Its findings join step 3's triage table as questions. Each needs an answer: **purposeful** with a source (spec, named design-system variant, the user's words), recorded as a `Decided … — do not re-report` line, or **oversight**, which is an `apply` row. No source means oversight.
 - Surfaces it lists as `not measured` are reported as not checked in step 6 and in the step-8 comment. They never count as clean.
+- Give it a deadline and a Storybook port, and if it overruns, recover it as [[ui-hygiene]] step 3 says (a stuck tool call does not receive SendMessage).
 - Run it again in a later round only when that round's fixes changed a surface it flagged. Record it in the step-8 comment as `ui-hygiene: N surfaces measured, M findings, K not measured`.
 - Skip it when the marker `$GIT_DIR/peer-review-ui-hygiene` already names this PR, and write the PR number there after the pass, so a `/loop` does not repeat it. `local` mode runs it the same way against a local dev server or Storybook.
 

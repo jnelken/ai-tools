@@ -14,6 +14,13 @@ expect() { # file, pattern, description
 reject() {
   if grep -qE "$2" "$OUT/$1.md"; then echo "FAIL $3"; fail=1; else echo "ok   $3"; fi
 }
+# expect_exit2 <label> <stderr pattern> <description> -- <census args>: the census must refuse.
+expect_exit2() {
+  label="$1" pattern="$2" what="$3"; shift 4
+  "$LOCK" run --label ui-hygiene-check -- node "$HERE/style-census.mjs" --viewport 1440x900 --out "$OUT" --label "$label" "$@" >/dev/null 2>"$OUT/$label.err"
+  rc=$?
+  if [ $rc -eq 2 ] && grep -qE "$pattern" "$OUT/$label.err" && [ ! -f "$OUT/$label.md" ]; then echo "ok   $what"; else echo "FAIL $what (exit $rc: $(tail -1 "$OUT/$label.err"))"; fail=1; fi
+}
 run --url "file://$HERE/fixtures/menu-outlier.html" --scope "#menu" --out "$OUT" --label menu
 expect menu '\| Owner \|' 'sibling outlier: Owner row'
 run --url "file://$HERE/fixtures/lenses.html" --scope "#surface" --steps "$HERE/fixtures/lenses.steps.json" --out "$OUT" --label lenses
@@ -29,6 +36,11 @@ expect dates 'Pinned drift.*right inset 50px, expected 8px' 'alignment: pinned d
 run --url "file://$HERE/fixtures/date-columns.html" --scope "#aligned" --out "$OUT" --label aligned
 expect aligned 'Rows measured: 2' 'alignment: includes differently sized labels'
 reject aligned 'expected [0-9]+px' 'alignment: different label widths share a right edge'
+run --url "file://$HERE/fixtures/storybook.html?main" --scope "#storybook-root" --out "$OUT" --label sb-main
+expect sb-main 'Sibling groups measured: [1-9]' 'storybook: rendered story measured despite hidden No Preview template'
+expect_exit2 sb-nopreview 'No Preview page' 'storybook: No Preview page fails loudly' -- --url "file://$HERE/fixtures/storybook.html?nopreview" --scope "#storybook-root"
+expect_exit2 sb-error "error page\): Couldn't find story" 'storybook: error page fails with its message' -- --url "file://$HERE/fixtures/storybook.html?errordisplay" --scope "#storybook-root"
+expect_exit2 sb-stuck 'gave up after 3s' 'census stops at --max-seconds' -- --url "file://$HERE/fixtures/storybook.html?main" --steps "$HERE/fixtures/stuck.steps.json" --max-seconds 3
 for variant in regular stack tight delay; do
   run --url "file://$HERE/fixtures/workspace.html?$variant" --viewport 1016x505 --scope main --content ol --rows li --steps "$HERE/fixtures/workspace.steps.json" --out "$OUT" --label "$variant"
 done

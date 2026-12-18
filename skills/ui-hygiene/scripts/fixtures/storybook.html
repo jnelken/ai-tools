@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- A stand-in for Storybook's iframe.html. It carries Storybook's hidden
+     "No Preview" and error templates, starts in the preparing state and then
+     switches to the mode in the query: ?main renders a menu, ?nopreview and
+     ?errordisplay show Storybook's failure pages. ?main must be measured
+     even though "No Preview" text is in the document. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: sans-serif; margin: 0; }
+  :not(.sb-show-preparing-story) > .sb-preparing-story,
+  :not(.sb-show-nopreview) > .sb-nopreview,
+  :not(.sb-show-errordisplay) > .sb-errordisplay { display: none; }
+  .sb-show-preparing-story #storybook-root,
+  .sb-show-nopreview #storybook-root,
+  .sb-show-errordisplay #storybook-root { display: none; }
+  #menu [role=option] { font-size: 14px; line-height: 20px; padding: 4px 8px; }
+</style>
+</head>
+<body class="sb-show-preparing-story">
+<div class="sb-preparing-story sb-wrapper">Loading</div>
+<div class="sb-nopreview sb-wrapper"><div class="sb-nopreview_main"><h1 class="sb-nopreview_heading sb-heading">No Preview</h1></div></div>
+<div class="sb-errordisplay sb-wrapper"><div class="sb-errordisplay_main"><h1 id="error-message"></h1></div></div>
+<div id="storybook-root"></div>
+<script>
+  const mode = location.search.slice(1) || "main";
+  setTimeout(() => {
+    document.body.className = "sb-show-" + mode;
+    if (mode === "main")
+      document.getElementById("storybook-root").innerHTML =
+        '<div id="menu" role="listbox"><div role="option">Record</div><div role="option">Type</div><div role="option">Owner</div></div>';
+    if (mode === "errordisplay")
+      document.getElementById("error-message").textContent =
+        "Couldn't find story matching id 'ui-gone--renamed' after HMR.";
+  }, 300);
+</script>
+</body>
+</html>

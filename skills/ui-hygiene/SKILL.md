@@ -51,7 +51,7 @@ Skip it for a diff with no visual change (types, hooks, tests only).
 
 In order of preference:
 
-1. **A Storybook story** of the composed state (menu open, all rows; every kind of chip). No login, no data dependency. Start Storybook in the worktree if it is not running, and use the story's iframe URL: `http://localhost:6006/iframe.html?id=<story-id>&viewMode=story`. All UI gets a story, colocated beside the component wherever it lives (not only under `components/ui`), so a changed component with no such story is itself a finding: ask for the story. A measured story with every sibling present counts as shown; when the preview's test data is too thin to fill a control, add or extend the story. Do not propose seeding data, and do not report "preview not checked" as a gap for a surface a story already shows.
+1. **A Storybook story** of the composed state (menu open, all rows; every kind of chip). No login, no data dependency. Start Storybook from the worktree with `scripts/storybook-server.sh start --port <P>`, confirm the ids with `storybook-server.sh stories --port <P> <id>...`, and use the story's iframe URL: `http://localhost:<P>/iframe.html?id=<story-id>&viewMode=story`. Stop it with `storybook-server.sh stop --port <P>` when done. The helper refuses a port where another worktree's Storybook answers (exit 3), names ids this Storybook lacks (exit 4), stops the whole process group, and stops the server by itself after `--max-life` seconds (default 2700). Do not start or stop Storybook with hand-written `nohup`, `lsof` or `kill` lines (see step 3). All UI gets a story, colocated beside the component wherever it lives (not only under `components/ui`), so a changed component with no such story is itself a finding: ask for the story. A measured story with every sibling present counts as shown; when the preview's test data is too thin to fill a control, add or extend the story. Do not propose seeding data, and do not report "preview not checked" as a gap for a surface a story already shows.
 2. **The deploy preview**, logged in as the repo's test user, when the surface only exists composed in the app. Check the test account actually has data that fills the control. A menu showing one row is not a measurement.
 3. **A local dev server** for a sub-PR into a trunk (no preview of its own).
 
@@ -71,6 +71,7 @@ Run from the repo (Playwright is resolved from the current directory), one brows
 - `--save-storage-state` after a login, `--storage-state` on later runs, so one login serves every surface.
 - `--scope` limits the measurement to the control (for a Radix popover: `[data-radix-popper-content-wrapper]`).
 - Output: `<label>.md` (also printed), `<label>.json`, `<label>.png`. Exit 2 means it could not measure; a failed step leaves `<label>-failed.png`.
+- On a Storybook iframe the census waits for the story to render and exits 2 when Storybook shows its "No Preview" or error page (wrong id, story threw) or is still preparing after 60s. Storybook's hidden "No Preview" heading is in every `iframe.html`, so never read that text as a failure, or its absence as success. The whole run stops with exit 2 after `--max-seconds` (default 300).
 
 Every run also measures four things beyond sibling consistency, each its own section of the report:
 
@@ -89,9 +90,9 @@ For Storybook stories there is a wrapper that starts Storybook on a private port
   plugins-aiquerycard-threadfilterbar--every-kind-of-chip
 ```
 
-Each argument is a story id, optionally `=<scope css>` (default `#storybook-root`). On a remote host with no browser window (jake2) this is the way to measure: it is headless.
+Each argument is a story id, optionally `=<scope css>` (default `#storybook-root`). `--viewport WxH` passes a size through. On a remote host with no browser window (jake2) this is the way to measure: it is headless. For custom steps or `&globals=` URLs, start Storybook with `storybook-server.sh` and run `style-census.mjs` directly.
 
-`scripts/check-viewport.sh` needs only node and git and proves the declaration and fallbacks resolve (symlinked `CLAUDE.md`, nested files, undeclared repos). Check the script still catches the known cases (the "Owner" row outlier, low contrast, hover-only text, layout shift): run `scripts/check-fixtures.sh` from a repo with Playwright installed; every line must print `ok`.
+`scripts/check-viewport.sh` needs only node and git and proves the declaration and fallbacks resolve (symlinked `CLAUDE.md`, nested files, undeclared repos). Check the script still catches the known cases (the "Owner" row outlier, low contrast, hover-only text, layout shift): run `scripts/check-fixtures.sh` from a repo with Playwright installed; every line must print `ok`. `scripts/check-storybook-server.sh` needs no browser and proves the Storybook helper's ownership, story-id, timeout and stop behaviour.
 
 For layout and interaction changes, follow [working space and transitions](review-measurements.md).
 Measure usable content and compare occupied space with a populated peer.
@@ -101,6 +102,8 @@ its reversal. Report the measured consequence and any missing evidence.
 ### 3. Run the agent
 
 Dispatch one Agent call with `subagent_type: "ui-hygiene"`: worktree path, scope, the URLs and steps from step 1, the storage-state path, and any "already answered" lines. It reads sibling markup in the code, runs the census, reads the screenshots, applies `/impeccable`'s audit lens (findings only) and returns one block: surfaces measured, surfaces not measured, findings as questions, and a style count.
+
+Give it a deadline in the brief (default 30 minutes) and the Storybook port to use. If it has not returned by the deadline, look at the end of its transcript (`~/.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl`). A last `tool_use` with no result for several minutes means a hung command or a permission prompt no one can answer, and SendMessage will not reach it: messages are delivered at its next tool round. Stop it with TaskStop, run `storybook-server.sh stop --port <P>` from the worktree, and use the census files it already wrote as partial results, listing the rest as not measured.
 
 If the agent type is unknown in this session (agent files load at session start), read `~/.claude/agents/ui-hygiene.md` and run its procedure yourself, returning the same block.
 

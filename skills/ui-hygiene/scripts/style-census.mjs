@@ -9,6 +9,7 @@
 //   node style-census.mjs --url <url> [--steps steps.json] [--scope <css>]
 //        [--storage-state state.json] [--save-storage-state state.json]
 //        [--content <css>] [--rows <css>] [--viewport 1440x900] [--out <dir>] [--label <name>]
+//        [--max-seconds 300]
 //
 // Viewport (CSS pixels): an explicit --viewport wins; otherwise the width and
 // height of the target repo's declared "UI evidence viewport" (AGENTS.md or
@@ -36,6 +37,13 @@
 // text below WCAG AA contrast, information reachable only by mouse hover
 // (a title attribute on something a keyboard cannot reach) and, with
 // snapshot steps, layout shift.
+//
+// A Storybook iframe URL must render its story: when the preview shows its
+// "No Preview" or error page (a story id this Storybook does not have, a
+// story that threw), or is still preparing after 60s, the census fails with
+// exit 2 and saves <label>-failed.png instead of measuring an empty page.
+// The whole run stops with exit 2 after --max-seconds (default 300), so a
+// stuck page or browser can never hang the caller silently.
 //
 // Exit code: 0 measured (outliers or not), 2 could not measure.
 
@@ -120,6 +128,31 @@ async function runSteps(page, steps, scope, snapshots, transitions) {
       await page.locator(step.wait).first().waitFor({ state: "visible", timeout: 30000 });
     else throw new Error("unknown step: " + JSON.stringify(step));
   }
+}
+
+// Storybook marks its preview state on <body>: sb-show-main once a story
+// rendered, sb-show-nopreview or sb-show-errordisplay when the id did not
+// resolve or the story threw, sb-show-preparing-* while it loads. Its hidden
+// "No Preview" template is in every iframe.html, so its text is no signal;
+// the class is. Pages without the template are not Storybook and pass.
+async function assertStorybookRendered(page, outDir, label, timeoutMs = 60000) {
+  const isStorybook = await page.evaluate(() =>
+    Boolean(document.querySelector(".sb-nopreview, .sb-errordisplay")));
+  if (!isStorybook) return;
+  const handle = await page.waitForFunction(() => {
+    const classes = document.body.classList;
+    if (classes.contains("sb-show-nopreview")) return "No Preview page";
+    if (classes.contains("sb-show-errordisplay")) return "error page";
+    if (classes.contains("sb-show-main")) return "main";
+    return false;
+  }, null, { timeout: timeoutMs }).catch(() => null);
+  const mode = handle ? await handle.jsonValue() : `still preparing after ${timeoutMs / 1000}s`;
+  if (mode === "main") return;
+  const message = await page.evaluate(() =>
+    (document.querySelector("#error-message")?.textContent || "").trim().replace(/\.$/, "")).catch(() => "");
+  await page.screenshot({ path: path.join(outDir, `${label}-failed.png`) }).catch(() => {});
+  throw new Error(`Storybook did not render the story (${mode})${message ? `: ${message}` : ""}. ` +
+    `Check the id with storybook-server.sh stories and that the port serves this worktree; see ${label}-failed.png`);
 }
 
 // Runs in the page. The scope's size and the height of every row-like
@@ -584,6 +617,15 @@ async function main() {
     console.error("style-census: --url is required");
     process.exit(2);
   }
+  const maxSeconds = Number(args["max-seconds"] ?? 300);
+  if (!Number.isFinite(maxSeconds) || maxSeconds <= 0) {
+    console.error("style-census: --max-seconds must be a positive number");
+    process.exit(2);
+  }
+  setTimeout(() => {
+    console.error(`style-census: gave up after ${maxSeconds}s (--max-seconds); nothing measured`);
+    process.exit(2);
+  }, maxSeconds * 1000).unref();
   const { chromium } = loadPlaywright();
   const viewport = chooseViewport(args);
   const { width, height, scale } = viewport;
@@ -601,6 +643,7 @@ async function main() {
     });
     const page = await context.newPage();
     await page.goto(String(args.url), { waitUntil: "domcontentloaded" });
+    await assertStorybookRendered(page, outDir, label);
     const scopeArg = args.scope ? String(args.scope) : null;
     const snapshots = [];
     const transitions = [];
