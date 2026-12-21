@@ -80,6 +80,13 @@ timestamps were added cannot reliably be attributed to a day. Run
 `python3 ~/.claude/automations/advance-roadmap/health_audit.py --dry-run` to see yesterday's
 counts without a model call or recovery action.
 
+After writing the report, the audit posts a short summary (counts, the recovery check and the
+model's review) to the roadmap Slack channel (`#eng` by default) through the same verified
+personal Slackagent client as the batch summaries (`lib/post_health_audit.mjs`). The outcome is
+saved as `slack` in the day's report. Set `ADVANCE_ROADMAP_HEALTH_SLACK_CHANNEL` to post
+elsewhere, `ADVANCE_ROADMAP_HEALTH_SLACK=0` or `--no-slack` to skip the post. A failed post never
+fails the audit. A daily Claude routine reads this post with `#eng` and `#agent-blockers`.
+
 To enable it after installing ai-tools:
 
 ```sh
