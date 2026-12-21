@@ -24,7 +24,7 @@ Never edit `${AI_TOOLS_HOME:-$HOME/.ai-tools}`; it is the read-only deploy clone
    | personal-wsl | `personal-wsl.md` only (OMEN WSL and Paradev host facts) |
    | personal-cloud | `personal-cloud.md` only |
 
-5. **Check.** From the ai-tools dev checkout, if present: `python3 -m unittest discover -s lib -p test_agent_profiles.py`. Anywhere: `python3 ~/.ai-tools/bin/install-agent-profiles --dry-run`.
+5. **Check.** On macOS, Linux, or WSL, from the ai-tools dev checkout if present, run `python3 -m unittest discover -s lib -p test_agent_profiles.py`. The suite uses POSIX-only `os.uname()` and path assertions, so skip it on native Windows; that skip is not an installer failure and must not stop the setup flow. On every platform, run `python3 ~/.ai-tools/bin/install-agent-profiles --dry-run`.
 6. **Fresh session.** Tell the user to start a new session; running sessions keep the old instructions.
 
 On a work Mac also run the "Before cutover" rollout check in the runbook and report what passed and failed.
