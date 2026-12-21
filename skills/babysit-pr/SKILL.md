@@ -1,6 +1,6 @@
 ---
 name: babysit-pr
-description: Use when the current branch has an open PR with an automated reviewer (Codex, CodeRabbit, Greptile, Sourcery) and the user wants its review threads addressed iteratively. Pair with `/loop` to keep watching until the reviewer goes quiet. Trigger phrases include "babysit this PR", "address all the codex comments", "keep resolving review threads until clean".
+description: Use when the current branch has an open PR with an automated reviewer (Codex, CodeRabbit, Greptile, Sourcery) and the user wants its review threads addressed iteratively. Covers babysitting a PR and resolving every reviewer comment until the threads are clean. Pair with `/loop` to keep watching until the reviewer goes quiet.
 ---
 
 # Babysit PR
