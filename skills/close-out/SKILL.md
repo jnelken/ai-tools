@@ -115,14 +115,16 @@ gh pr list --repo <repo> --head "$BRANCH" --state open --json number,title,url,r
 ```
 Cross-check `~/.claude/state/pr-review-posted.jsonl` for the URL, then `~/.claude/state/pr-review-queue.jsonl`. In the posted file → done; in the queue → pending (the `pr-review-batch` flusher posts it at the next `:00`/`:30` window), not outstanding; in neither → outstanding. Do **not** post to Slack from this skill without asking; see [[pr-review-gaps]] for the gated posting flow.
 
-**e. sswt workspaces that are now empty or whose PR merged.** Verify emptiness *before* proposing anything:
+**e. sswt workspaces that are now empty or whose PR merged.** Verify emptiness *before* acting:
 ```bash
 git -C "$WT" status --porcelain          # must be empty
 git -C "$WT" log --oneline origin/main..HEAD   # must be empty
 ```
-Only if both are empty (and any PR is merged/closed) may you *propose* deletion. `workspaces_delete` is marked destructive by the MCP server for good reason — **never call it without explicit user confirmation**, and always show the two command outputs as the evidence for why you think it's safe.
+A workspace whose PR is **merged**, with a clean tree, no stash, no unpushed commits and no live session attached, is finished work: reap it without asking, under "Reap finished local work without asking" in the work profile (`instructions/development/work.md`), which holds the checks and the mechanics (a squash merge leaves commits in the second output, so confirm they landed the way that rule says). Report each reap in one line with the two command outputs as evidence. When [[self-destruct]] or [[handoff]] called this skill, list these instead of reaping; the caller decides.
 
-**f. Stale `pr-review-posted.jsonl` entries.** The user's `CLAUDE.md` says to remove an entry once the PR's branch/worktree is gone. For each line in `~/.claude/state/pr-review-posted.jsonl`, check whether the branch still resolves and whether a workspace still exists; list the dead ones for removal (ask first — it's user state).
+Everything else is only *proposed*: a workspace with no merged PR (empty, or its PR closed unmerged), a dirty or stashed tree, or one whose owning session may still be live. Show the two outputs and ask before deleting, because deletion is irreversible. (Jake, 2026-12-21: the old blanket "never without confirmation" contradicted the standing reap rule.)
+
+**f. Stale `pr-review-posted.jsonl` entries.** An entry is dead once its PR is merged or closed and its branch and workspace are gone. For each line in `~/.claude/state/pr-review-posted.jsonl`, check the PR's state, whether the branch still resolves and whether a workspace still exists; remove the dead ones without asking and name them in the report. Leave every entry whose PR is still open: it is what stops a second `#pr-review` post.
 
 **g. Durable learnings not yet written to memory.** Derive the project memory directory rather than hardcoding it (this skill runs in any repo):
 ```bash
@@ -314,7 +316,7 @@ Never soften a partial result into the success banner, never print both, and nev
 - **Filing five tickets for one deploy.** Bundle by change. Five tickets means five context reloads for the same fix.
 - **Writing summary-grade tickets.** "Look into the flaky test" costs the future reader everything you already knew. Paste the failure output.
 - **Inventing evidence to make a ticket look complete.** A fabricated `file.ts:88` will be trusted and will waste someone's afternoon. Write "evidence not captured" instead.
-- **Deleting a workspace, branch, or file because it "looked empty."** Verify with the two commands, show the output, then ask. `workspaces_delete` is irreversible.
+- **Deleting a workspace, branch, or file because it "looked empty."** Verify with the two commands and show the output. Only a merged PR's clean workspace is reaped without asking (step 2e); for anything else, ask first. Deletion is irreversible.
 - **`cat`-ing a temp script that touches prod credentials into the transcript** to decide whether it matters. The path and a `grep -l` hit are enough to know it matters.
 - **Hardcoding the memory path.** It's derived from cwd — this skill runs in any repo.
 - **Only running `git worktree list` from the current repo.** sswt worktrees and the other root checkout both get missed. Take the union.
