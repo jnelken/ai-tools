@@ -104,7 +104,7 @@ that a smaller model gets wrong; Haiku is not recommended.
 ## Unattended contract
 
 `$ARGUMENTS` of `unattended` means the scheduled run (`automations/weekly-standup`, Mondays
-9:28 AM and Wednesdays 2:58 PM ET through `bin/skill-automation weekly-standup --once-per
+6:54 AM and Wednesdays 1:54 PM ET (posts near 7:00 AM and 2:00 PM) through `bin/skill-automation weekly-standup --once-per
 day`). Run short mode, then post it and print one result line. Never ask a question, and
 never run `full` or write the folio-platform draft.
 

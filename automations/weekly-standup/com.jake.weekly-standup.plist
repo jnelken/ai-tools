@@ -14,11 +14,11 @@
 		<string>/Users/jake/.local/libexec/jake-agents/weekly-standup</string>
 	</array>
 
-	<!-- Mondays 9:28 AM and Wednesdays 2:58 PM local (ET). A sleeping Mac runs the missed job on wake. -->
+	<!-- Mondays 6:54 AM and Wednesdays 1:54 PM local (ET); a run takes about 6 minutes, so the post lands near 7:00 AM and 2:00 PM. A sleeping Mac runs the missed job on wake. -->
 	<key>StartCalendarInterval</key>
 	<array>
-		<dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>28</integer></dict>
-		<dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>14</integer><key>Minute</key><integer>58</integer></dict>
+		<dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>6</integer><key>Minute</key><integer>54</integer></dict>
+		<dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>13</integer><key>Minute</key><integer>54</integer></dict>
 	</array>
 
 	<key>RunAtLoad</key>
