@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -20,6 +21,7 @@ import workqueue
 
 
 ROOT = Path.home() / ".claude/automations/advance-roadmap"
+HERE = Path(__file__).resolve().parent
 TOOLS = Path(os.environ.get("AI_TOOLS_HOME", Path.home() / ".ai-tools"))
 OUTCOMES = {
     "waiting", "controller-active", "held", "disabled", "worker-active",
@@ -142,10 +144,68 @@ def review(activity):
     return {"model": None, "summary": "Both review models were unavailable. See the recorded checks."}
 
 
+FAILURE_KEYS = {"scheduler-error", "linear-snapshot-error"}
+
+
+def _counts(counts):
+    return ", ".join(f"{name} {count}" for name, count in sorted(counts.items())) or "none"
+
+
+def _escape(text):
+    # Slack treats <...> as links or mentions; keep model text inert.
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def slack_text(record):
+    """Format the day's audit for #eng; counts first, then the model's short review."""
+    day = datetime.fromisoformat(record["reviewed_day"])
+    events = record.get("dated_scheduler_events", {})
+    errors = record.get("run_log_errors", {})
+    failing = bool(errors) or any(events.get(key) for key in FAILURE_KEYS)
+    lines = [
+        f"{':warning:' if failing else ':stethoscope:'} *advance-roadmap · Health audit* · {day:%a, %b} {day.day}",
+        f"• Scheduler events: {_counts(events)}",
+        f"• Attempt outcomes: {_counts(record.get('attempt_outcomes', {}))}",
+        f"• Run logs: {record.get('run_logs', 0)}, errors: {_counts(errors)}",
+        f"• Recovery check: {_escape(str(record.get('repair', 'not run')))}",
+    ]
+    summary = _escape(str(record.get("summary", "")).strip())[:1500]
+    if summary:
+        lines.append("> " + summary.replace("\n", "\n> "))
+    lines.append(f"_Reviewed by {record['model']}_" if record.get("model") else "_No review model was available_")
+    return "\n".join(lines)
+
+
+def post_slack(record):
+    """Post the audit through the verified personal Slackagent client; never raises."""
+    if os.environ.get("ADVANCE_ROADMAP_HEALTH_SLACK", "1") == "0":
+        return "disabled"
+    script = scheduler.batch.slackagent_script()
+    node = shutil.which("node")
+    if not node or not script or not script.is_file():
+        return "Slackagent unavailable"
+    env = dict(os.environ)
+    channel = os.environ.get("ADVANCE_ROADMAP_HEALTH_SLACK_CHANNEL")
+    if channel:
+        env["ADVANCE_ROADMAP_SLACK_CHANNEL"] = channel
+    try:
+        done = subprocess.run(
+            [node, str(HERE / "lib/post_health_audit.mjs"), "--script", str(script)],
+            input=slack_text(record), capture_output=True, text=True, timeout=120, env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "post could not run or timed out"
+    if done.returncode:
+        detail = next((line for line in done.stderr.splitlines() if line.startswith("Error: Roadmap Slack")), "")
+        return f"post failed: {detail[7:]}" if detail else "post failed"
+    return "posted"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--dry-run", action="store_true", help="inspect without repair, models, or a completion record")
+    parser.add_argument("--no-slack", action="store_true", help="write the report without posting it to Slack")
     args = parser.parse_args()
     today = datetime.now().astimezone().date()
     day = today - timedelta(days=1)
@@ -164,6 +224,7 @@ def main():
         activity = {"reviewed_day": str(day), **yesterday_activity(root, day),
                     "repair": repair_inputs(root)}
         record = {**activity, **review(activity), "finished_at": datetime.now().astimezone().isoformat()}
+        record["slack"] = "skipped" if args.no_slack else post_slack(record)
         with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as staged:
             json.dump(record, staged, indent=2)
             staged.write("\n")
