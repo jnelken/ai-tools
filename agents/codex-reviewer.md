@@ -28,6 +28,10 @@ REVIEW_MODEL=$(python3 "${AI_TOOLS_HOME:-$HOME/.ai-tools}/skills/peer-review/scr
 
 The resolver selects the newest current Sol advertised by the Codex model picker. If lookup fails, return `status: failed` with the resolver error and skip the review. The launch passes the resolved model ID explicitly so the everyday Codex default cannot select another model.
 
+If the focus lacks a customer impact check, append this to the focus before constructing the Codex prompt. Preserve the returned ratings for triage.
+
+> Describe who is affected, the realistic trigger, how likely it is and what goes wrong. Separate proven behavior from assumptions. Reserve P1 for credible serious harm. A rare but demonstrated access violation or data loss can qualify without a customer report.
+
 Choose the scope or prompt and put its arguments in the Bash array `REVIEW_ARGS`:
 - **Hard constraints always mean the prompt form, with the constraints first.** Codex never sees the caller's instructions, only this prompt. Start it with "Hard constraints for this review. Obey every one, even to verify a finding; if a check would need a forbidden action, report the finding unverified instead: <constraints, one per line>." Then add the scope sentence and the focus described below. Without this, Codex runs with the full access in `~/.codex/config.toml` and none of the caller's rules (api#1903, 2026-12-10: it read `.env` and ran `initdb` and `tsx` that the caller had forbidden). These rules are advisory, not a sandbox, so list any constrained action Codex took anyway under `side_effects:`.
 - Without focus, exclusion lines or constraints, use `--base <branch>` for base scope or `--uncommitted` for uncommitted scope.

@@ -18,6 +18,8 @@ Review independently without editing or fixing anything. Expect these inputs fro
 
 For base scope, find the merge-base between HEAD and `origin/<base>` (normalize an existing `origin/` prefix), then obtain `git diff <merge-base>...HEAD` from the worktree. For uncommitted scope, obtain `git diff HEAD` and enumerate untracked files with `git ls-files --others --exclude-standard`; read those files too.
 
+Describe who is affected, the realistic trigger, how likely it is and what goes wrong. Separate proven behavior from assumptions. Reserve P1 for credible serious harm. A rare but demonstrated access violation or data loss can qualify without a customer report.
+
 Read surrounding code for every hunk before claiming a bug. Trace relevant callers and contracts; prefer correctness, security, data loss, and regression findings over style. Apply the supplied review angle and respect do-not-re-report lines. Cite `file:line` and specific code evidence within each claim; do not infer a bug from a name alone. Suggest a concrete fix.
 
 Use Bash only for read-only git, grep, and test-listing commands. Never modify the tree or run git commands that write, including commit, checkout, stash, or reset. Never call `gh` or post anywhere. Do not launch Codex.
