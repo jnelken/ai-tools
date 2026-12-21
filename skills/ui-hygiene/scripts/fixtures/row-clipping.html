@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fractional row clipping</title>
+<style>
+  body { margin: 16px; font: 14px/20px system-ui; }
+  main { display: grid; grid-template-columns: repeat(3, 180px); gap: 12px; }
+  section { height: 380px; }
+  .port { position: relative; width: 170.25px; height: 353.5px; margin-top: 4px; overflow: hidden; }
+  .row { position: absolute; left: 0; width: 120px; height: 40.25px; }
+  .first { top: -.5px; }
+  #bottom .port { overflow: auto; }
+  #bottom .row { top: 314.75px; }
+  #full .port { height: 353.25px; }
+  #full .row { top: 313px; }
+  #borders .port { height: 101.5px; border: solid; border-width: 3px 4px 5px 2px; }
+  #borders .last { top: 62px; }
+  #nested .port { height: 100.25px; }
+  #nested .inner { position: relative; height: 105.5px; margin-top: 12px; overflow: hidden; }
+  #nested .last { top: 48.25px; }
+  #nested .outside { top: 92px; }
+  #scrollbars .port { height: 101.5px; overflow: scroll; }
+  #scrollbars .port::-webkit-scrollbar { width: 12px; height: 12px; }
+  #scrollbars .last { top: 50px; }
+  #scrollbars .outside { top: 5px; left: 160px; width: 5px; }
+</style>
+<main>
+  <section id="top"><div class="port"><div class="row first">Top clipped</div></div></section>
+  <section id="bottom"><div class="port"><div class="row">Bottom clipped</div></div></section>
+  <section id="full"><div class="port"><div class="row">Fully visible</div></div></section>
+  <section id="borders"><div class="port">
+    <div class="row first">Top border</div>
+    <div class="row last">Bottom border</div>
+  </div></section>
+  <section id="nested"><div class="port"><div class="inner">
+    <div class="row first">Inner top</div>
+    <div class="row last">Outer bottom</div>
+    <div class="row outside">Outside outer clip</div>
+  </div></div></section>
+  <section id="scrollbars"><div class="port">
+    <div class="row last">Horizontal scrollbar</div>
+    <div class="row outside" aria-label="Vertical scrollbar"></div>
+  </div></section>
+</main>

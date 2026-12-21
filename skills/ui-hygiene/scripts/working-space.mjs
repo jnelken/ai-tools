@@ -12,18 +12,34 @@ export function workingSpace({ scope, content, rows }) {
       right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom),
     };
   }
+  function innerEdges(start, end, startBorder, endBorder, clientStart, clientSize, offsetSize) {
+    // Client and offset sizes ignore transforms. Keep the existing client box
+    // calculation when the bounding rect and layout sizes differ.
+    if (Math.round(end - start) !== offsetSize) return [start + clientStart, start + clientStart + clientSize];
+
+    const paddingStart = start + startBorder;
+    const paddingEnd = end - endBorder;
+    // Compare rounded sizes to isolate scrollbar gutters. Clip at the original
+    // fractional padding edges, including when the client size rounds down.
+    const leadingGutter = Math.max(0, clientStart - Math.round(startBorder));
+    const trailingGutter = Math.max(0, Math.round(paddingEnd - paddingStart) - clientSize - leadingGutter);
+    return [paddingStart + leadingGutter, paddingEnd - trailingGutter];
+  }
   function clip(element, rect) {
     let box = intersect(rect, viewport);
     for (let parent = element.parentElement; parent; parent = parent.parentElement) {
       const style = getComputedStyle(parent);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
       const bounds = parent.getBoundingClientRect();
-      box = intersect(box, {
-        left: style.overflowX === "visible" ? box.left : bounds.left + parent.clientLeft,
-        right: style.overflowX === "visible" ? box.right : bounds.left + parent.clientLeft + parent.clientWidth,
-        top: style.overflowY === "visible" ? box.top : bounds.top + parent.clientTop,
-        bottom: style.overflowY === "visible" ? box.bottom : bounds.top + parent.clientTop + parent.clientHeight,
-      });
+      const [left, right] = style.overflowX === "visible" ? [box.left, box.right] : innerEdges(
+        bounds.left, bounds.right, parseFloat(style.borderLeftWidth), parseFloat(style.borderRightWidth),
+        parent.clientLeft, parent.clientWidth, parent.offsetWidth,
+      );
+      const [top, bottom] = style.overflowY === "visible" ? [box.top, box.bottom] : innerEdges(
+        bounds.top, bounds.bottom, parseFloat(style.borderTopWidth), parseFloat(style.borderBottomWidth),
+        parent.clientTop, parent.clientHeight, parent.offsetHeight,
+      );
+      box = intersect(box, { left, right, top, bottom });
     }
     return box;
   }
@@ -79,7 +95,7 @@ export function workingSpace({ scope, content, rows }) {
     const rect = row.getBoundingClientRect();
     const box = intersect(area, clip(row, rect));
     if (box.bottom <= box.top || box.right <= box.left) continue;
-    if (box.bottom - box.top >= rect.height - 1) fullRows++;
+    if (box.top === rect.top && box.bottom === rect.bottom) fullRows++;
     else partialRows++;
   }
   const occupied = cells.reduce((sum, value) => sum + value, 0);

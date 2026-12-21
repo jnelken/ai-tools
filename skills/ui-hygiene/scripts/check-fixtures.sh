@@ -64,4 +64,5 @@ for (const observation of observations) {
   console.log("ok   collision before settling: " + observation.name);
 }
 NODE
+"$LOCK" run --label ui-hygiene-check -- node "$HERE/check-working-space.mjs" || fail=1
 exit $fail
