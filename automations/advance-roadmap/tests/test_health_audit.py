@@ -104,3 +104,29 @@ class HealthAuditTests(unittest.TestCase):
                 patch.object(audit.subprocess, "run", return_value=failed):
             self.assertEqual(audit.post_slack(self.record()), "post failed: Roadmap Slack delivery failed")
 
+    def test_main_skips_everything_off_personal_mac(self):
+        for machine in ("work-mac", "personal-pc", None):
+            with patch.object(audit, "machine_name", return_value=machine), \
+                    patch.object(audit.sys, "argv", ["health_audit.py", "--root", str(self.root)]), \
+                    patch.object(audit, "post_slack") as post, patch.object(audit, "review") as review:
+                audit.main()
+                post.assert_not_called()
+                review.assert_not_called()
+        self.assertFalse((self.root / "health").exists())
+
+    def test_unconfigured_mac_uses_is_personal_machine(self):
+        marker = self.root / "is-personal-machine"
+        marker.write_text("")
+        for code, expected in ((0, "personal-mac"), (1, "work-mac")):
+            done = audit.subprocess.CompletedProcess([], code, b"", b"")
+            with patch.object(audit, "PERSONAL_MACHINE", marker), \
+                    patch.dict(audit.os.environ, {"AGENT_MACHINE": "", "CLAUDE_CODE_REMOTE": "",
+                                                  "AGENT_PROFILE_CONFIG": str(self.root / "none.json")}), \
+                    patch.object(audit.sys, "platform", "darwin"), \
+                    patch.object(audit.subprocess, "run", return_value=done):
+                self.assertEqual(audit.machine_name(), expected)
+
+    def test_configured_machine_name_is_used(self):
+        with patch.dict(audit.os.environ, {"AGENT_MACHINE": "personal-mac"}):
+            self.assertEqual(audit.machine_name(), "personal-mac")
+

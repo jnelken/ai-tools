@@ -68,7 +68,8 @@ adopts guidance from a weekly Slackagent blocker review.
 ### Daily scheduler health check
 
 `com.jake.advance-roadmap-health` audits the previous local calendar day at **8:15 AM**
-and on load. It summarizes dated scheduler log events and recorded attempt outcomes with
+and on load. It runs only on `personal-mac` (the agent-profiles machine name, or
+`is-personal-machine` on an unconfigured Mac) and exits without a report or post anywhere else. It summarizes dated scheduler log events and recorded attempt outcomes with
 Opus, falling back to GPT-6.2 Sol. Models receive counts and the outcome of the recovery
 check. The audit probes current Linear snapshot or workspace service failures and requests
 an early normal scheduler tick when the input recovers. It preserves holds, quota checks,
