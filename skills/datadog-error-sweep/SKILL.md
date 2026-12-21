@@ -28,12 +28,14 @@ Run this from within the `api` repo (or an sswt checkout of it) — the verifica
    mirrors the original single-source prompt's "recently spiking... in roughly the last 3-7
    days" framing.
 
-2. **Fan out in parallel**, one `Agent` call per source, all in a single message so they run
-   concurrently:
-   - `datadog-api-claude-plugin:error-tracking` — Error Tracking issues
-   - `datadog-api-claude-plugin:logs` — log-level errors/warnings that never got promoted to a
-     tracked Error Tracking issue (ad hoc `log.error` calls, unstructured failures)
-   - `datadog-api-claude-plugin:rum` — frontend-visible JS errors and failed RUM actions
+2. **Fan out in parallel**, one `Agent` call per source with `subagent_type: "ops-investigator"`,
+   all in a single message so they run concurrently. That agent is read-only and reaches Datadog
+   through the `pup` CLI. Do not use the `datadog-api-claude-plugin:*` subagents: the
+   ops-investigator definition forbids them and they are not installed.
+   - Error Tracking issues
+   - Logs — log-level errors/warnings that never got promoted to a tracked Error Tracking issue
+     (ad hoc `log.error` calls, unstructured failures)
+   - RUM — frontend-visible JS errors and failed RUM actions
 
    Give each agent the same core brief, adapted to its source: service tags `service:folio-api`
    and `app:folio-workers`; goal is issues that are either (a) recently spiking — high recent
@@ -48,7 +50,7 @@ Run this from within the `api` repo (or an sswt checkout of it) — the verifica
    than guess.
 
    **Fallback:** if the combined candidate count after step 2 is thin (fewer than ~5), extend
-   with `datadog-api-claude-plugin:traces` and/or a security-signals sweep before giving up —
+   with one more `ops-investigator` call for APM traces and/or security signals before giving up —
    don't silently stop at three sources if they came back empty.
 
 3. **Merge and dedupe.** Combine all returned candidates. Collapse ones that are really the same
