@@ -28,8 +28,8 @@ whole team for days.
    a date. Write the new timestamp at the very end, only on a successful run.
 
 1. **List workspaces.** `superset workspaces list` — the **local CLI**, not the host-scoped MCP
-   tools, which cannot reach this host (see "Superset MCP Tools vs Local CLI" in the global
-   `CLAUDE.md`). Entries with `type != "main"` are feature worktrees. Entries with
+   tools, which cannot reach this host (see "Superset MCP Tools vs Local CLI" in
+   `~/.claude/instructions/superset-workspaces.md`). Entries with `type != "main"` are feature worktrees. Entries with
    `type == "main"` are root checkouts — carry them only to report dirt or divergence, never as
    feature work.
 

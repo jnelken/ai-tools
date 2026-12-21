@@ -32,7 +32,7 @@ A member of the session-retrospective class — see [`docs/session-retrospective
 
 No argument: this session.
 
-**Invoked vs self-started.** The `## Session Retrospectives` section of `~/.claude/CLAUDE.md` self-starts the *note* — after a session that hit tooling friction, the gaps get written up without anyone asking. That self-started note is **report-only**: it never applies a change, because editing shared tooling is licensed by explicit invocation, not by a standing trigger. Reaching this skill by name unlocks steps 5–7. If you arrived here from the CLAUDE.md trigger rather than a `/session-hardening` call, run steps 1–4, emit the findings, and stop.
+**Invoked vs self-started.** The "Session Retrospectives and Gotcha Docs" section of the profile (`instructions/development/shared.md`) self-starts the *note* — after a session that hit tooling friction, the gaps get written up without anyone asking. That self-started note is **report-only**: it never applies a change, because editing shared tooling is licensed by explicit invocation, not by a standing trigger. Reaching this skill by name unlocks steps 5–7. If you arrived here from the CLAUDE.md trigger rather than a `/session-hardening` call, run steps 1–4, emit the findings, and stop.
 
 ## Execution — run in a forked subagent
 
@@ -63,7 +63,7 @@ If there is no friction, return one line saying so.
 
 - **"Is this new code clean?"** — `/simplify` (over the diff, applies fixes) or [[tighten]] (TS structural wins). They look *at* the diff.
 - **"What did this session leave hanging?"** — [[close-out]]: unfiled findings, stray processes, unpushed worktrees. close-out asks what's *unfinished*; this asks what *slowed the work down*.
-- **Datadog / observability gaps** — the Datadog Debugging Follow-ups section of `~/.claude/CLAUDE.md` owns them, including its `telemetry`-labelled ticket. Hand them there; don't duplicate.
+- **Datadog / observability gaps** — the Datadog Follow-up in the profile's "Session Retrospectives and Gotcha Docs" section (`instructions/development/shared.md`) owns them, including its `telemetry`-labelled ticket. Hand them there; don't duplicate.
 - **Tidying worktrees or branches for its own sake** — [[clean-sswts]], [[cleanup-local-branches]]. Report those here only when the session's work is what made them dead.
 - **Trivial sessions.** Say so and skip. A sweep over a two-line change is noise.
 
@@ -74,7 +74,7 @@ Each needs **evidence**: name the moment in the session (the failed command, the
 ### 1. Wrong, stale or missing knowledge
 A doc, skill, `CLAUDE.md` rule, README or memory note that was wrong, out of date or absent when the session needed it.
 **Test:** did the session act on it, get burned, and have to correct course? What single edit would have prevented that?
-**Stale text is fixed on the spot** per the `CLAUDE.md` exception — that is not a Tier 2 offer.
+**Stale text is fixed on the spot** per the exception in that same profile section — that is not a Tier 2 offer.
 
 ### 2. Misfiring automation
 A hook, permission prompt, allowlist gap, launcher or scheduled job that blocked, nagged, or did the wrong thing.

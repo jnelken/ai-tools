@@ -16,8 +16,8 @@ service file), so a claim isn't "verified" until the file:line has actually been
 
 This skill only **reports** — same posture as `pr-review-gaps`. It never posts to Slack, files
 a Linear ticket, or spins up a fix workspace on its own. If the user wants any finding acted on,
-that's a separate ask, handled the normal way (each fix gets its own sswt per the global
-`CLAUDE.md` "Superset Workspaces: When to Create One" rule).
+that's a separate ask, handled the normal way (each fix gets its own sswt per "When to Create One" in
+`~/.claude/instructions/superset-workspaces.md`).
 
 Run this from within the `api` repo (or an sswt checkout of it) — the verification step needs
 `Read`/`Grep` access to the actual source.
