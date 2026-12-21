@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Checkbox notch card</title>
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-content: center;
+    gap: 2rem;
+    background: #111318 radial-gradient(#ffffff14 1px, transparent 1px) 0 0 / 24px 24px;
+    color: #e6e9ef;
+    font: 16px/1.4 system-ui, sans-serif;
+  }
+
+  .card {
+    --check: 1.5em;
+    --gap: 0.25em;
+    --r: calc(var(--check) / 2 + var(--gap));
+    --c: calc(var(--r) * sqrt(2));
+
+    position: relative;
+    display: grid;
+    grid-template: auto 1fr auto / 1fr;
+    width: 18em;
+    min-height: 9em;
+    padding: 1.25em;
+    padding-left: calc(var(--c) * 2 - 0.5em);
+    background: #1f2637;
+    border: 2px solid #34405a;
+    border-radius: var(--r); /* fallback shape */
+    cursor: pointer;
+    transition: border-color .15s;
+  }
+  .card:has(:checked) { border-color: #4f7df3; }
+  .card:has(:focus-visible) { outline: 2px solid #4f7df3; outline-offset: 3px; }
+
+  @supports (border-shape: polygon(round 1px, 0 0, 100% 0, 100% 100%)) {
+    .card {
+      padding-left: 1.25em;
+      border-shape: polygon(round var(--r),
+        0 var(--c), var(--c) calc(var(--c) * 2),
+        calc(var(--c) * 2) var(--c), var(--c) 0,
+        100% 0, 100% 100%, 0 100%);
+    }
+  }
+
+  .check {
+    position: absolute;
+    top: calc(var(--c) - var(--check) / 2);
+    left: calc(var(--c) - var(--check) / 2);
+    width: var(--check);
+    aspect-ratio: 1;
+    margin: 0;
+    appearance: none;
+    border-radius: 50%;
+    border: 2px solid #4f7df3;
+    background: transparent center / 60% no-repeat;
+    cursor: pointer;
+  }
+  .check:checked {
+    background-color: #4f7df3;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3 3 7-7'/%3E%3C/svg%3E");
+  }
+  .check:focus-visible { outline: none; }
+
+  .price { justify-self: end; font-weight: 700; font-size: 1.4em; }
+  .title { grid-row: 3; margin: 0; font-size: 1.2em; font-weight: 700; }
+  .title small { display: block; font-weight: 400; font-size: .8em; color: #9aa3b5; }
+
+  .controls { display: flex; gap: .75em; align-items: center; justify-content: center; color: #9aa3b5; }
+  .support { text-align: center; color: #9aa3b5; font-size: .85rem; }
+  @supports (border-shape: polygon(round 1px, 0 0, 100% 0, 100% 100%)) { .support { display: none; } }
+</style>
+</head>
+<body>
+  <label class="card" id="card">
+    <input class="check" type="checkbox" checked>
+    <span class="price">$49</span>
+    <p class="title">Extended warranty<small>Two more years of free repairs</small></p>
+  </label>
+
+  <div class="controls">
+    <label for="size">font-size</label>
+    <input id="size" type="range" min="10" max="32" value="16">
+    <output id="out">16px</output>
+  </div>
+
+  <p class="support">Your browser lacks <code>border-shape</code>, so this is the <code>border-radius</code> fallback. Open in Chrome to see the notch.</p>
+
+  <script>
+    size.oninput = () => {
+      card.style.fontSize = size.value + 'px';
+      out.value = size.value + 'px';
+    };
+  </script>
+</body>
+</html>
