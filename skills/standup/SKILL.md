@@ -1,6 +1,6 @@
 ---
 name: standup
-description: "Scan Superset workspaces, open PRs across woodrow/api/folio-platform, unpushed local branches, and active Linear tickets into one standup-ready report — bucketed by what needs a decision today, with the remediation skill named per finding. Read-only: it never merges, uploads, posts, or files anything. Trigger phrases include \"standup\", \"what's my open work\", \"scan my work for standup\", \"daily work scan\", \"what am I working on\", \"what's blocked\", \"where did I leave things\"."
+description: "Scan Superset workspaces, open PRs across woodrow/api/folio-platform, unpushed local branches, and active Linear tickets into one standup-ready report — bucketed by what needs a decision today, with the remediation skill named per finding. Read-only: it never merges, uploads, posts, or files anything. Use for a daily work scan: what is open, what is blocked and where things were left."
 ---
 
 # Standup

@@ -1,6 +1,6 @@
 ---
 name: cycle-review-pr
-description: Use when the current branch has an open PR, automatic code review is turned OFF, and the user wants to drive review iteratively by explicitly requesting one each round. The skill posts `@codex review` to trigger a fresh review, waits for it to land, addresses every finding, pushes, and re-triggers until the review comes back clean. Pair with `/loop`.
+description: Use when the current branch has an open PR, automatic code review is turned OFF, and the user wants to drive review iteratively by explicitly requesting one each round. The skill posts `@codex review` to trigger a fresh review, waits for it to land, addresses every finding, pushes, and re-triggers until the review comes back clean. This is the review-fix-review cycle on the PR itself; for a local review before pushing, see peer-review. Pair with `/loop`.
 ---
 
 # Cycle Review PR

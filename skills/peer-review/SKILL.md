@@ -1,6 +1,6 @@
 ---
 name: peer-review
-description: Use when the user wants an independent code review of the current branch (or uncommitted changes), using the claude-reviewer agent when Codex authored the last commit and Codex otherwise, mechanical findings applied as edits, and — by default — the branch pushed and the PR notified with the round count once review comes back clean; pass "local" for no-push, no-PR-contact behavior. Trigger phrases include "peer review", "run codex on this", "self-review before I push", "codex my changes", "do a local review first", "keep reviewing until clean", "cycle codex locally", "review and push when clean", "local review only".
+description: Use when the user wants an independent code review of the current branch (or uncommitted changes), using the claude-reviewer agent when Codex authored the last commit and Codex otherwise, mechanical findings applied as edits, and — by default — the branch pushed and the PR notified with the round count once review comes back clean; pass "local" for no-push, no-PR-contact behavior. Covers a peer review or self-review before pushing, running Codex on the changes locally, and reviewing repeatedly until clean and then pushing.
 ---
 
 # Peer Review

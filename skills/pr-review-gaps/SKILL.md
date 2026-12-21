@@ -1,6 +1,7 @@
 ---
 name: pr-review-gaps
-description: "Use when auditing which open sswt-tracked work PRs have not yet been posted to the #pr-review Slack channel, and optionally posting the gaps after confirmation. Trigger phrases include \"check pr-review gaps\", \"which PRs haven't been posted to pr-review\", \"find unshared PRs\", \"audit the pr-review channel\", \"sswt PRs not shared yet\"."---
+description: "Use when auditing which open sswt-tracked work PRs have not yet been posted to the #pr-review Slack channel, and optionally posting the gaps after confirmation. Covers finding unshared PRs and auditing the pr-review channel for gaps."
+---
 
 # PR Review Gaps
 

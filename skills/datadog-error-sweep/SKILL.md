@@ -1,6 +1,6 @@
 ---
 name: datadog-error-sweep
-description: Sweep Datadog Error Tracking, Logs, and RUM for the folio-api/folio-workers services to surface errors that are either recently spiking or straightforward to fix, cross-referenced against the actual repo source before being reported. Reports to the session only — never posts, files tickets, or opens PRs on its own. Trigger phrases include "sweep datadog for bugs", "check datadog for errors", "datadog error sweep", "find easily fixable datadog errors", "weekly error check".
+description: Sweep Datadog Error Tracking, Logs, and RUM for the folio-api/folio-workers services to surface errors that are either recently spiking or straightforward to fix, cross-referenced against the actual repo source before being reported. Reports to the session only — never posts, files tickets, or opens PRs on its own. Use when asked to sweep or check Datadog for errors or bugs, find easily fixed errors, or run the weekly error check.
 ---
 
 # Datadog Error Sweep

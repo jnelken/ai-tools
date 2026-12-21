@@ -1,6 +1,6 @@
 ---
 name: cleanup-local-branches
-description: Use when the user wants to tidy up local git branches across one or more repos — survey, classify, delete merged/abandoned branches, and surface salvageable work as draft PRs. Trigger phrases include "clean up local branches", "delete merged branches", "branch audit", "tidy git branches", "review my local branches", "git branches getting messy". Also use when the user mentions branches with attached worktrees they want to clean up, or asks "what branches haven't been merged yet?".
+description: Use when the user wants to tidy up local git branches across one or more repos — survey, classify, delete merged/abandoned branches, and surface salvageable work as draft PRs. Covers a branch audit, deleting merged branches and reviewing local branches that have piled up. Also use when the user mentions branches with attached worktrees they want to clean up, or asks "what branches haven't been merged yet?".
 ---
 
 # Cleanup Local Branches

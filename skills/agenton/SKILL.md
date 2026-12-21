@@ -1,6 +1,6 @@
 ---
 name: agenton
-description: Use when the user asks about the `agenton` lid-sleep keeper or its log (~/Library/Logs/agenton.log) — why Wi-Fi dropped, whether the laptop switched from building Wi-Fi to a phone hotspot, how many Claude/Codex sessions were busy at a given time, whether the Mac slept overnight — or wants to change how it logs (network names/icons, session counts, line format). Trigger phrases include "check the agenton log", "did my laptop fall back to the hotspot", "why is the agenton line missing a minute", "name this network in agenton", "agenton format". Claude never runs `agenton` itself; it reads the log and edits the script.
+description: Use when the user asks about the `agenton` lid-sleep keeper or its log (~/Library/Logs/agenton.log) — why Wi-Fi dropped, whether the laptop switched from building Wi-Fi to a phone hotspot, how many Claude/Codex sessions were busy at a given time, whether the Mac slept overnight — or wants to change how it logs (network names/icons, session counts, line format). Also covers a minute missing from the log and naming a network in it. Claude never runs `agenton` itself; it reads the log and edits the script.
 ---
 
 # agenton

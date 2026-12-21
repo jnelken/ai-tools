@@ -1,6 +1,6 @@
 ---
 name: fix-stale-docs
-description: Use when you find, or are asked to find, stale documentation — docs naming files, monitors, commands or behavior that no longer exist — and want to fix or delete it and push without a review cycle. Scans a repo for dead path references, picks the right open (preferably approved) branch, edits docs only, and pushes. Trigger phrases include "this doc is stale", "fix stale docs", "sweep docs for dead references", "clean up outdated README", "delete docs that just restate the code".
+description: Use when you find, or are asked to find, stale documentation — docs naming files, monitors, commands or behavior that no longer exist — and want to fix or delete it and push without a review cycle. Scans a repo for dead path references, picks the right open (preferably approved) branch, edits docs only, and pushes. Also covers cleaning up an outdated README and deleting docs that only restate the code.
 ---
 
 # fix-stale-docs

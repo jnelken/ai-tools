@@ -1,6 +1,6 @@
 ---
 name: reap-dev-servers
-description: Use when a dev server (tsx watch, vite, next dev, nodemon, etc.) is stuck holding a port after a Claude Code session ended non-gracefully (disconnect/crash), or when proactively checking your machine for orphaned background dev-server processes left over from past sessions. Trigger phrases include "clean up orphaned dev servers", "check for stuck tsx processes", "kill orphaned dev servers", "port already in use, what's holding it". Distinguishes genuinely orphaned processes from ones still actively supervised by a live Claude session or an open terminal window, so it won't kill someone else's active work.
+description: Use when a dev server (tsx watch, vite, next dev, nodemon, etc.) is stuck holding a port after a Claude Code session ended non-gracefully (disconnect/crash), or when proactively checking your machine for orphaned background dev-server processes left over from past sessions. Covers a port already in use and finding what holds it. Distinguishes genuinely orphaned processes from ones still actively supervised by a live Claude session or an open terminal window, so it won't kill someone else's active work.
 ---
 
 # Reap Dev Servers

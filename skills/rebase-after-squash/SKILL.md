@@ -1,6 +1,6 @@
 ---
 name: rebase-after-squash
-description: Rebase a branch onto main (or any upstream) when a parent branch was squash-merged, so the original commits live on this branch but their content is already in upstream as a single squash commit. Use when the user reports per-commit conflicts rebasing onto main, says "my parent branch was squashed," or asks how to rebase after a squash-merge. Trigger phrases include "rebase onto main squashed," "every commit conflicts during rebase," "parent branch got squash-merged."
+description: Rebase a branch onto main (or any upstream) when a parent branch was squash-merged, so the original commits live on this branch but their content is already in upstream as a single squash commit. Use when the user reports per-commit conflicts rebasing onto main, says "my parent branch was squashed," or asks how to rebase after a squash-merge.
 ---
 
 # Rebase After Squash-Merge
