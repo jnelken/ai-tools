@@ -12,6 +12,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -22,6 +23,7 @@ import workqueue
 
 ROOT = Path.home() / ".claude/automations/advance-roadmap"
 HERE = Path(__file__).resolve().parent
+PERSONAL_MACHINE = Path.home() / "dotfiles/bin/is-personal-machine"
 TOOLS = Path(os.environ.get("AI_TOOLS_HOME", Path.home() / ".ai-tools"))
 OUTCOMES = {
     "waiting", "controller-active", "held", "disabled", "worker-active",
@@ -201,12 +203,33 @@ def post_slack(record):
     return "posted"
 
 
+def machine_name():
+    """This machine's agent-profiles name; an unconfigured Mac falls back to is-personal-machine (ADR 0005)."""
+    sys.path.insert(0, str(HERE.parents[1] / "lib"))
+    try:
+        import agent_profiles
+        name, _ = agent_profiles.machine(agent_profiles.configuration()[0])
+    except (ImportError, OSError, ValueError):
+        return None
+    if name == "mac" and PERSONAL_MACHINE.is_file():
+        try:
+            personal = subprocess.run([str(PERSONAL_MACHINE)], capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return "personal-mac" if personal else "work-mac"
+    return name
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--dry-run", action="store_true", help="inspect without repair, models, or a completion record")
     parser.add_argument("--no-slack", action="store_true", help="write the report without posting it to Slack")
     args = parser.parse_args()
+    machine = machine_name()
+    if machine != "personal-mac":
+        print(f"Skipped: the health audit runs only on personal-mac (this machine: {machine or 'unknown'})")
+        return
     today = datetime.now().astimezone().date()
     day = today - timedelta(days=1)
     root = args.root.resolve()
