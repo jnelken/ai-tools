@@ -17,9 +17,9 @@ def directory():
     return os.environ.get("SSWT_BOARD_STATE_DIR") or os.path.expanduser("~/.claude/state/sswt-board")
 
 
-def path(name):
+def path(name, ext=".json"):
     dry = os.environ.get("SSWT_BOARD_DRY_RUN") == "1"
-    return os.path.join(directory(), name + (".dry-run" if dry else "") + ".json")
+    return os.path.join(directory(), name + (".dry-run" if dry else "") + ext)
 
 
 def load(name):

@@ -674,7 +674,31 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jake.sswt-board.plis
 tailscale serve --bg --set-path /board http://127.0.0.1:8425   # optional, read-only
 ```
 
-Tests: `python3 -m unittest discover -s automations/sswt-board/tests`.
+### Chat tab (`/chat`)
+
+The same page with the lanes replaced by a rail of every session (**Up next** in the agent's order,
+**Later**, **Everything else**) and a small chat that picks what to look at next. It opens that
+session's pane; you answer there. The chat has no send path: a model turn only reorders the queue,
+picks the pane and edits its own memory. The rail ignores the board's filters.
+
+- **What it surfaces:** every card that needs you, plus idle sessions waiting on `go`/`next` (a Next
+  tail or a ⬜ title). Snoozed, offline-host, working and finished cards are never surfaced. An
+  answered card stays out until it asks something new.
+- **No model call** for opening a pane, the next card after an answer, **Skip** (end of the queue),
+  **Later** (until it asks something new) or a "which first?" pick. The model runs on a new session,
+  a typed message, **Re-rank**, and when 3 or more new cards are unranked.
+- **Engine** (`engine.py`): headless `claude -p --model haiku` on the signed-in session, with no
+  tools, settings or transcript, in an empty temp directory, with an allowlisted environment (no API
+  key). Card text is passed as untrusted data and every id in the reply is schema-constrained and
+  re-checked. A failed or slow (90 s) turn says so and falls back to the board's own order.
+  `SSWT_BOARD_CHAT_ENGINE=haiku|fake` forces one; dry run defaults to `fake`.
+  `SSWT_BOARD_CHAT_CLAUDE_BIN` and `SSWT_BOARD_CHAT_TIMEOUT_S` override the binary and timeout.
+- **Memory:** "which first?" picks are logged (`chat-choices.jsonl`), and every 10 are distilled into
+  dated bullets (`chat-memory.json`, up to 40). The **Memory** fold lists them; × forgets one.
+- **Local only:** `GET` and `POST /api/chat` need the page token and are refused over `*.ts.net`.
+
+Tests: `python3 -m unittest discover -s automations/sswt-board/tests`. The browser checks
+(`tests/check_ui.cjs`, which includes `check_chat.cjs`) run against a dry-run server.
 
 ## `sparky-repins`
 

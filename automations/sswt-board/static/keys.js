@@ -3,7 +3,8 @@
 // visible cards only (SB.view, after search and filters). A–Z pick a letter on the open card,
 // Enter sends those picks (also from a focused pick or "go" button), / focuses search, Esc closes a confirm, then clears the search, then closes the
 // pane. Ignored while typing in a field and whenever a modifier is held, so browser shortcuts
-// keep working.
+// keep working. On /chat (chat.js) there are no board cards or search: / goes to the composer,
+// Esc only cancels a confirm, arrows scroll as usual, and letters need the pane in view.
 (function () {
   "use strict";
   const SB = window.SB;
@@ -34,6 +35,11 @@
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
+    if (SB.chat?.on) {
+      if (k === "/") { e.preventDefault(); document.getElementById("chat-input")?.focus(); return; }
+      if (k === "Escape") { if (SB.pane.confirm) { SB.pane.confirm = null; SB.pane.render(); } return; }
+      if (k.startsWith("Arrow") || !SB.chat.paneShown()) return;
+    }
     if (k === "ArrowDown" || k === "ArrowUp") {
       e.preventDefault();
       move(k === "ArrowDown" ? 1 : -1, 0);

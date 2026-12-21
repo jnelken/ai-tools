@@ -4,6 +4,9 @@
     serve.py [--port 8425]
 
 GET  /                     the page (static/board.html, with this launch's action token)
+GET  /chat                 the same page as the Chat tab (static/chat.js takes over the board area)
+GET  /api/chat             the Chat tab's queue, messages and memory (chat.py); this Mac's page only
+POST /api/chat             {token, kind, ...}: start | say | rerank | pick | event | forget | engine
 GET  /api/board            the latest board JSON (recomputed in the background every 15 s)
 GET  /api/action/preview   ?workspaceId=&action=  what an action would run; Reap's gate checklist
 POST /api/action           {workspaceId, action, token, letters?, hash?}
@@ -25,6 +28,7 @@ import os
 import secrets
 import sys
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -33,6 +37,7 @@ sys.path.insert(0, HERE)
 
 import actions  # noqa: E402
 import board  # noqa: E402
+import chat  # noqa: E402
 import marks  # noqa: E402
 import snooze  # noqa: E402
 import state  # noqa: E402
@@ -101,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         for prefix in ("/board",):  # also served under /board when mounted by Tailscale Serve
             if path.startswith(prefix + "/") or path == prefix:
                 path = path[len(prefix):] or "/"
-        if path in ("/", "/index.html"):
+        if path in ("/", "/index.html", "/chat"):
             return self._static("board.html")
         if path == "/productivity":
             return self._static("productivity.html")
@@ -119,6 +124,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(503, {"error": err or "still collecting"})
             readonly = self._tailnet() or not self._write_allowed_get()
             return self._send(200, dict(data, readOnly=readonly, dryRun=actions.dry_run(), now=time.time(), error=err))
+        if path == "/api/chat":
+            if not (self._write_allowed_get() and self._token_ok(self.headers.get("X-Board-Token"))):
+                return self._send(403, {"error": "Chat is only available from this Mac's page"})
+            board.get(wait_s=0)  # a page is looking: keep the board refreshing
+            return self._send(200, chat.view())
         if path == "/api/action/preview":
             if not (self._write_allowed_get() and self._token_ok(self.headers.get("X-Board-Token"))):
                 return self._send(403, {"error": "actions are only available from this Mac's page"})
@@ -140,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
-        if path not in ("/api/action", "/api/refresh", "/api/mark", "/api/prefs", "/api/snooze"):
+        if path not in ("/api/action", "/api/refresh", "/api/mark", "/api/prefs", "/api/snooze", "/api/chat"):
             return self._send(404, {"error": "not found"})
         if self._tailnet() or not self._write_allowed():
             return self._send(403, {"error": "actions are refused here (read-only over the tailnet)"})
@@ -157,6 +167,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"ok": False, "error": "bad token; reload the page"})
         if path in ("/api/mark", "/api/prefs", "/api/snooze"):
             return self._send(*save_state(path, payload))
+        if path == "/api/chat":
+            try:
+                return self._send(200, chat.post(payload))
+            except chat.Busy as e:
+                return self._send(409, {"ok": False, "error": str(e)})
+            except ValueError as e:
+                return self._send(400, {"ok": False, "error": str(e)})
         if path == "/api/refresh":
             data, err = board.refresh_now()
             if err:
@@ -164,6 +181,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, dict(data, readOnly=False, dryRun=actions.dry_run(), now=time.time(), error=None))
         try:
             res = actions.run_action(str(payload.get("workspaceId") or ""), str(payload.get("action") or ""), payload)
+            if res.get("ok") and not res.get("dryRun") and payload.get("action") in ("send", "reply"):
+                try:
+                    chat.note_answered(str(payload.get("workspaceId")))
+                except Exception:  # the reply is already typed: an error here would get it sent twice
+                    traceback.print_exc()
             return self._send(200 if res.get("ok") else 502, res)
         except actions.Refused as e:
             return self._send(409, {"ok": False, "error": str(e)})
@@ -172,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"ok": False, "error": str(e)[:300]})
 
     def log_message(self, fmt, *args):
-        if "/api/board" in (args[0] if args else ""):
+        if "/api/board" in (args[0] if args else "") or "GET /api/chat" in (args[0] if args else ""):
             return
         sys.stderr.write("%s %s\n" % (time.strftime("%H:%M:%S"), fmt % args))
 

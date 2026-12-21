@@ -1,4 +1,5 @@
-// sswt board: state, polling and the board itself (Rows and Columns layouts).
+// sswt board: state, polling and the board itself (Rows and Columns layouts; /chat swaps the lanes
+// for chat.js).
 // settings.js picks what's on the board, priority.js the Rows order, filters.js narrows the
 // cards (SB.view); pane.js renders the detail pane; keys.js owns the keyboard. All text goes in through
 // textContent, never innerHTML.
@@ -7,6 +8,7 @@
   const SB = (window.SB = {
     data: null, fetchedAt: 0, selected: null, picks: {}, submitted: {}, layout: null,
     token: (document.querySelector('meta[name="sswt-token"]') || {}).content || "",
+    chatPage: /\/chat$/.test(location.pathname),
   });
   SB.store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -104,6 +106,7 @@
   }
 
   function renderBoard() {
+    if (SB.chat?.on) return SB.chat.render(document.getElementById("board"));
     const d = SB.data;
     const F = SB.filters;
     const board = document.getElementById("board");
@@ -127,6 +130,7 @@
   // Keep the selection on a visible card: if a filter hides it, take the nearest visible
   // card in reading order (forward first), or clear it when nothing is visible.
   function keepSelectionVisible() {
+    if (SB.chatPage) return;  // the chat picks the pane's card, whatever the board's filters say
     if (!SB.selected) return;
     if (SB.groups.on() && (SB.view || []).some(col => col.groups?.some(g => g.id === SB.selected))) return;
     const all = SB.lanes.flatMap((c) => c.cards.map((x) => x.id));
@@ -145,12 +149,13 @@
   // out clears it through keepSelectionVisible like any other selection.
   const SEL_KEY = "sswt-board-selected";
   let toScroll = false;
-  try {
+  if (!SB.chatPage) try {  // on /chat the server's surfaced card wins, and the board's selection is left alone
     const o = JSON.parse(sessionStorage.getItem(SEL_KEY) || "null");
     if (o && typeof o.id === "string") { SB.selected = o.id; SB.placement = o.place || ""; toScroll = true; }
   } catch (e) { /* storage blocked */ }
   let savedSel = "";
   function persistSelection() {
+    if (SB.chatPage) return;
     const v = SB.selected ? JSON.stringify({ id: SB.selected, place: SB.placement || "" }) : "";
     if (v === savedSel) return;
     savedSel = v;
