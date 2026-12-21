@@ -34,6 +34,8 @@ even for a single match.
    Without Memex MCP, run `memex --no-update-check --non-interactive search --machine local --content conversations --mode hybrid --limit 15 -- "$selector"`
    and the corresponding `--mode lexical` search on the identifier spelling. Try the spaced form
    of a hyphenated name if its literal search is empty, and check that the result concerns that work.
+   On the OMEN (Windows) memex lives in WSL: prefix the CLI with `wsl.exe -d Ubuntu -- ~/.local/bin/`.
+   It indexes only the OMEN's own transcripts, so a Mac session won't appear; search on the Mac.
    Roll up topical hits as in step 2. Preserve an explicitly selected exact transcript ID.
 3. Check ownership using the session's provider and originating host. Use step 3 for Claude and
    `superset snapshot --json` (add `--host` when needed) for Paradev workspace, terminal and agent

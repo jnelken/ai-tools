@@ -41,6 +41,16 @@ Subcommands: `parse <arg>`, `locate <uuid>`, `match --created ISO [--updated ISO
   (`entrypoint: sdk-cli`) and terminal (`cli`) sessions write `~/.claude/projects/*/<uuid>.jsonl`
   on that host only. Check both machines: this one, then `omen-wsl`, or `mcp__memex__search`
   the title, which searches both.
+- **On the OMEN, memex runs inside WSL and is not an MCP tool.** From Windows, run
+  `wsl.exe -d Ubuntu -- ~/.local/bin/memex search "<text>" --non-interactive --no-update-check`
+  (add `--content conversations`; output is JSONL). It indexes the OMEN's WSL and Windows-native
+  transcripts only: the OMEN has no peer back to the Mac, so a Mac session never shows up there.
+  A hit whose `session_id` is the current session is your own prompt echoing the search text; ignore it.
+  When the status line or the task mentions macOS things (launchd plists, `pmset`, Superset), the
+  session is probably Mac-hosted: run `/revive` on the Mac. Setup lives in `dotfiles/memex/README.md`.
+- **`revive.py` crashes on Windows** (`os.kill(pid, 0)` raises `WinError 87` in `scan` and
+  `autopsy`). Until it is fixed, `locate`, `match` and `parse` still work, and the live-process check
+  can use `~/.claude/sessions/<pid>.json`.
 - **When `match` finds nothing, grep for the bridge id.** A terminal session that turned on
   Remote Control later has a claude.ai `created_at` at attach time, not at its first
   transcript line, so `match` misses it. Its transcript still records the id:
