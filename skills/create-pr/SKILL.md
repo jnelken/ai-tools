@@ -29,7 +29,7 @@ Push the current branch, generate (or preserve) a minimal PR description, backfi
 
 `base=<branch>` sets the PR's base for both the net diff and `gh pr create --base`. Without it, the base is the default branch unless step 2's auto-detection finds a trunk the branch was cut from, or, in a Concentro repo, step 4 stacks the PR onto the open PR of the same ticket.
 
-**Trunks.** When cutting a new `feature/<slug>` trunk for closely-knit work (see the Post-PR Workflow section of the global CLAUDE.md), open the trunk's own PR into the default branch right away as a draft — run this skill from the trunk branch with no `base=`. That PR is what eventually gets announced, and it is the only way the sub-work gets a Netlify deploy preview, since previews only build for PRs based on main.
+**Trunks.** When cutting a new `feature/<slug>` trunk for closely-knit work (see the Post-PR Workflow section of the work profile, `instructions/development/work.md`), open the trunk's own PR into the default branch right away as a draft — run this skill from the trunk branch with no `base=`. That PR is what eventually gets announced, and it is the only way the sub-work gets a Netlify deploy preview, since previews only build for PRs based on main.
 
 ## Gather context first
 
@@ -184,9 +184,8 @@ Prepend `Linear issue: <url>` to the very top of the PR body (replacing any exis
 
 ## Important
 
-- Body shape comes from the user's global CLAUDE.md — do not hardcode or duplicate a format here.
+- Body shape comes from `~/.ai-tools/instructions/reference/pr-descriptions.md` — do not hardcode or duplicate a format here.
 - DO NOT use EnterPlanMode or ExitPlanMode tools.
 - DO NOT ask for user approval on the PR itself — just analyze and create.
 - The ticket backfill procedure applies only to work CON PRs. Personal DEV PRs reuse an existing ticket or proceed without one.
-- You can call multiple tools in a single response. When multiple independent pieces of information are requested and all commands are likely to succeed, run multiple tool calls in parallel for optimal performance.
 - Return the PR URL so the user can view it.

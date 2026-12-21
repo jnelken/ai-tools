@@ -392,7 +392,7 @@ Not done by this skill any more. After a real post the flusher, in order: append
 
 Only for an announceable PR, including a sequel, right after step 4's enqueue — a trunk sub-PR (step 3.6) never reaches this step. It runs at enqueue time because it asks a question and the flusher is unattended. Skip it when the PR URL is already in `~/.claude/state/product-updates-posted.jsonl`, which records `posted` **and** `declined` lines so a re-run never re-asks.
 
-This is the one step that asks. The `#pr-review` post, badge, undraft and auto-merge are covered by the standing authorization in the global CLAUDE.md; a post to `#product-updates` (ID `C0C9DKM77HA`) is a user-facing announcement and is not, so Jake decides per PR whether the screenshot is worth announcing.
+This is the one step that asks. The `#pr-review` post, badge, undraft and auto-merge are covered by the standing authorization in the work profile (`instructions/development/work.md`); a post to `#product-updates` (ID `C0C9DKM77HA`) is a user-facing announcement and is not, so Jake decides per PR whether the screenshot is worth announcing.
 
 1. **Find and download the screenshots.** `scripts/fetch-pr-screenshots.sh <owner/repo> <pr> "$(mktemp -d)"` prints one local image path per line (at most 4, de-duplicated, verified as real images under 10 MB). No output means the PR has no screenshot: report `n/a (no screenshot)` and stop without asking.
 2. **Show them, then ask once.** `Read` each image so Jake sees it, then `AskUserQuestion`: *Post this to #product-updates?* with **Post**, **Skip**, and Other for a caption of their own. If no human can answer (unattended run), treat it as no answer: report `not offered (unattended)`, record nothing, so a later interactive run still asks.
@@ -464,7 +464,7 @@ Heavy means any of: this session has already run `/post-pr` to completion for tw
 
 ## When it fires on its own
 
-The global CLAUDE.md instructs this to run **automatically, without asking**, once a task's work is complete. Concretely, all of:
+The work profile (`instructions/development/work.md`) instructs this to run **automatically, without asking**, once a task's work is complete. Concretely, all of:
 
 - the task the user asked for is finished — not a checkpoint, not a WIP push
 - the working tree is clean and the branch is pushed
@@ -478,7 +478,7 @@ Because it self-starts, it must also self-report: state plainly what it did to e
 
 ## Why it doesn't ask first
 
-Posting to Slack is outward-facing, and outward-facing actions normally warrant a confirmation. The standing instruction in the global CLAUDE.md **is** that authorization — it is durable and given in advance, which is exactly what removes the need to ask each time. Queueing doesn't change that: the flusher posts later, under the same authorization, with no model in the loop.
+Posting to Slack is outward-facing, and outward-facing actions normally warrant a confirmation. The standing instruction in the work profile **is** that authorization — it is durable and given in advance, which is exactly what removes the need to ask each time. Queueing doesn't change that: the flusher posts later, under the same authorization, with no model in the loop.
 
 The gates hold a PR back: an unconverged review, failing check, missing PR or trunk base stops enqueueing. The flusher re-checks that the PR is open, has a default base or native-stack open parent, hasn't been posted, and still has the reviewed head (for a growing deferred bundle, that its current checks are green). An announceable PR (sequels included) reads as "not ready" until the flusher has posted it, which is why [[create-pr]] and [[refresh-pr]] open PRs as drafts in the first place.
 

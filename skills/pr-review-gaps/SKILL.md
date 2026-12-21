@@ -13,7 +13,7 @@ every future run instead of re-appearing as false positives.
 
 This skill only **reports and asks** — it never posts to Slack without an explicit go-ahead,
 even for a PR that isn't held. That's a deliberate difference from the always-on auto-post
-after a clean `/peer-review` loop (see the global `CLAUDE.md` "Post-PR Workflow" section) —
+after a clean `/peer-review` loop (see "Post-PR Workflow" in the work profile, `instructions/development/work.md`) —
 that flow is already-authorized and tied to a specific trigger (a clean review); this skill is
 a periodic/ad-hoc audit and needs a confirmation step every time.
 
@@ -51,8 +51,8 @@ a periodic/ad-hoc audit and needs a confirmation step every time.
 
    Classify any PR whose `baseRefName` is not the repo's default branch. A trunk sub-PR (base is
    a `feature/*` branch or a deferral bundle's head) is internal-only by design: `/post-pr` merges
-   it into the trunk and never announces it (see the Post-PR Workflow section of the global
-   `CLAUDE.md`). Keep these in a separate "internal (stacked) — not announceable" list for step 7
+   it into the trunk and never announces it (see the Post-PR Workflow section of the work
+   profile). Keep these in a separate "internal (stacked) — not announceable" list for step 7
    so they can't be picked in step 8; the trunk's own PR into the default branch is the one that
    can be a gap. A **sequel** (base is another open PR's branch and the PR is a native GitHub
    stack member, `gh api graphql` `stackEntry`) is announceable: keep it as a candidate like any

@@ -109,7 +109,7 @@ git -C "$WT" log --oneline @{u}..HEAD 2>/dev/null   # unpushed commits; error = 
 
 **Split the results into two buckets — this matters for step 5.** A worktree counts as **touched this session** if you ran a command in it, edited a file in it, or acted on its branch/PR. Only touched worktrees gate the banner. Everything else — parked sswt workspaces, long-lived branches the session never went near — is **reported as context and does not block the close**. Without this split the gate latches NOT CLEAN forever on work that was never this session's to finish, and a banner that can never print teaches the user to ignore it.
 
-**d. PRs opened this session that never got reviewed or announced.** Per the user's `CLAUDE.md` post-PR workflow, an open PR needs a clean `/loop /peer-review` and a `#pr-review` Slack post.
+**d. PRs opened this session that never got reviewed or announced.** Per the work profile's Post-PR Workflow (`instructions/development/work.md`), an open PR needs a clean `/loop /peer-review` and a `#pr-review` Slack post.
 ```bash
 gh pr list --repo <repo> --head "$BRANCH" --state open --json number,title,url,reviewDecision
 ```

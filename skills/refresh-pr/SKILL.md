@@ -37,9 +37,8 @@ Before anything else, collect:
 ## Important
 
 - This skill always rewrites the description — use `create-pr` if you want to preserve an existing one.
-- Body shape comes from the user's global CLAUDE.md — do not hardcode or duplicate a format here.
+- Body shape comes from `~/.ai-tools/instructions/reference/pr-descriptions.md` (step 5) — do not hardcode or duplicate a format here.
 - DO NOT use EnterPlanMode or ExitPlanMode tools.
 - DO NOT ask for user approval on the PR itself.
 - The Linear ticket check is the one exception — only ask if a ticket is already found (use it or create new); auto-create without asking if none is found.
-- Run multiple independent tool calls in parallel when possible.
 - Return the PR URL so the user can view it.
