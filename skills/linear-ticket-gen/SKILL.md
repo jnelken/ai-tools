@@ -10,7 +10,7 @@ description: Use when creating or updating Linear issues — filing tickets from
 For personal DEV issues, create tickets only on Jake's explicit request or for concrete future
 work outside the current branch. Do not retroactively ticket a PR or current implementation.
 Hygiene observations belong in `~/.ai-tools/bin/hygiene-log`, unless Jake explicitly asks for
-hygiene tickets. Work CON PRs keep their required `create-pr` backfill. This gate applies before
+hygiene tickets. Work (CON/DEVX) PRs keep their required `create-pr` backfill. This gate applies before
 ID resolution, deduplication, or creation; see the shared development instructions.
 
 
