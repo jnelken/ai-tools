@@ -14,7 +14,3 @@ export function cacheKey(fixture, kind) {
   const digest = createHash('sha256').update(material).digest('hex').slice(0, 16);
   return `${fixture.id}:${kind}:${digest}`;
 }
-
-export function legacyCacheKey(fixture, kind) {
-  return `${fixture.id}:${kind}`;
-}

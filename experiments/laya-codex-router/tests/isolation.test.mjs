@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { cacheKey, legacyCacheKey } from '../src/cache-key.mjs';
+import { cacheKey } from '../src/cache-key.mjs';
 import { FIXTURES } from '../src/fixtures.mjs';
 import { scoreSolution } from '../src/score.mjs';
 
@@ -38,11 +38,17 @@ test('scoreSolution does not expose host console to model code', async () => {
   assert.equal(result.pass, false);
 });
 
+test('eval reads cache entries only through the identity key', async () => {
+  const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
+  assert.match(evalSrc, /cache\[cacheKey\(fixture, kind\)\]/);
+  assert.equal(evalSrc.includes('legacyCacheKey'), false);
+  assert.equal(evalSrc.includes('`${fixture.id}:${kind}`'), false);
+});
+
 test('cache keys change when the prompt or model config changes', () => {
   const fixture = FIXTURES[0];
   const first = cacheKey(fixture, 'cheap');
   const changed = cacheKey({ ...fixture, prompt: `${fixture.prompt} extra` }, 'cheap');
   assert.notEqual(first, changed);
   assert.notEqual(first, cacheKey(fixture, 'capable'));
-  assert.equal(legacyCacheKey(fixture, 'cheap'), `${fixture.id}:cheap`);
 });

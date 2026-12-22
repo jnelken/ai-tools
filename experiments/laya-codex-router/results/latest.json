@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-22T19:31:44.809Z",
+  "ranAt": "2026-12-22T19:33:03.303Z",
   "threshold": 0.6,
   "load": {
     "ok": true,
-    "loadMs": 1288
+    "loadMs": 1293
   },
   "summary": {
     "fixtures": 10,
@@ -39,7 +39,7 @@
       "fixtures": 10,
       "passed": 10,
       "costUsd": 0.144944,
-      "latencyMs": 81188,
+      "latencyMs": 81153,
       "retries": 0,
       "retryCostUsd": 0,
       "quality": 1
@@ -52,7 +52,7 @@
       "difficulty": "easy",
       "laya": {
         "ok": true,
-        "latencyMs": 268,
+        "latencyMs": 323,
         "inputTokens": 437,
         "parsed": {
           "ok": true,
@@ -95,7 +95,7 @@
       "difficulty": "easy",
       "laya": {
         "ok": true,
-        "latencyMs": 312,
+        "latencyMs": 283,
         "inputTokens": 489,
         "parsed": {
           "ok": true,
@@ -138,7 +138,7 @@
       "difficulty": "easy",
       "laya": {
         "ok": true,
-        "latencyMs": 363,
+        "latencyMs": 347,
         "inputTokens": 621,
         "parsed": {
           "ok": true,
@@ -181,7 +181,7 @@
       "difficulty": "easy",
       "laya": {
         "ok": true,
-        "latencyMs": 299,
+        "latencyMs": 310,
         "inputTokens": 525,
         "parsed": {
           "ok": true,
@@ -224,7 +224,7 @@
       "difficulty": "moderate",
       "laya": {
         "ok": true,
-        "latencyMs": 342,
+        "latencyMs": 328,
         "inputTokens": 609,
         "parsed": {
           "ok": true,
@@ -267,7 +267,7 @@
       "difficulty": "moderate",
       "laya": {
         "ok": true,
-        "latencyMs": 306,
+        "latencyMs": 319,
         "inputTokens": 533,
         "parsed": {
           "ok": true,
@@ -310,7 +310,7 @@
       "difficulty": "moderate",
       "laya": {
         "ok": true,
-        "latencyMs": 457,
+        "latencyMs": 412,
         "inputTokens": 765,
         "parsed": {
           "ok": true,
@@ -353,7 +353,7 @@
       "difficulty": "hard",
       "laya": {
         "ok": true,
-        "latencyMs": 361,
+        "latencyMs": 344,
         "inputTokens": 633,
         "parsed": {
           "ok": true,
@@ -396,7 +396,7 @@
       "difficulty": "hard",
       "laya": {
         "ok": true,
-        "latencyMs": 328,
+        "latencyMs": 336,
         "inputTokens": 593,
         "parsed": {
           "ok": true,
@@ -439,7 +439,7 @@
       "difficulty": "hard",
       "laya": {
         "ok": true,
-        "latencyMs": 485,
+        "latencyMs": 484,
         "inputTokens": 885,
         "parsed": {
           "ok": true,
