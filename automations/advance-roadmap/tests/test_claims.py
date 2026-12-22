@@ -117,9 +117,15 @@ class ClaimTests(unittest.TestCase):
         with self.as_host('OMEN'), self.assertRaises(claims.ClaimError):
             claims.claim(self.omen, 'ROAD-2')
 
-    def test_disabled_by_default(self):
-        with patch.dict(os.environ, {}, clear=False):
+    def test_switch_file_turns_claims_on_and_env_wins(self):
+        root = Path(self.temp.name) / 'root'
+        root.mkdir()
+        with patch.dict(os.environ, {'ADVANCE_ROADMAP_ROOT': str(root)}):
             os.environ.pop('ADVANCE_ROADMAP_CLAIMS', None)
+            self.assertFalse(claims.enabled())
+            (root / 'claims.on').touch()
+            self.assertTrue(claims.enabled())
+            os.environ['ADVANCE_ROADMAP_CLAIMS'] = '0'
             self.assertFalse(claims.enabled())
 
 

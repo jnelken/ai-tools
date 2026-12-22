@@ -40,8 +40,16 @@ class ClaimError(RuntimeError):
     pass
 
 
+def root():
+    return Path(os.environ.get('ADVANCE_ROADMAP_ROOT', Path.home() / '.claude/automations/advance-roadmap'))
+
+
 def enabled():
-    return os.environ.get('ADVANCE_ROADMAP_CLAIMS', '0') == '1'
+    """ADVANCE_ROADMAP_CLAIMS=1/0 wins; unset, the machine-local switch file `claims.on` in ROOT decides."""
+    value = os.environ.get('ADVANCE_ROADMAP_CLAIMS')
+    if value is not None:
+        return value == '1'
+    return (root() / 'claims.on').exists()
 
 
 def host():

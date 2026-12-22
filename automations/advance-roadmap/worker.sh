@@ -10,7 +10,7 @@
 # --status-file: what this script observed (provider used, exit, fatal reason).
 set -u
 
-ROOT="${ADVANCE_ROADMAP_ROOT:-/Users/jake/.claude/automations/advance-roadmap}"
+ROOT="${ADVANCE_ROADMAP_ROOT:-$HOME/.claude/automations/advance-roadmap}"
 # Unattended: the status-glyph Stop hook must not force a sign-off turn over a result fence.
 export ADVANCE_ROADMAP_HEADLESS=1
 [ -r "$ROOT/lib/models.sh" ] || { echo "worker: missing model defaults: $ROOT/lib/models.sh" >&2; exit 1; }
@@ -19,7 +19,7 @@ export ADVANCE_ROADMAP_HEADLESS=1
 # decides (never ~/code, which holds work checkouts). Unresolved = nothing to do.
 CODE_DIR="${PERSONAL_CODE_DIR:-$("${0:A:h:h:h}/bin/personal-code-dir" 2>/dev/null)}" || CODE_DIR=""
 [ -n "$CODE_DIR" ] || { echo "worker: no personal code dir on this machine (set PERSONAL_CODE_DIR)" >&2; exit 1; }
-SKILL_DIR="${ADVANCE_ROADMAP_SKILL_DIR:-/Users/jake/.claude/skills/advance-roadmap}"
+SKILL_DIR="${ADVANCE_ROADMAP_SKILL_DIR:-$HOME/.claude/skills/advance-roadmap}"
 USAGE_PY="$ROOT/lib/usage.py"
 REVIEW_SH="$ROOT/review.sh"
 TOKENS_PY="$ROOT/lib/tokens.py"
@@ -41,7 +41,11 @@ CODEX_WORKER_MODEL="${ADVANCE_ROADMAP_CODEX_WORKER_MODEL:-$CODEX_WORKER_MODEL_DE
 CODEX_WORKER_EFFORT="${ADVANCE_ROADMAP_CODEX_WORKER_EFFORT:-$CODEX_WORKER_EFFORT_DEFAULT}"
 CURSOR_WORKER_MODEL="${ADVANCE_ROADMAP_CURSOR_WORKER_MODEL:-auto}"
 
-export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Users/jake/.local/bin"
+# ADVANCE_ROADMAP_EXTRA_PATH adds Linux CLI dirs (OMEN's systemd unit sets it; ADR 0012).
+export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin${ADVANCE_ROADMAP_EXTRA_PATH:+:$ADVANCE_ROADMAP_EXTRA_PATH}"
+# No Homebrew on Linux: an unset CLI path falls back to the one on PATH.
+[ -x "$CLAUDE" ] || CLAUDE="$(command -v claude 2>/dev/null || print -r -- "$CLAUDE")"
+[ -x "$CODEX" ] || CODEX="$(command -v codex 2>/dev/null || print -r -- "$CODEX")"
 
 STAMP=""
 REQUEST_FILE=""

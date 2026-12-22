@@ -1,0 +1,15 @@
+# OMEN (WSL) twin of com.jake.advance-roadmap.plist: one daily batch per slot (ADR 0012).
+# Installed by install-linux.sh into ~/.config/systemd/user/; never edit the installed copy.
+[Unit]
+Description=advance-roadmap daily batch
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Written by install-linux.sh: host name, CLI paths, PATH additions, PERSONAL_CODE_DIR, claims on.
+EnvironmentFile=%h/.config/advance-roadmap/env
+Environment=ADVANCE_ROADMAP_LANES=5
+ExecStart=/usr/bin/env python3 %h/.claude/automations/advance-roadmap/daily_batch.py
+StandardOutput=append:%h/.claude/automations/advance-roadmap/logs/systemd.out.log
+StandardError=append:%h/.claude/automations/advance-roadmap/logs/systemd.err.log
+TimeoutStartSec=infinity

@@ -27,16 +27,25 @@ from contextlib import closing
 import fcntl
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-SUPERSET = os.environ.get(
-    "ADVANCE_ROADMAP_SUPERSET_BIN",
-    "/Applications/Superset.app/Contents/Resources/resources/bin/superset",
-)
+MAC_SUPERSET = "/Applications/Superset.app/Contents/Resources/resources/bin/superset"
+
+
+def default_superset():
+    """The macOS app bundle's CLI, else (Linux, OMEN's WSL) the CLI on PATH or ~/superset/bin."""
+    if os.path.exists(MAC_SUPERSET):
+        return MAC_SUPERSET
+    linux = Path.home() / "superset/bin/superset"
+    return shutil.which("superset") or (str(linux) if linux.exists() else MAC_SUPERSET)
+
+
+SUPERSET = os.environ.get("ADVANCE_ROADMAP_SUPERSET_BIN") or default_superset()
 TAG = "advance-roadmap"
 # Agent hook events that mean the agent is still working (Superset's BUSY_EVENT_TYPES).
 BUSY_EVENTS = ("Start", "PermissionRequest")

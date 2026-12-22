@@ -16,7 +16,7 @@
 # Guardrails live in skills/advance-roadmap/SAFETY.md.
 set -u
 
-ROOT="${ADVANCE_ROADMAP_ROOT:-/Users/jake/.claude/automations/advance-roadmap}"
+ROOT="${ADVANCE_ROADMAP_ROOT:-$HOME/.claude/automations/advance-roadmap}"
 # Unattended: the status-glyph Stop hook must not force a sign-off turn over a result fence.
 export ADVANCE_ROADMAP_HEADLESS=1
 [ -r "$ROOT/lib/models.sh" ] || { echo "advance-roadmap: missing model defaults: $ROOT/lib/models.sh" >&2; exit 1; }
@@ -39,7 +39,7 @@ if [ -z "$CODE_DIR" ]; then
 fi
 # Children (worker.sh, lib/*.py) resolve the same dir without re-deciding.
 export PERSONAL_CODE_DIR="$CODE_DIR"
-SKILL_DIR="${ADVANCE_ROADMAP_SKILL_DIR:-/Users/jake/.claude/skills/advance-roadmap}"
+SKILL_DIR="${ADVANCE_ROADMAP_SKILL_DIR:-$HOME/.claude/skills/advance-roadmap}"
 # ORCHESTRATOR.md lives in the conductor skill (skills/conductor); everything else stays in SKILL_DIR.
 CONDUCTOR_DIR="${ADVANCE_ROADMAP_CONDUCTOR_DIR:-$(dirname "$SKILL_DIR")/conductor}"
 USAGE_PY="$ROOT/lib/usage.py"
@@ -83,7 +83,11 @@ ORCH_CODEX_MODEL="${ADVANCE_ROADMAP_ORCH_CODEX_MODEL:-$CODEX_MODEL_DEFAULT}"
 ORCH_CLAUDE_MODEL="${ADVANCE_ROADMAP_ORCH_CLAUDE_MODEL:-$CLAUDE_PLANNER_MODEL_DEFAULT}"
 ORCH_CLAUDE_EFFORT="${ADVANCE_ROADMAP_ORCH_CLAUDE_EFFORT:-$CLAUDE_PLANNER_EFFORT_DEFAULT}"
 
-export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Users/jake/.local/bin"
+# ADVANCE_ROADMAP_EXTRA_PATH adds Linux CLI dirs (OMEN's systemd unit sets it; ADR 0012).
+export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin${ADVANCE_ROADMAP_EXTRA_PATH:+:$ADVANCE_ROADMAP_EXTRA_PATH}"
+# No Homebrew on Linux: an unset CLI path falls back to the one on PATH.
+[ -x "$CLAUDE" ] || CLAUDE="$(command -v claude 2>/dev/null || print -r -- "$CLAUDE")"
+[ -x "$CODEX" ] || CODEX="$(command -v codex 2>/dev/null || print -r -- "$CODEX")"
 
 LOGDIR="$ROOT/logs"
 PROBE_FLAG="$ROOT/.dispatch-probe-done"
@@ -497,7 +501,8 @@ run_worker_in_workspace() {
   fi
   # One machine per repo (ADR 0012): claim the repo on GitHub before any workspace exists. Another
   # machine's live claim keeps this plan for a later run; so does a claim we couldn't make.
-  local claim_item claim_repo="$CODE_DIR/$repo" claims_on="${ADVANCE_ROADMAP_CLAIMS:-0}"
+  local claim_item claim_repo="$CODE_DIR/$repo" claims_on="${ADVANCE_ROADMAP_CLAIMS:-}"
+  [ -n "$claims_on" ] || { [ -f "$ROOT/claims.on" ] && claims_on=1 || claims_on=0; }
   claim_item="$(jq -r '.orchestrator.linear_id // empty' "$req")"
   [ -n "$claim_item" ] || claim_item="$branch"
   if [ "$claims_on" = 1 ]; then

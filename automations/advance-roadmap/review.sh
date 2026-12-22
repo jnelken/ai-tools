@@ -18,7 +18,7 @@
 # into the run record — those lines prove both review phases happened.
 set -u
 
-ROOT="${ADVANCE_ROADMAP_ROOT:-/Users/jake/.claude/automations/advance-roadmap}"
+ROOT="${ADVANCE_ROADMAP_ROOT:-$HOME/.claude/automations/advance-roadmap}"
 # Unattended: the status-glyph Stop hook must not force a sign-off turn over a result fence.
 export ADVANCE_ROADMAP_HEADLESS=1
 if [ "${ADVANCE_ROADMAP_INCREMENTAL:-0}" = 1 ] && [ "${ADVANCE_ROADMAP_CONTINUOUS:-0}" != 1 ] && [ -z "${ADVANCE_ROADMAP_BUDGET_REVIEWERS:-}" ]; then
@@ -41,7 +41,11 @@ CLAUDE_REVIEW_MODEL="${ADVANCE_ROADMAP_CLAUDE_REVIEW_MODEL:-claude-opus-5}"
 # effort (worker.sh). Cursor Auto has no effort knob.
 REVIEW_EFFORT="${ADVANCE_ROADMAP_REVIEW_EFFORT:-low}"
 
-export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Users/jake/.local/bin"
+# ADVANCE_ROADMAP_EXTRA_PATH adds Linux CLI dirs (OMEN's systemd unit sets it; ADR 0012).
+export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin${ADVANCE_ROADMAP_EXTRA_PATH:+:$ADVANCE_ROADMAP_EXTRA_PATH}"
+# No Homebrew on Linux: an unset CLI path falls back to the one on PATH.
+[ -x "$CLAUDE" ] || CLAUDE="$(command -v claude 2>/dev/null || print -r -- "$CLAUDE")"
+[ -x "$CODEX" ] || CODEX="$(command -v codex 2>/dev/null || print -r -- "$CODEX")"
 
 REPO="" WORKER="" ROUND="" LOG="" BASE="" EXCLUDE_REVIEWERS=""
 CONFIGURED_REVIEW_STRATEGY="${ADVANCE_ROADMAP_REVIEW_STRATEGY:-cursor-then-codex}"

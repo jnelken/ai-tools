@@ -60,8 +60,12 @@ which both machines already reach for every PR.
 - Two machines double the work in flight against the same provider quotas.
 - GitHub must accept pushes to `refs/roadmap/*`; a ruleset that blocks them makes every claim fail
   closed (`skipped-claimed`, plan kept).
-- Claims are off by default. OMEN still needs Linux paths in `worker.sh` and the launcher and a systemd
-  user timer before its scheduler can run; that lands separately.
+- Claims are off by default. A machine turns them on with `ADVANCE_ROADMAP_CLAIMS=1` or the switch file
+  `~/.claude/automations/advance-roadmap/claims.on`. Every scheduler that shares a repo set must have
+  them on, or it will ignore the other machines' claims.
+- OMEN runs the batch from a systemd user timer (`automations/advance-roadmap/systemd/`), installed by
+  `install-linux.sh`, which resolves the CLIs and always turns claims on. The scripts fall back to the
+  CLIs on PATH when the macOS defaults don't exist.
 
 ## References
 
