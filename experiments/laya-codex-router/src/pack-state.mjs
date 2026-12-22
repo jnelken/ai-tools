@@ -38,3 +38,21 @@ export function packState(fixture, tokenBudget = STATE_TOKEN_BUDGET) {
 export function packedCharCount(state) {
   return JSON.stringify(state).length;
 }
+
+export function packedCharBudget(tokenBudget = STATE_TOKEN_BUDGET) {
+  return tokenBudget * AVG_CHARS_PER_TOKEN;
+}
+
+/**
+ * True only when the packed list still contains the complete current prompt
+ * and the serialized state fits the character budget. An oversized prompt is
+ * kept by packState() so it is not silently dropped, but it does not fit.
+ */
+export function currentPromptFits(fixture, tokenBudget = STATE_TOKEN_BUDGET) {
+  const prompt = String(fixture.judgePrompt ?? fixture.prompt ?? '');
+  const state = packState(fixture, tokenBudget);
+  return (
+    state.at(-1)?.content === prompt &&
+    packedCharCount(state) <= packedCharBudget(tokenBudget)
+  );
+}

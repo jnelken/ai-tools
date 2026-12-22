@@ -53,6 +53,16 @@ const TABLE = [
     input: { layaOk: true, routeChoice: 'cheap', answerConfidence: -0.1 },
     expected: { model: 'capable', reason: 'invalid_output' },
   },
+  {
+    name: 'oversized current prompt falls back to capable',
+    input: {
+      layaOk: true,
+      promptFits: false,
+      routeChoice: 'cheap',
+      answerConfidence: 0.99,
+    },
+    expected: { model: 'capable', reason: 'prompt_overflow' },
+  },
 ];
 
 test('decideRoute owns the routing policy', () => {
@@ -77,6 +87,25 @@ test('routeTurn delegates load failure and parsed answers to decideRoute', () =>
       layaOk: true,
       routeChoice: 'cheap',
       answerConfidence: 0.77,
+    }),
+  );
+});
+
+test('routeTurn delegates prompt overflow to decideRoute', () => {
+  const overflow = {
+    loadOk: true,
+    promptFits: false,
+    parsed: { ok: true, routeChoice: 'cheap', answerConfidence: 0.99 },
+  };
+  const expected = { model: 'capable', reason: 'prompt_overflow' };
+  assert.deepEqual(routeTurn(overflow), expected);
+  assert.deepEqual(
+    routeTurn(overflow),
+    decideRoute({
+      layaOk: true,
+      promptFits: false,
+      routeChoice: 'cheap',
+      answerConfidence: 0.99,
     }),
   );
 });

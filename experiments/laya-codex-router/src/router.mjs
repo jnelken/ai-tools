@@ -4,10 +4,14 @@ import { ANSWER_CONFIDENCE_THRESHOLD } from './constants.mjs';
  * Single owner of the routing side effect: which coding model gets the turn.
  *
  * Invariant: every path that cannot prove a confident cheap answer returns
- * `capable`. That includes load failure, judge error, missing fields, and
- * confidence below the gate.
+ * `capable`. That includes load failure, judge error, missing fields,
+ * confidence below the gate, and a current prompt that does not fit Laya's
+ * state budget. Owner: decideRoute().
  */
 export function decideRoute(input, threshold = ANSWER_CONFIDENCE_THRESHOLD) {
+  if (input?.promptFits === false) {
+    return { model: 'capable', reason: 'prompt_overflow' };
+  }
   if (!input || input.layaOk !== true) {
     return {
       model: 'capable',
@@ -66,7 +70,10 @@ export function parseLayaAnswers(result) {
 }
 
 /** Eval and live wrappers both enter the owner through this function. */
-export function routeTurn({ loadOk, error, parsed }) {
+export function routeTurn({ loadOk, error, parsed, promptFits }) {
+  if (promptFits === false) {
+    return decideRoute({ layaOk: true, promptFits: false });
+  }
   if (!loadOk) {
     return decideRoute({ layaOk: false, error: error ?? null });
   }

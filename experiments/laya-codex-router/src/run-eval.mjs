@@ -45,6 +45,7 @@ for (const fixture of FIXTURES) {
     loadOk: loaded.ok && judged.ok,
     error: judged.error,
     parsed: judged.parsed,
+    promptFits: judged.promptFits,
   });
 
   let cheap = readCachedTurn(cache, fixture, 'cheap');

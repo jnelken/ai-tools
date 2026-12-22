@@ -57,6 +57,15 @@ test('scoreSolution blocks a constructor escape through test arguments', async (
   assert.equal(result.pass, false);
 });
 
+test('eval and live Laya routes pass promptFits into routeTurn', async () => {
+  const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
+  const layaSrc = await readFile(path.join(srcDir, 'run-laya.mjs'), 'utf8');
+  const judgeSrc = await readFile(path.join(srcDir, 'load-laya.mjs'), 'utf8');
+  assert.match(evalSrc, /promptFits:\s*judged\.promptFits/);
+  assert.match(layaSrc, /promptFits:\s*judged\.promptFits/);
+  assert.match(judgeSrc, /currentPromptFits\(/);
+});
+
 test('eval reads cache entries only through the identity key', async () => {
   const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
   const cacheSrc = await readFile(path.join(srcDir, 'codex-cache.mjs'), 'utf8');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { packState } from '../src/pack-state.mjs';
+import { currentPromptFits, packState } from '../src/pack-state.mjs';
+import { FIXTURES } from '../src/fixtures.mjs';
 
 test('packState puts the current prompt last', () => {
   const state = packState({
@@ -25,4 +26,21 @@ test('packState drops older turns when the budget is tight', () => {
   );
   assert.equal(state.at(-1).content, 'KEEP-ME');
   assert.ok(state.length < 3);
+});
+
+test('currentPromptFits rejects a current prompt that exceeds the budget', () => {
+  const fixture = {
+    prompt: 'x'.repeat(200),
+    judgePrompt: 'x'.repeat(200),
+    context: [{ role: 'user', content: 'older' }],
+  };
+  assert.equal(currentPromptFits(fixture, 20), false);
+  const state = packState(fixture, 20);
+  assert.equal(state.at(-1).content, fixture.judgePrompt);
+});
+
+test('currentPromptFits accepts every labeled fixture', () => {
+  for (const fixture of FIXTURES) {
+    assert.equal(currentPromptFits(fixture), true, fixture.id);
+  }
 });

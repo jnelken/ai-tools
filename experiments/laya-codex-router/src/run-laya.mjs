@@ -28,6 +28,7 @@ for (const fixture of FIXTURES) {
     route: routeTurn({
       loadOk: true,
       parsed: judged.parsed,
+      promptFits: judged.promptFits,
     }),
   });
 }

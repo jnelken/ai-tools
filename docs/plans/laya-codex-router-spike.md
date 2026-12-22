@@ -13,7 +13,7 @@ Evaluation complete on `roadmap/dev-354-laya-codex-router`. Recommendation: **re
 - Repo is `ai-tools`; findings stay in this plan, `experiments/laya-codex-router/`, and DEV-354.
 - Pin `@receptron/laya@0.2.0` and ONNX revision `d42786bdff8a7550316339c5fbf8f46caa83ea1b`.
 - Cheap model: Codex `gpt-6-luna` at low reasoning. Capable model: Codex `gpt-6-sol` at high reasoning.
-- Route owner: `decideRoute()` in `experiments/laya-codex-router/src/router.mjs`. Load errors, missing answers, and low `answer_confidence` all fall back to the capable model.
+- Route owner: `decideRoute()` in `experiments/laya-codex-router/src/router.mjs`. Load errors, missing answers, low `answer_confidence`, and a current prompt that does not fit the 512-token state all fall back to the capable model.
 - Scoring owner: `scoreSolution()` in `experiments/laya-codex-router/src/score.mjs`. Model-generated code runs only in a permission-restricted child process, with per-call timeouts.
 - Confidence gate: `answer_confidence >= 0.60` before a cheap route is allowed.
 - Cost uses public API list prices recorded 2026-12-22: Luna $0.10 / $0.50 and Sol $2.00 / $10.00 per million input/output tokens. Codex CLI usage is the token source; this is a list-price proxy, not a subscription invoice.
@@ -55,7 +55,7 @@ Codex CLI input is ~23k tokens per turn because of the agent system prompt, so l
 
 ### Fallback
 
-If Laya cannot load, throws, or returns an unusable answer, `decideRoute()` returns `capable`. Unit tests cover that policy and the eval/live entry `routeTurn()`.
+If Laya cannot load, throws, returns an unusable answer, or the current prompt does not fit the 512-token state, `decideRoute()` returns `capable`. Unit tests cover that policy and the eval/live entry `routeTurn()`.
 
 ## Recommendation
 

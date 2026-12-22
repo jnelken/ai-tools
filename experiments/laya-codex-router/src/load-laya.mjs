@@ -6,7 +6,7 @@ import {
   LAYA_PACKAGE_VERSION,
 } from './constants.mjs';
 import { difficultyQuestions } from './questions.mjs';
-import { packState } from './pack-state.mjs';
+import { currentPromptFits, packState } from './pack-state.mjs';
 import { parseLayaAnswers } from './router.mjs';
 
 function errorMessage(error) {
@@ -52,6 +52,17 @@ export async function loadPinnedLaya() {
 
 export async function judgeFixture(laya, fixture) {
   const started = Date.now();
+  const promptFits = currentPromptFits(fixture);
+  if (!promptFits) {
+    return {
+      ok: false,
+      latencyMs: Date.now() - started,
+      inputTokens: null,
+      parsed: { ok: false, error: 'prompt_overflow' },
+      error: 'prompt_overflow',
+      promptFits: false,
+    };
+  }
   const state = packState(fixture);
   try {
     const result = await laya.systemOne(state, difficultyQuestions());
@@ -62,6 +73,7 @@ export async function judgeFixture(laya, fixture) {
       inputTokens: result?.usage?.input_tokens ?? null,
       parsed,
       error: parsed.ok ? null : parsed.error,
+      promptFits: true,
     };
   } catch (error) {
     return {
@@ -70,6 +82,7 @@ export async function judgeFixture(laya, fixture) {
       inputTokens: null,
       parsed: { ok: false, error: errorMessage(error) },
       error: errorMessage(error),
+      promptFits: true,
     };
   }
 }
