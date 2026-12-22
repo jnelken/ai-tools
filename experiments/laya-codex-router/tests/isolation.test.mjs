@@ -58,9 +58,21 @@ test('scoreSolution blocks a constructor escape through test arguments', async (
 
 test('eval reads cache entries only through the identity key', async () => {
   const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
-  assert.match(evalSrc, /cache\[cacheKey\(fixture, kind\)\]/);
+  const cacheSrc = await readFile(path.join(srcDir, 'codex-cache.mjs'), 'utf8');
+  assert.match(evalSrc, /readCachedTurn\(/);
+  assert.match(evalSrc, /writeCachedTurn\(/);
+  assert.equal(evalSrc.includes('cache[cacheKey'), false);
+  assert.match(cacheSrc, /cache\[cacheKey\(fixture, kind\)\]/);
+  assert.match(cacheSrc, /isCompletedTurn\(/);
   assert.equal(evalSrc.includes('legacyCacheKey'), false);
   assert.equal(evalSrc.includes('`${fixture.id}:${kind}`'), false);
+});
+
+test('Codex turns hard-kill after the timeout', async () => {
+  const src = await readFile(path.join(srcDir, 'codex-turn.mjs'), 'utf8');
+  assert.match(src, /SIGTERM/);
+  assert.match(src, /SIGKILL/);
+  assert.match(src, /CODEX_HARD_KILL_MS/);
 });
 
 test('cache keys change when the prompt or model config changes', () => {

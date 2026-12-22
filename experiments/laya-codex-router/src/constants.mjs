@@ -24,3 +24,4 @@ export const ANSWER_CONFIDENCE_THRESHOLD = 0.6;
 
 export const STATE_TOKEN_BUDGET = 512;
 export const CODEX_TIMEOUT_MS = 180_000;
+export const CODEX_HARD_KILL_MS = 5_000;

@@ -7,6 +7,7 @@ import {
   CAPABLE_MODEL,
   CHEAP_EFFORT,
   CHEAP_MODEL,
+  CODEX_HARD_KILL_MS,
   CODEX_TIMEOUT_MS,
   PRICE_PER_MILLION,
 } from './constants.mjs';
@@ -119,10 +120,12 @@ function spawnCodex({ cwd, model, effort, prompt }) {
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let killTimer = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
       resolve(result);
     };
     const timer = setTimeout(() => {
@@ -131,6 +134,18 @@ function spawnCodex({ cwd, model, effort, prompt }) {
       } catch {
         // Spawn may already have failed.
       }
+      killTimer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // The process may already have exited.
+        }
+        finish({
+          exitCode: 1,
+          stdout,
+          stderr: stderr || 'codex_timeout',
+        });
+      }, CODEX_HARD_KILL_MS);
     }, CODEX_TIMEOUT_MS);
 
     child.stdout?.on('data', (chunk) => {

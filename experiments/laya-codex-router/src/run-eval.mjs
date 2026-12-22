@@ -7,7 +7,7 @@ import { FIXTURES } from './fixtures.mjs';
 import { judgeFixture, loadPinnedLaya } from './load-laya.mjs';
 import { addTurn, emptyTotals, quality, roundMoney } from './metrics.mjs';
 import { routeTurn } from './router.mjs';
-import { cacheKey } from './cache-key.mjs';
+import { readCachedTurn, writeCachedTurn } from './codex-cache.mjs';
 import { scoreSolution } from './score.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -30,14 +30,6 @@ async function scoredTurn(turn, fixture) {
     pass: scored.pass,
     scoreError: scored.error,
   };
-}
-
-function readCachedTurn(cache, fixture, kind) {
-  return cache[cacheKey(fixture, kind)] ?? null;
-}
-
-function writeCachedTurn(cache, fixture, kind, turn) {
-  cache[cacheKey(fixture, kind)] = turn;
 }
 
 await mkdir(resultsDir, { recursive: true });
