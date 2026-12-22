@@ -326,9 +326,11 @@ way. `ready-for-qa` never reaches the ledger: if finalize leaves no valid result
 records `blocked-branch-left` itself. Outcome tokens are the existing ones, so the dashboard needs
 no change.
 
-**Fail closed.** Anything other than an exact `pass` with `source: code_review` is a fail with
-`source: none`: a missing or malformed fence, a CLI error, a timeout, a limit banner, a gate crash,
-or a branch that moved off the reviewed SHA. Finalize also refuses to merge if Step 7 has to merge
+**Fail closed.** Only an exact `pass` with `source: code_review` merges. A CLI error, a timeout, a
+limit banner, a gate crash, or a branch that moved off the reviewed SHA is `fail` with
+`source: none`. A missing or malformed fence is `inconclusive` with `source: none`: no judgement was
+reached, so it isn't a code failure. The verdict file keeps `review_diag` (session id, turn count,
+tail of the final message, `fence_in_transcript`) to show why. Finalize also refuses to merge if Step 7 has to merge
 the default branch into the reviewed code; the next run re-reviews.
 
 **Modes** (`ADVANCE_ROADMAP_QA`):
@@ -352,7 +354,7 @@ count toward the cap.
 
 **Where to look:**
 
-- Run log: `=== qa verdict=<pass|fail> source=<code_review|none> ===` and
+- Run log: `=== qa verdict=<pass|fail|inconclusive> source=<code_review|none> ===` and
   `=== qa finalize exit=… outcome=… ===`.
 - `$ROOT/qa/<stamp>.json`: the verdict (repo, branch, head_sha, linear_id, findings, reason).
 - `$ROOT/runs/<stamp>/`: `qa-verdict.json`, `qa-gate.log`, `worker-result-ready-for-qa.json`,

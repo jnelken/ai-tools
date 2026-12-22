@@ -98,6 +98,11 @@ check "fail logs verdict" "yes" "$(echo "$OUTPUT" | grep -q '=== qa verdict=fail
 check "finalize request carries the fail verdict" "fail" "$(jq -r .qa.verdict "$CAPTURE_DIR/finalize-request.json")"
 check "fail keeps the branch-left result" "blocked-branch-left" "$(jq -r .outcome "$RES")"
 
+# 5b. inconclusive: stays distinct from fail through the log and the finalize request.
+run_case inconclusive "$GATED" "$READY" review '{"verdict":"inconclusive","source":"none","findings":[],"reason":"no fence"}' 1 '{"outcome":"blocked-branch-left","provider":"codex","summary":"no verdict"}'
+check "inconclusive logs verdict" "yes" "$(echo "$OUTPUT" | grep -q '=== qa verdict=inconclusive source=none ===' && echo yes || echo no)"
+check "finalize request carries inconclusive" "inconclusive" "$(jq -r .qa.verdict "$CAPTURE_DIR/finalize-request.json")"
+
 # 6. gate crashes and prints nothing: recorded as a fail with source none.
 run_case crash "$GATED" "$READY" review "" 2 '{"outcome":"blocked-branch-left","provider":"codex","summary":"QA failed"}'
 check "crashed gate is a fail with source none" "fail/none" "$(jq -r '"\(.verdict)/\(.source)"' "$RUN/qa-verdict.json")"

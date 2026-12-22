@@ -15,9 +15,14 @@ findings (``severity: "nit"``) pass and are recorded; any other finding, or none
 severity, is ``fail``. The verdict is written to ``<root>/qa/<stamp>.json``, printed as JSON, and
 the exit status is 0 only for ``pass``.
 
-Fail closed. A missing or malformed fence, a CLI error, a timeout, a limit banner, a branch that
-moved off the reported SHA, or an outcome other than ``ready-for-qa`` all give ``fail`` with
-``source: none``. A reader treats any verdict other than exactly ``pass`` as a failure.
+Fail closed. A CLI error, a timeout, a limit banner, a branch that moved off the reported SHA, or
+an outcome other than ``ready-for-qa`` give ``fail`` with ``source: none``. A review that returned
+no usable verdict (fence missing or malformed) gives ``inconclusive`` with ``source: none``: the
+review never reached a judgement, so it is not a code failure and does not count toward the round
+cap, but it never passes and never merges. A reader treats any verdict other than exactly ``pass``
+as not mergeable. An inconclusive verdict carries ``review_diag`` (session id, turn count, tail of
+the final message, and whether the session transcript holds a fence the final message lacks) so
+the cause of a missing fence can be read from the verdict itself.
 
     ADVANCE_ROADMAP_CLAUDE_REVIEW_MODEL   reviewer model (default claude-opus-5, as review.sh)
     ADVANCE_ROADMAP_REVIEW_EFFORT         reviewer effort (default low, as review.sh)
@@ -43,6 +48,7 @@ from pathlib import Path
 LIB_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(LIB_DIR))
 import usage  # noqa: E402  (its live_limit_banner is the one limit detector the advance-roadmap uses)
+import lastfence  # noqa: E402  (transcript reader, used only for diagnostics)
 
 FENCE_LABEL = "CODE_REVIEW_VERDICT_JSON"
 FENCE_RE = re.compile(r"^```" + FENCE_LABEL + r"[ \t]*\r?\n(.*?)^```[ \t]*$", re.M | re.S)
@@ -67,14 +73,45 @@ def review_prompt(target: str) -> str:
     return f"/code-review low {target}\n\n{FENCE_INSTRUCTION}"
 
 
-def verdict_of(status: str, findings: list, reason: str, source: str) -> dict:
-    """Normalise a verdict. Anything but a clean pass is a fail, whatever status was passed in."""
+def verdict_of(status: str, findings: list, reason: str, source: str, diag: dict = None) -> dict:
+    """Normalise a verdict: pass, fail or inconclusive. Only a clean code_review pass is a pass.
+
+    ``inconclusive`` is kept only with ``source: none``; any other unknown status is a fail.
+    """
     passed = status == "pass" and source == "code_review"
-    return {
-        "verdict": "pass" if passed else "fail",
-        "source": source if source in ("code_review", "none") else "none",
+    inconclusive = status == "inconclusive" and not passed
+    out = {
+        "verdict": "pass" if passed else ("inconclusive" if inconclusive else "fail"),
+        "source": "code_review" if (source == "code_review" and not inconclusive) else "none",
         "findings": findings if isinstance(findings, list) else [],
         "reason": reason,
+    }
+    if diag:
+        out["review_diag"] = diag
+    return out
+
+
+def review_diag(parsed: dict, result_text: str) -> dict:
+    """Facts that tell why a review's final message held no verdict. Diagnostic only: never
+    changes the verdict. ``fence_in_transcript`` is true when an earlier assistant message of the
+    session holds a fence the final message lacks (a turn followed it)."""
+    sid = parsed.get("session_id") if isinstance(parsed.get("session_id"), str) else None
+    in_transcript = None
+    if sid and os.sep not in sid and sid != "..":
+        in_transcript = False
+        for path in Path(lastfence.projects_dir()).glob(f"*/{sid}.jsonl"):
+            in_transcript = any(FENCE_RE.search(m) for m in lastfence.assistant_messages(str(path)))
+            break
+        else:
+            in_transcript = None  # transcript not found; unknown
+    return {
+        "session_id": sid,
+        "subtype": parsed.get("subtype"),
+        "stop_reason": parsed.get("stop_reason"),
+        "num_turns": parsed.get("num_turns"),
+        "result_chars": len(result_text),
+        "result_tail": result_text[-600:],
+        "fence_in_transcript": in_transcript,
     }
 
 
@@ -166,7 +203,7 @@ def run_fallback_review(repo_dir: str, target: str, *, runner=None, timeout_s: f
 
     reading = parse_review_verdict(result_text)
     if reading["status"] == "none":
-        return verdict_of("fail", [], reading["reason"], "none")
+        return verdict_of("inconclusive", [], reading["reason"], "none", review_diag(parsed, result_text))
     return verdict_of(reading["status"], reading["findings"], reading["reason"], "code_review")
 
 
@@ -268,7 +305,10 @@ def cmd_run(args) -> int:
     except Exception as exc:  # never let a gate bug pass a branch
         verdict = {"verdict": "fail", "source": "none", "repo": None, "branch": None, "head_sha": None,
                    "linear_id": None, "findings": [], "reason": f"gate error: {exc}", "checked_at": now_iso()}
-    verdict["verdict"] = "pass" if is_pass(verdict) else "fail"
+    if is_pass(verdict):
+        verdict["verdict"] = "pass"
+    elif verdict.get("verdict") != "inconclusive" or verdict.get("source") != "none":
+        verdict["verdict"] = "fail"
     if args.root:
         verdict["path"] = write_verdict(args.root, args.stamp, verdict)
     print(json.dumps(verdict, indent=2))

@@ -131,9 +131,31 @@ class FallbackReviewTest(unittest.TestCase):
         self.assertEqual(v["source"], "code_review")
         self.assertEqual(len(v["findings"]), 1)
 
-    def test_missing_fence_fails_closed_with_source_none(self):
-        v = self.review(FakeRunner(stdout=cli_json("Reviewed, all good.")))
-        self.assertEqual((v["verdict"], v["source"]), ("fail", "none"))
+    def test_missing_fence_is_inconclusive_and_never_passes(self):
+        v = self.review(FakeRunner(stdout=cli_json("Reviewed, all good.", num_turns=4)))
+        self.assertEqual((v["verdict"], v["source"]), ("inconclusive", "none"))
+        self.assertFalse(qa_gate.is_pass(v))
+        self.assertEqual(v["review_diag"]["result_tail"], "Reviewed, all good.")
+        self.assertEqual(v["review_diag"]["num_turns"], 4)
+        self.assertIsNone(v["review_diag"]["fence_in_transcript"])
+
+    def test_malformed_fence_is_inconclusive(self):
+        for body in ("{not json", '{"findings": "none"}'):
+            v = self.review(FakeRunner(stdout=cli_json(fence(body))))
+            self.assertEqual((v["verdict"], v["source"]), ("inconclusive", "none"))
+            self.assertFalse(qa_gate.is_pass(v))
+
+    def test_diag_says_when_an_earlier_message_held_the_fence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "proj" / "abc.jsonl"
+            path.parent.mkdir()
+            path.write_text("".join(json.dumps(
+                {"type": "assistant", "message": {"content": [{"type": "text", "text": t}]}}) + "\n"
+                for t in (CLEAN, "Done.")))
+            with unittest.mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_CLAUDE_PROJECTS": tmp}):
+                v = self.review(FakeRunner(stdout=cli_json("Done.", session_id="abc")))
+        self.assertTrue(v["review_diag"]["fence_in_transcript"])
+        self.assertEqual(v["verdict"], "inconclusive")
 
     def test_timeout_fails_closed(self):
         v = self.review(FakeRunner(raises=subprocess.TimeoutExpired(cmd="claude", timeout=5)))
@@ -297,6 +319,18 @@ class CliTest(unittest.TestCase):
         self.assertEqual((verdict["verdict"], verdict["source"]), ("fail", "none"))
         self.assertIn("gate error", verdict["reason"])
 
+    def test_inconclusive_survives_to_the_verdict_file_with_a_nonzero_exit(self):
+        (self.tmp / "res.json").write_text("{}")
+        import argparse
+        args = argparse.Namespace(request_file=None, result_file=str(self.tmp / "res.json"),
+                                  repo_dir=str(self.tmp), root=str(self.tmp / "root"), stamp="s1", timeout_s=5)
+        gate = qa_gate.verdict_of("inconclusive", [], "no fence", "none")
+        with unittest.mock.patch.object(qa_gate, "run_gate", return_value=gate), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(qa_gate.cmd_run(args), 1)
+        verdict = json.loads((self.tmp / "root" / "qa" / "s1.json").read_text())
+        self.assertEqual((verdict["verdict"], verdict["source"]), ("inconclusive", "none"))
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -340,6 +374,13 @@ class RoundCapTest(unittest.TestCase):
         self.assertEqual(qa_gate.apply_round_cap(self.failing(), self.root, "s3")["verdict"], "fail")
         self.write("s4")
         self.assertEqual(qa_gate.apply_round_cap(self.failing("none"), self.root, "s5")["verdict"], "fail")
+
+    def test_inconclusive_never_ships_or_counts(self):
+        self.write("s1", verdict="inconclusive", source="none")
+        self.write("s2")
+        inconclusive = {**self.failing("none"), "verdict": "inconclusive"}
+        self.assertEqual(qa_gate.apply_round_cap(inconclusive, self.root, "s3")["verdict"], "inconclusive")
+        self.assertEqual(qa_gate.apply_round_cap(self.failing(), self.root, "s3")["verdict"], "fail")
 
     def test_other_branches_and_the_current_stamp_do_not_count(self):
         self.write("s1", branch="roadmap/other")

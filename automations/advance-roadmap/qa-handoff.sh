@@ -67,7 +67,7 @@ if ! jq -e 'type == "object"' "$RUN_DIR/qa-verdict.json" >/dev/null 2>&1; then
 fi
 VERDICT="$(jq -r '.verdict // "fail"' "$RUN_DIR/qa-verdict.json" 2>/dev/null)"
 SOURCE="$(jq -r '.source // "none"' "$RUN_DIR/qa-verdict.json" 2>/dev/null)"
-[ "$VERDICT" = pass ] || VERDICT=fail
+case "$VERDICT" in pass|inconclusive) ;; *) VERDICT=fail ;; esac
 echo "=== qa verdict=$VERDICT source=$SOURCE ==="
 
 # 2. The finalize request: the same assignment, with the verdict attached.
