@@ -98,7 +98,7 @@ make sure the child's agent has ended on a `⛏️` line: the reaper refuses a t
 line is anything else, and a compacted or idle agent often has none. Send it
 `superset terminals send --host "$HOST" --workspace "$WORKSPACE_ID" --terminal "$TERMINAL_ID" --text "Reply with exactly one line and nothing else: ⛏️ PR merged, nothing left in this session" --wait`.
 A forwarded job is polled for the owning host's own verdict, which `jobs.py status` then
-shows; it is not a removal: query it until it reports `reaped`, and confirm the
+shows; it is not a removal: query it until it reports `reaped` or `gone` (the workspace is no longer listed), and confirm the
 workspace is gone from `superset workspaces list --host "$HOST"`. Only then keep the
 current terminal open and print the artwork (see Artwork). With no child to reap, print it
 once close-out is clean. While a child is still blocked, report the blocker instead of

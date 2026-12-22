@@ -12,9 +12,9 @@ STATUS_FOOTERS = {
     'codex': re.compile(r'^(?:(?:[Gg][Pp][Tt]-\S+) (?:minimal|low|medium|high|xhigh|max|ultra)'
                         r'(?:\s+·.*)?|(?:← for agents\s+·\s+)?\? for shortcuts(?:\s+.*)?'
                         r'|[0-9]+% context left(?:\s+.*)?|[─━]+)$'),
-    'claude': re.compile(r'^(?:[─━]+|🤖\s+.*|⽊\s+.*|🧠 Context\s+.*|🚀 Usage 5H\s+.*'
+    'claude': re.compile(r'^(?:[─━]+|🤖\s+.*|⽊(?:\s+|U/).*|🧠 Context\s+.*|🚀 Usage 5H\s+.*'
                          r'|⭐ Usage 7D\s+.*|⏵⏵?\s+(?:bypass permissions|accept edits) on '
-                         r'\(shift\+tab to cycle\))$'),
+                         r'\(shift\+tab to cycle\)(?:\s+·\s+PR #\d+)?)$'),
 }
 # Right-aligned prompt segments: an optional exit status (`х 254`, `✘ TERM`), the last
 # command's duration (`19s`, `10d 1h 19m 21s`) and the clock.
@@ -239,7 +239,11 @@ def empty_prompt(screen, provider=None):
         # Multiline drafts can start below an empty first prompt line. Ignore
         # only known UI footers; an unfamiliar continuation is pending input.
         footer = STATUS_FOOTERS[provider]
-        return all(not line.strip() or footer.fullmatch(line.strip()) for line in lines[prompts[-1] + 1:])
+        below = [line.strip() for line in lines[prompts[-1] + 1:] if line.strip()]
+        # Claude closes its input box with a rule; anything between is a typed continuation.
+        if provider == 'claude' and below and not re.fullmatch(r'[─━]+', below[0]):
+            return False
+        return all(footer.fullmatch(line) for line in below)
     lines = [line.rstrip() for line in lines if line.strip()]
     if not lines:
         return False

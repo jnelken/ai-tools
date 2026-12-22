@@ -18,12 +18,26 @@ jobs = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(jobs)
 
 
+ROOT = "00000000-0000-0000-0000-0000000000aa"
+
+
+def listing(*ids, host="b" * 32):
+    root = dict(id=ROOT, type="local", hostId=host, worktreeExists=True)
+    return output([root] + [dict(id=i, type="worktree", hostId=host) for i in ids])
+
+
 def output(data, code=0):
     return subprocess.CompletedProcess([], code, json.dumps(data), "")
 
 
 class JobsTest(unittest.TestCase):
     def setUp(self):
+        real = jobs.list_workspaces
+        local = mock.patch.object(jobs, "list_workspaces",
+                                  lambda host: (None, "") if host == "local" else real(host))
+        local.start()
+        self.addCleanup(local.stop)
+        self.real_list = real
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         state = mock.patch.object(jobs, "STATE", Path(self.temp.name))
@@ -129,7 +143,9 @@ class JobsTest(unittest.TestCase):
         job_id = self.enqueue(host="b" * 32, repo="Acme/Example", pr=7, watch=True)
         expected = jobs.identity(dict(self.job, host="local"))
         receipt = {"text": f'shell prompt\n{jobs.RECEIPT} {expected}\n'}
-        with mock.patch.object(jobs, "run", side_effect=[output({}, 1), output({"terminalId": "transport"}),
+        present = listing(self.job["workspace"])
+        offline = subprocess.CompletedProcess([], 1, "", "Error: host is not online")
+        with mock.patch.object(jobs, "run", side_effect=[offline, present, output({"terminalId": "transport"}),
                                                         output(receipt), output({})]) as run:
             jobs.run_job(job_id)
             self.assertEqual(jobs.load(job_id)["status"], "waiting")
@@ -137,8 +153,10 @@ class JobsTest(unittest.TestCase):
             jobs.run_job(job_id)
         self.assertIn(expected, jobs.load(job_id)["reason"])
         self.assertEqual(jobs.load(job_id)["status"], "forwarded")
-        create = run.call_args_list[1].args
+        create = run.call_args_list[2].args
         self.assertIn("--cwd", create)
+        self.assertEqual(create[create.index("--workspace") + 1], ROOT)
+        self.assertNotIn("transport", jobs.load(job_id))
         self.assertNotIn("--caller-terminal", create[create.index("--command") + 1])
         self.assertIn(self.job["head"], create[create.index("--command") + 1])
         self.assertEqual(run.call_args.args[1:3], ("terminals", "close"))
@@ -165,9 +183,14 @@ class JobsTest(unittest.TestCase):
         jobs.save(saved)
         return job_id, jobs.identity(dict(self.job, host="local"))
 
-    def poll(self, job_id, expected, line):
+    def poll(self, job_id, expected, line, rows=None):
         text = {"text": line.format(id=expected) if line else ""}
+        rows = rows or listing(self.job["workspace"])
+        self.targets = []
         def fake(*args, **kwargs):
+            if args[1:3] == ("workspaces", "list"):
+                return rows
+            self.targets.append(args[args.index("--workspace") + 1])
             return output({"terminalId": "poll"} if args[1:3] == ("terminals", "create") else text)
         with mock.patch.object(jobs, "run", side_effect=fake), mock.patch.object(jobs.time, "sleep"):
             jobs.run_job(job_id)
@@ -195,6 +218,66 @@ class JobsTest(unittest.TestCase):
         self.assertEqual(saved["status"], "waiting")
         self.assertNotIn("transport", saved)
 
+    def test_status_is_asked_through_the_root_workspace(self):
+        job_id, expected = self.forwarded_job()
+        self.poll(job_id, expected, "REAP_JOB_STATUS {id} waiting held\n")
+        self.assertEqual(set(self.targets), {ROOT})
+
+    def test_removed_workspace_is_gone_and_the_owning_hosts_outcome_wins(self):
+        for line, status in (("", "forwarded"), ("REAP_JOB_STATUS {id} missing\n", "gone"),
+                             ("REAP_JOB_STATUS {id} queued accepted\n", "forwarded"),
+                             ("REAP_JOB_STATUS {id} blocked workspace not found on this Mac\n", "gone"),
+                             ("REAP_JOB_STATUS {id} blocked branch reappeared\n", "blocked"),
+                             ("REAP_JOB_STATUS {id} reaped removed\n", "reaped"),
+                             ("REAP_JOB_STATUS {id} failed live terminals\n", "failed")):
+            with self.subTest(line=line):
+                job_id, expected = self.forwarded_job()
+                self.assertEqual(self.poll(job_id, expected, line, listing())["status"], status)
+                (jobs.STATE / (job_id + ".json")).unlink()
+
+    def test_a_listing_that_proves_nothing_never_counts_as_gone(self):
+        for rows in (output([], 1), output([]), output({}), output("x"),
+                     output([dict(id="w", type="worktree", hostId="b" * 32)]),
+                     listing(host="c" * 32)):
+            with self.subTest(rows=rows.stdout):
+                job_id, expected = self.forwarded_job()
+                self.assertEqual(self.poll(job_id, expected, "", rows)["status"], "forwarded")
+                (jobs.STATE / (job_id + ".json")).unlink()
+
+    def test_a_timed_out_status_query_keeps_the_job_forwarded(self):
+        job_id, _ = self.forwarded_job()
+        with mock.patch.object(jobs, "run", side_effect=subprocess.TimeoutExpired("superset", 30)):
+            jobs.run_job(job_id)
+        self.assertEqual(jobs.load(job_id)["status"], "forwarded")
+
+    def test_local_job_for_a_removed_workspace_is_gone_without_running_the_reaper(self):
+        job_id = self.enqueue()
+        with mock.patch.object(jobs, "list_workspaces", self.real_list), \
+                mock.patch.object(jobs, "run", return_value=listing(host="local")) as run:
+            jobs.run_job(job_id)
+        self.assertEqual(jobs.load(job_id)["status"], "gone")
+        run.assert_called_once()
+
+    def test_resubmission_does_not_reuse_an_old_submission_terminal(self):
+        job_id, _ = self.forwarded_job()
+        saved = jobs.load(job_id)
+        saved.update(status="blocked")
+        jobs.save(saved)
+        self.enqueue()
+        self.assertNotIn("transport", jobs.load(job_id))
+
+    def test_long_reason_survives_the_brief_status_round_trip(self):
+        reason = "terminal 3572c93f-88fc-4459-98bc-529e42e2d60d has pending input or an unknown prompt " * 3
+        job_id, expected = self.forwarded_job()
+        owner = dict(jobs.load(job_id), id=expected, status="blocked", reason=reason)
+        jobs.save(owner)
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(sys, "argv", ["jobs.py", "status", "--brief", expected]):
+            jobs.main()
+        self.assertTrue(all(len(line) < 100 for line in out.getvalue().splitlines()))
+        saved = self.poll(job_id, expected, out.getvalue().replace(expected, "{id}"))
+        self.assertEqual(saved["reason"], "owning host: " + reason.strip())
+
     def test_present_but_unverified_reap_result_is_failure(self):
         job_id = self.enqueue()
         with mock.patch.object(jobs, "run", return_value=output({"status": "reaped"}, 1)):
@@ -210,6 +293,10 @@ class JobsTest(unittest.TestCase):
         gh = fake_bin / "gh"
         gh.write_text('#!/bin/sh\nprintf "%s\\n" \'{"state":"OPEN"}\'\n')
         gh.chmod(0o700)
+        superset = fake_bin / "superset"
+        superset.write_text("#!/bin/sh\nprintf '%s\\n' '" + json.dumps(
+            [dict(id=ROOT, type="local"), dict(id=self.job["workspace"], type="worktree")]) + "'\n")
+        superset.chmod(0o700)
         env = dict(os.environ, HOME=str(root), PATH=f"{fake_bin}:{os.environ['PATH']}")
         # The merged preflight is never reached while GitHub says the PR is open.
         cmd = [sys.executable, str(queue)]

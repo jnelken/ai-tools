@@ -71,6 +71,20 @@ class TerminalPolicyTest(unittest.TestCase):
             with self.subTest(text=text): self.assertFalse(P.empty_prompt(dict(text=text),'codex'))
         self.assertTrue(P.empty_prompt(dict(text='Done\n›\n? for shortcuts\n100% context left'),'codex'))
 
+    def test_claude_statusline_with_update_footer_and_pr_suffix(self):
+        screen = '─\n❯\xa0\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  🤖  Sonnet 5.6 ⚡medium 💡   🪪  37efc78c-2951-49e5-969b-9c603a44b274 │ ✅  clean │ ⬢ v24.15.0 │ 📌  1 in progress\n  ⽊U/Users/jake2/.paradev/worktrees/internal-tools/jake/claudio-lift-merge-hold 🌿(jake/claudio-lift-merge-hold) │ …\n  🧠 Context  ████░░░░░░░░░░░░░░░░░313% used (132k/1000k)\n  🚀 Usage 5H █░░░░░░░░░░░░░░░░░░░░30% (loading..)\n  ⭐ Usage 7D █░░░░░░░░░░░░░░░░░░░░10% (loading..)\n  ⏵⏵ bypass permissions on (shift+tab to cycle)'
+        for text in (screen, screen + ' · PR #246'):
+            with self.subTest(text=text[-40:]):
+                self.assertTrue(P.empty_prompt(dict(text=text), 'claude'))
+                for draft in ('❯ pnpm test', '❯\n  and also delete the branch'):
+                    typed = text.replace(text[text.index('❯'):].split('\n')[0], draft, 1)
+                    self.assertNotEqual(typed, text)
+                    self.assertFalse(P.empty_prompt(dict(text=typed), 'claude'))
+        typed = '❯\n⽊U/Users/jake/project\n' + screen[screen.index('─', screen.index('❯')):]
+        self.assertFalse(P.empty_prompt(dict(text=typed), 'claude'))
+        for tail in (' · esc to interrupt', ' · PR #246 · esc to interrupt', ' · rm -rf'):
+            self.assertFalse(P.empty_prompt(dict(text=screen + tail), 'claude'))
+
     def test_structured_pending_input_blocks_empty_prompt(self):
         self.assertFalse(P.empty_prompt(dict(text='›',pendingInput='draft'),'codex'))
 
