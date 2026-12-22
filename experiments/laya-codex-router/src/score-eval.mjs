@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from 'node:util';
 import vm from 'node:vm';
 import { extractCode } from './extract-code.mjs';
 
 function valuesEqual(actual, expected) {
-  return JSON.stringify(actual) === JSON.stringify(expected);
+  return isDeepStrictEqual(actual, expected);
 }
 
 const LOAD_TIMEOUT_MS = 1000;

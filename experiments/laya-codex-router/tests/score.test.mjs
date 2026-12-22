@@ -22,6 +22,15 @@ test('scoreSolution fails a wrong reverseString', async () => {
   assert.equal(result.pass, false);
 });
 
+test('scoreSolution does not treat NaN as null', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'parse-bool');
+  const result = await scoreSolution(
+    'function parseBool(value) { if (String(value).trim().toLowerCase() === "maybe") return NaN; if (["true","yes","1"].includes(String(value).trim().toLowerCase())) return true; if (["false","no","0"].includes(String(value).trim().toLowerCase())) return false; return null; }',
+    fixture,
+  );
+  assert.equal(result.pass, false);
+});
+
 test('extractCode drops trailing status text after the function', async () => {
   const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
   const result = await scoreSolution(
