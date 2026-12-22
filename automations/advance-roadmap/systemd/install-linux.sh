@@ -57,6 +57,7 @@ done
 
 env_file="ADVANCE_ROADMAP_HOST=$HOST_NAME
 ADVANCE_ROADMAP_CLAIMS=1
+ADVANCE_ROADMAP_REPO_SYNC=1
 ADVANCE_ROADMAP_ROOT=$ROOT
 ADVANCE_ROADMAP_SKILL_DIR=$HOME/.claude/skills/advance-roadmap
 ADVANCE_ROADMAP_CLAUDE_BIN=$CLAUDE_BIN
@@ -84,3 +85,10 @@ systemctl --user enable --now advance-roadmap.timer
 # Without lingering, user timers stop when the last WSL shell closes.
 loginctl enable-linger "$USER" 2>/dev/null || echo "note: run 'sudo loginctl enable-linger $USER' so the timer runs with no shell open"
 systemctl --user list-timers advance-roadmap.timer --no-pager
+
+# Clone and set up the roadmap repos this machine lacks now, so the first batch finds them.
+# The batch repeats this before every slot; failures are listed, not fatal.
+echo "--- cloning missing roadmap repos into $CODE_DIR"
+gh auth status >/dev/null 2>&1 || echo "warning: gh isn't signed in; run 'gh auth login' and 'gh auth setup-git' first"
+ADVANCE_ROADMAP_ROOT="$ROOT" python3 "$ROOT/lib/repo_sync.py" --code-dir "$CODE_DIR" || \
+  echo "some repos failed to clone or set up; see $ROOT/repo-sync.json"

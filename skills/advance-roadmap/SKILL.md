@@ -32,7 +32,9 @@ runs its own scheduler and they share only one claim per repo, the ref `refs/roa
 (`lib/claims.py`). A repo another machine holds is skipped (`skipped-claimed`, plan kept); a claim with no
 heartbeat for 48 hours may be taken over. During the pilot each machine takes one item a day
 (`ADVANCE_ROADMAP_CLAIMS_DAILY_CAP`). Off by default; a machine turns it on with the switch file
-`claims.on` in its automation root. OMEN runs from a systemd timer (`automations/advance-roadmap/systemd/install-linux.sh`). Why: [ADR 0012](../../adr/0012-cross-machine-roadmap-claims.md).
+`claims.on` in its automation root. OMEN runs from a systemd timer (`automations/advance-roadmap/systemd/install-linux.sh`).
+There, missing roadmap repos are cloned and set up before each batch (`lib/repo_sync.py`; a repo can
+ship its own `.roadmap/setup`). Why: [ADR 0012](../../adr/0012-cross-machine-roadmap-claims.md).
 
 **Every item gets cross-provider review before merge.** Claude reviews Codex work, Codex reviews
 Claude work, and Cursor work goes to Codex, then Claude. Cursor builds but never reviews. If no

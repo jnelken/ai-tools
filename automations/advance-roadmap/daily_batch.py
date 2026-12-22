@@ -32,6 +32,7 @@ import supervisor as shared
 sys.path.insert(0, str(shared.HERE / "lib"))
 import procrun  # noqa: E402
 import claims  # noqa: E402
+import repo_sync  # noqa: E402
 import usage  # noqa: E402
 import workqueue  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
@@ -1490,6 +1491,9 @@ def main():
     code = shared.code_dir()
     if not code:
         return 0
+    if repo_sync.enabled() and not args.dry_run:
+        # A newer machine (OMEN) clones and sets up the roadmap repos it lacks before planning (ADR 0012).
+        repo_sync.sync(code)
     repos = candidates(Path(code))
     if (ROOT / 'workqueue.sqlite3').exists():
         with workqueue.Store(ROOT) as store:

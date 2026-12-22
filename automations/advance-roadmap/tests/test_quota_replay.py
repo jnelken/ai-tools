@@ -922,7 +922,7 @@ exec(compile(open(__file__).read(), __file__, "exec"))
         planner = self.calls()[0]
         self.assertEqual(planner["headless"], "1")
         args = planner["args"]
-        self.assertEqual(args[args.index("--model") + 1], "claude-sonnet-5-5")
+        self.assertEqual(args[args.index("--model") + 1], "claude-sonnet-5-6")
         self.assertEqual(args[args.index("--effort") + 1], "medium")
         self.assertNotIn("advisor", " ".join(args), "--disallowedTools advisor does not stop the advisor server tool")
 

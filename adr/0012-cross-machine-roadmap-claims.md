@@ -66,6 +66,11 @@ which both machines already reach for every PR.
 - OMEN runs the batch from a systemd user timer (`automations/advance-roadmap/systemd/`), installed by
   `install-linux.sh`, which resolves the CLIs and always turns claims on. The scripts fall back to the
   CLIs on PATH when the macOS defaults don't exist.
+- A newer machine starts with few checkouts. With `ADVANCE_ROADMAP_REPO_SYNC=1` (set by
+  `install-linux.sh`), `lib/repo_sync.py` clones, before each batch, every jnelken repo that isn't
+  archived or a fork, has ROADMAP.md or docs/plans/ (or is listed in `ADVANCE_ROADMAP_SYNC_REPOS`), and is
+  missing locally. It then runs the repo's `.roadmap/setup`, or the setup its lockfile implies. Existing
+  checkouts are never touched; failures land in `repo-sync.json` and don't stop the batch.
 
 ## References
 
