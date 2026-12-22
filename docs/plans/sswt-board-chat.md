@@ -10,7 +10,7 @@ The Chat tab adds a small, cheap agent that does the picking. It reads the board
 
 ## Status
 
-Shipped to main 2026-12-22 (Jake's go), coordinated by session `sswtboard`. Next: a board-side "which first?" rule, since Haiku never asked on its own in testing. Luna (step 6) is still open. Target repo is `jnelken/ai-tools` (source checkout `~/code/ai-tools`; `~/.ai-tools` is the deploy clone and is never edited).
+Shipped to main 2026-12-22 (Jake's go), coordinated by session `sswtboard`. The server-side "which first?" rule (Haiku never asked on its own in testing) shipped the same day. Luna (step 6) is still open. Target repo is `jnelken/ai-tools` (source checkout `~/code/ai-tools`; `~/.ai-tools` is the deploy clone and is never edited).
 
 ## Decisions (Jake, 2026-12-21)
 
@@ -118,5 +118,6 @@ Changed:
   - 2.3 to 3.1 s per turn with a two-session prompt. Without `--setting-sources ""` it took 4.7 s, loaded about 5k more tokens and leaked Jake's status-line rule into the output.
   - A free-string `surface` is unreliable: two of three runs returned junk (`chatspike`, a status line). Constrain handles with an `enum` built from this turn's digest.
   - No transcript was written under `~/.claude/projects`.
+- [x] Server-side "which first?" (Jake, 2026-12-22): when a successful turn on an untouched session leaves `ask` null, `chat.server_ask` offers the top two unskipped cards if starred, tier and wait kind all match; off once a focus is set or 20 picks are logged (`ASK_UNTIL_PICKS`), and never for a pair already in `asked`.
 - [ ] Luna engine and the engine picker (step 6).
 - [ ] After a week of picks: is distilled memory enough, or does ranking want a small deterministic score from `chat-choices.jsonl`?

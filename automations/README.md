@@ -693,6 +693,12 @@ picks the pane and edits its own memory. The rail ignores the board's filters.
   re-checked. A failed or slow (90 s) turn says so and falls back to the board's own order.
   `SSWT_BOARD_CHAT_ENGINE=haiku|fake` forces one; dry run defaults to `fake`.
   `SSWT_BOARD_CHAT_CLAUDE_BIN` and `SSWT_BOARD_CHAT_TIMEOUT_S` override the binary and timeout.
+- **"Which first?":** the model may ask it, but the small one rarely does, so the server asks when it
+  doesn't. After a successful model turn during which you changed nothing, it offers the top two
+  unskipped cards if they rank the same: same star, same tier, and both stopped on a dialog or failed
+  turn, both needing you otherwise, or both waiting on `go`/`next`. Never once a focus is set, never a
+  pair you already picked between (and no pair further down instead), and only until 20 picks are
+  logged (`ASK_UNTIL_PICKS` in `chat.py`). It doesn't block the open pane.
 - **Memory:** "which first?" picks are logged (`chat-choices.jsonl`), and every 10 are distilled into
   dated bullets (`chat-memory.json`, up to 40). The **Memory** fold lists them; × forgets one.
 - **Local only:** `GET` and `POST /api/chat` need the page token and are refused over `*.ts.net`.

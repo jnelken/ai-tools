@@ -31,6 +31,8 @@ DIGEST_MAX = 30
 SAY_MAX, REPLY_MAX, WHY_MAX, FOCUS_MAX, ASK_MAX = 2000, 600, 120, 80, 240
 MEMORY_CAP, BULLET_MAX, REMEMBER_MAX = 40, 200, 5
 CHOICES_IN_PROMPT, DISTILL_EVERY = 30, 10
+ASK_UNTIL_PICKS = 20           # the server asks "which first?" itself until this many picks are logged
+ASK_PROMPT = "These two look equally urgent. Which first?"
 NEVER_STARTED_S = 120          # as board.js: the typed answer never landed
 ANSWERED_KEEP_S = 7 * 86400
 AUTO_GAP_S, FAIL_BACKOFF_S = 60, 300
@@ -311,6 +313,8 @@ def apply_event(s, kind, cid, data, now):
     elif kind in ("skipped", "later"):
         if card is None:
             raise ValueError("no such card on the board")
+        if s["ask"] and cid in (s["ask"]["a"], s["ask"]["b"]):  # putting it off answers "which first?"
+            s["ask"] = None
         queued = any(q["id"] == cid for q in s["queue"])
         if queued:
             log_choice("skip" if kind == "skipped" else "later", card, data, now, s)
@@ -508,6 +512,24 @@ def clean_reply(text):
     return text if len(text) <= REPLY_MAX else text[:REPLY_MAX - 1] + "…"
 
 
+def wait_kind(card):
+    return "stop" if hard_stop(card) else "jake" if card.get("needs_jake") else "go"
+
+
+def server_ask(s, cands):
+    """The model rarely asks, so offer the top two cards when they rank the same, to learn from the
+    pick. Only the top two: an already-asked pair means no question this turn."""
+    if s["focus"] or sum(c.get("kind") == "pick" for c in choices()) >= ASK_UNTIL_PICKS:
+        return None
+    top = [q["id"] for q in s["queue"] if q["id"] not in s["skipped"]][:2]
+    if len(top) < 2 or sorted(top) in s["asked"]:
+        return None
+    a, b = (cands[i] for i in top)
+    if (bool(a.get("starred")), tier(a), wait_kind(a)) != (bool(b.get("starred")), tier(b), wait_kind(b)):
+        return None
+    return {"a": top[0], "b": top[1], "prompt": ASK_PROMPT}
+
+
 def apply_result(s, result, ctx, rev, auto, data, now):
     """Merge a finished turn into the session, which Jake may have changed meanwhile."""
     turn, untouched = ctx["turn"], s["rev"] == rev
@@ -530,6 +552,7 @@ def apply_result(s, result, ctx, rev, auto, data, now):
     if untouched:
         queued = {q["id"] for q in s["queue"]}
         s["ask"] = result["ask"] if result["ask"] and {result["ask"]["a"], result["ask"]["b"]} <= queued else None
+        s["ask"] = s["ask"] or server_ask(s, cands)
         # An automatic re-rank never swaps the pane Jake has open.
         if not (auto and s["surfaced"]):
             target = result["surface"]

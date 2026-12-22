@@ -150,7 +150,7 @@ class Validation(Chat):
         self.answer_with(lambda h, u, s: {"queue": [{"s": "s99", "why": "?"}, {"s": h["name-b"], "why": "w" * 500},
                                                     {"s": h["name-b"], "why": "again"}],
                                           "surface": "s99", "ask": {"a": "s99", "b": h["name-b"], "prompt": "?"}})
-        s = self.start(card("a", last_activity=NOW - 900), card("b"), card("c"))
+        s = self.start(card("a", last_activity=NOW - 900), card("b", starred=["x"]), card("c"))
         self.assertEqual(self.ids(s), ["b", "a", "c"])
         self.assertEqual((s["surfaced"], s["ask"], len(s["queue"][0]["why"])), ("b", None, C.WHY_MAX))
 
@@ -310,6 +310,104 @@ class Queue(Chat):
         self.assertFalse(C.view()["wants_rank"])
         self.board(card("a"), card("b"), card("c"), card("d"))
         self.assertTrue(C.view()["wants_rank"])
+
+
+class ServerAsk(Chat):
+    """The model says ask: null here, so any question is the server's own."""
+
+    def setUp(self):
+        super().setUp()
+        self.answer_with(lambda h, u, s: {})
+
+    def rerank(self, **kw):
+        C.post(dict({"kind": "rerank"}, **kw))
+        return self.run_turns()
+
+    def pair(self, session):
+        ask = session["ask"]
+        return ask and (ask["a"], ask["b"])
+
+    def log(self, kind, times):
+        for _ in range(times):
+            C.log_choice(kind, card("a"), {}, NOW, {"focus": ""})
+
+    def test_the_top_two_are_offered_when_they_rank_the_same(self):
+        stopped = dict(ask_user="Which?")
+        go = dict(glyph="⬜")
+        for cards in ((card("a"), card("b")), (card("a", **stopped), card("b", **stopped)),
+                      (quiet("a", **go), quiet("b", **go)), (card("a", starred=["x"]), card("b", starred=["y"]))):
+            s = self.start(*cards)
+            self.assertEqual(s["ask"], {"a": "a", "b": "b", "prompt": C.ASK_PROMPT}, cards)
+
+    def test_no_question_when_star_tier_or_kind_differs(self):
+        go = dict(glyph="⬜")
+        red = {"state": "OPEN", "checks": "fail"}
+        for why, cards in (("starred", (card("a", starred=["x"]), card("b"))),
+                           ("tier", (quiet("a", **go), quiet("b", pr=red, **go))),
+                           ("kind", (card("a", ask_user="Which?"), card("b"))),
+                           ("only one card", (card("a"),))):
+            self.assertIsNone(self.start(*cards)["ask"], why)
+
+    def test_the_models_own_question_wins(self):
+        self.answer_with(lambda h, u, s: {"ask": {"a": h["name-c"], "b": h["name-a"], "prompt": "Mine?"}})
+        self.assertEqual(self.start(card("a"), card("b"), card("c"))["ask"], {"a": "c", "b": "a", "prompt": "Mine?"})
+
+    def test_it_stops_once_enough_picks_are_logged(self):
+        self.log("pick", C.ASK_UNTIL_PICKS - 1)
+        self.log("skip", 5)
+        self.log("jump", 5)
+        self.assertEqual(self.pair(self.start(card("a"), card("b"))), ("a", "b"))
+        self.log("pick", 1)
+        self.assertIsNone(self.start(card("a"), card("b"))["ask"])
+
+    def test_no_question_once_jake_has_set_a_focus(self):
+        self.assertIsNotNone(self.start(card("a"), card("b"))["ask"])
+        self.answer_with(lambda h, u, s: {"focus": "woodrow first"})
+        C.post({"kind": "say", "text": "woodrow first"})
+        self.assertIsNone(self.run_turns()["ask"], "set by this turn")
+        self.assertIsNone(self.rerank()["ask"], "set by an earlier turn")
+
+    def test_an_already_asked_top_pair_means_no_question(self):
+        self.start(card("a"), card("b"), card("c"))
+        C.post({"kind": "pick", "choose": "a", "over": "b"})
+        s = self.rerank()
+        self.assertEqual(self.ids(s), ["a", "b", "c"])
+        self.assertIsNone(s["ask"], "not (a, c) or (b, c) instead")
+
+    def test_one_question_per_model_turn_and_skipped_cards_are_passed_over(self):
+        self.start(card("a"), card("b"), card("c"))
+        C.post({"kind": "pick", "choose": "b", "over": "a"})
+        self.event("skipped", "b")
+        self.assertIsNone(C.view()["session"]["ask"], "no model turn since the pick")
+        self.answer_with(lambda h, u, s: {"queue": [{"s": h["name-" + i], "why": ""} for i in "bac"]})
+        s = self.rerank(auto=True)  # keeps the skip; a manual re-rank forgets it
+        self.assertEqual(self.ids(s), ["a", "c", "b"])
+        self.assertEqual(self.pair(s), ("a", "c"))
+
+    def test_no_question_on_a_session_jake_changed_mid_turn(self):
+        self.answer_with(lambda h, u, s: self.event("jumped", "b") and {})  # while the model thinks
+        self.assertIsNone(self.start(card("a"), card("b"))["ask"])
+
+    def test_no_question_after_a_failed_turn(self):
+        def fail(handles, user, schema):
+            raise E.EngineError("down")
+        self.answer_with(fail)
+        s = self.start(card("a"), card("b"))
+        self.assertEqual((s["messages"][-1]["role"], s["ask"]), ("error", None))
+
+    def test_putting_off_one_of_the_two_drops_the_question(self):
+        for kind in ("skipped", "later"):
+            self.assertIsNotNone(self.start(card("a"), card("b"), card("c"))["ask"])
+            self.assertIsNotNone(self.event(kind, "c")["ask"], "another card leaves it alone")
+            self.assertIsNone(self.event(kind, "a")["ask"], kind)
+
+    def test_a_pending_question_does_not_hold_the_pane_or_the_answer(self):
+        s = self.start(card("a"), card("b"))
+        self.assertEqual((s["surfaced"], self.pair(s)), ("a", ("a", "b")))
+        s = self.event("jumped", "b")
+        self.assertEqual((s["surfaced"], self.pair(s)), ("b", ("a", "b")))
+        s = self.event("answered", "b")
+        self.assertEqual((s["surfaced"], s["ask"], self.ids(s)), ("a", None, ["a"]))
 
 
 class Learning(Chat):
