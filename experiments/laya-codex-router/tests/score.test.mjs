@@ -7,6 +7,24 @@ test('extractCode reads a fenced block', () => {
   assert.equal(extractCode('```js\nfunction x() { return 1; }\n```'), 'function x() { return 1; }');
 });
 
+test('scoreSolution accepts array results from the VM', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'merge-intervals');
+  const result = await scoreSolution(
+    `function mergeIntervals(intervals) {
+      const sorted = intervals.map(([s,e]) => [s,e]).sort((a,b) => a[0]-b[0]);
+      const merged = [];
+      for (const [s,e] of sorted) {
+        const last = merged[merged.length-1];
+        if (last && s <= last[1]) last[1] = Math.max(last[1], e);
+        else merged.push([s,e]);
+      }
+      return merged;
+    }`,
+    fixture,
+  );
+  assert.equal(result.pass, true);
+});
+
 test('scoreSolution accepts a correct reverseString', async () => {
   const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
   const result = await scoreSolution(

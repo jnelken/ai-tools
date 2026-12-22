@@ -2,8 +2,16 @@ import { isDeepStrictEqual } from 'node:util';
 import vm from 'node:vm';
 import { extractCode } from './extract-code.mjs';
 
+function hostClone(value) {
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return Array.from(value, hostClone);
+  const out = {};
+  for (const key of Object.keys(value)) out[key] = hostClone(value[key]);
+  return out;
+}
+
 function valuesEqual(actual, expected) {
-  return isDeepStrictEqual(actual, expected);
+  return isDeepStrictEqual(hostClone(actual), expected);
 }
 
 const LOAD_TIMEOUT_MS = 1000;
