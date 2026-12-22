@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { costUsd } from '../src/codex-turn.mjs';
+import { costUsd, runCodexTurn } from '../src/codex-turn.mjs';
+import { FIXTURES } from '../src/fixtures.mjs';
 
 test('costUsd prices uncached input and output without double-counting reasoning', () => {
   const cost = costUsd('gpt-6-sol', {
@@ -11,4 +12,16 @@ test('costUsd prices uncached input and output without double-counting reasoning
   });
   // 800 * 2.00 + 200 * 0.20 + 50 * 10.00, per million
   assert.equal(cost, (800 * 2 + 200 * 0.2 + 50 * 10) / 1_000_000);
+});
+
+test('runCodexTurn returns a failed turn when codex cannot spawn', async () => {
+  const originalPath = process.env.PATH;
+  process.env.PATH = '/nonexistent-laya-codex-router';
+  try {
+    const turn = await runCodexTurn('cheap', FIXTURES[0]);
+    assert.notEqual(turn.exitCode, 0);
+    assert.ok(turn.error);
+  } finally {
+    process.env.PATH = originalPath;
+  }
 });

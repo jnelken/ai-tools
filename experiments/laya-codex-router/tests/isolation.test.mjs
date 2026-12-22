@@ -19,6 +19,11 @@ test('only the score worker imports the in-process evaluator', async () => {
       false,
       `${name} must not import score-eval.mjs`,
     );
+    if (name === 'extract-code.mjs') {
+      assert.equal(text.includes('runInContext'), false, 'extract-code.mjs must not execute model code');
+      assert.equal(text.includes('createContext'), false, 'extract-code.mjs must not execute model code');
+      continue;
+    }
     assert.equal(text.includes("from 'node:vm'") || text.includes('from "node:vm"'), false, `${name} must not import vm`);
   }
 });

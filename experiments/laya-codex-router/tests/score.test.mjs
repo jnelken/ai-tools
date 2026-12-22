@@ -7,6 +7,30 @@ test('extractCode reads a fenced block', () => {
   assert.equal(extractCode('```js\nfunction x() { return 1; }\n```'), 'function x() { return 1; }');
 });
 
+test('extractCode keeps braces inside comments, regex, and templates', () => {
+  const comment =
+    'function reverseString(s) { /* } */ return s.split("").reverse().join(""); }';
+  const regex =
+    'function reverseString(s) { return /}/.test(s) ? s : s.split("").reverse().join(""); }';
+  const template =
+    'function reverseString(s) { return `${s.split("").reverse().join("")}`; }';
+  assert.equal(extractCode(comment), comment);
+  assert.equal(extractCode(regex), regex);
+  assert.equal(extractCode(template), template);
+});
+
+test('scoreSolution accepts functions whose braces sit in comments, regex, or templates', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
+  for (const source of [
+    'function reverseString(s) { /* } */ return s.split("").reverse().join(""); }',
+    'function reverseString(s) { return /}/.test("nope") ? "" : s.split("").reverse().join(""); }',
+    'function reverseString(s) { return `${s.split("").reverse().join("")}`; }',
+  ]) {
+    const result = await scoreSolution(source, fixture);
+    assert.equal(result.pass, true, source);
+  }
+});
+
 test('scoreSolution accepts array results from the VM', async () => {
   const fixture = FIXTURES.find((item) => item.id === 'merge-intervals');
   const result = await scoreSolution(

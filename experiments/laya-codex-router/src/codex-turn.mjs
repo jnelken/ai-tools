@@ -118,19 +118,36 @@ function spawnCodex({ cwd, model, effort, prompt }) {
 
     let stdout = '';
     let stderr = '';
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
     const timer = setTimeout(() => {
-      child.kill('SIGTERM');
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // Spawn may already have failed.
+      }
     }, CODEX_TIMEOUT_MS);
 
-    child.stdout.on('data', (chunk) => {
+    child.stdout?.on('data', (chunk) => {
       stdout += chunk;
     });
-    child.stderr.on('data', (chunk) => {
+    child.stderr?.on('data', (chunk) => {
       stderr += chunk;
     });
+    child.on('error', (error) => {
+      finish({
+        exitCode: 1,
+        stdout,
+        stderr: error instanceof Error ? error.message : String(error),
+      });
+    });
     child.on('close', (exitCode) => {
-      clearTimeout(timer);
-      resolve({ exitCode: exitCode ?? 1, stdout, stderr });
+      finish({ exitCode: exitCode ?? 1, stdout, stderr });
     });
   });
 }
