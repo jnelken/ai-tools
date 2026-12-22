@@ -2,6 +2,10 @@
 
 Before reporting completion or asking a PR workflow question, follow the `~/.ai-tools/skills/post-pr/completion.md`. Start an eligible `/post-pr` or use the existing run. Verify and link the current state and any outstanding gate. Once a merge is verified, apply the local and remote cleanup checks below.
 
+## Linear team by repo
+
+Tickets for `Concentro-Inc/internal-tools` work go in team `DEVX` (Internal Dev Tooling), not `CON`: its PRs aren't customer impacting (Jake, 2026-12-22). api, woodrow and folio-platform stay in `CON`. If `DEVX` isn't visible to the Linear key, file in `CON` and tell Jake.
+
 ## Post-PR Workflow
 
 `/post-pr` owns this end to end (review until clean, CI, then queue for the next `#pr-review` window, or merge a sub-PR into its trunk) and holds the mechanics: tokens, channel ID, dedup state, the exact gates, the Codex fallback. Don't re-derive them here. Trunk/sub-PR flow, when `/create-pr` stacks a new PR automatically, and which flow to pick: `~/.claude/instructions/post-pr-trunk-flow.md`. A PR queued for `#pr-review` stays draft until it is posted.

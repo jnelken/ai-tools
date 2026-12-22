@@ -32,7 +32,7 @@ FINISHED_RE = re.compile(
     r"===\s*worker used=(\S+)\s+exit=(\d+)\s+finished\s+(.+?)\s*===\s*$",
     re.M,
 )
-TICKET_RE = re.compile(r"\b((?:DEV|CON|ENG|FE|BE)-\d+)\b")
+TICKET_RE = re.compile(r"\b((?:DEV|DEVX|CON|ENG|FE|BE)-\d+)\b")
 SETUP_STRONG = [
     re.compile(p, re.I | re.M)
     for p in (

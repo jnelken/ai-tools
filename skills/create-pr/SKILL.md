@@ -167,7 +167,7 @@ Otherwise, proceed directly to creating a Linear issue without asking.
 
 ### Creating a Linear issue
 Create the issue through [[linear-ticket-gen]] (the `linear` CLI is the normal path: Linear connectors are off in code projects). Find the team first:
-- Prefer a team with key `CON` or name `Engineering` — select it automatically without asking.
+- Pick the team by repo: `DEVX` for `Concentro-Inc/internal-tools`, `CON` (name `Engineering`) for api, woodrow and folio-platform; select it without asking. If `DEVX` isn't visible, use `CON` and tell the user.
 - Otherwise show the list and ask the user which team to use.
 
 Create the issue with:
