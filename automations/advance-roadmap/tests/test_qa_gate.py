@@ -332,6 +332,190 @@ class CliTest(unittest.TestCase):
         self.assertEqual((verdict["verdict"], verdict["source"]), ("inconclusive", "none"))
 
 
+class LenientFenceTest(unittest.TestCase):
+    """Fence shapes a model writes when it means the verdict block."""
+
+    def status(self, text):
+        return qa_gate.parse_review_verdict(text)["status"]
+
+    def test_indented_fence_counts(self):
+        self.assertEqual(self.status("  ```CODE_REVIEW_VERDICT_JSON\n  {\"findings\": []}\n  ```"), "pass")
+
+    def test_tilde_fence_counts(self):
+        self.assertEqual(self.status("~~~CODE_REVIEW_VERDICT_JSON\n{\"findings\": []}\n~~~"), "pass")
+
+    def test_extra_words_after_the_label_count(self):
+        self.assertEqual(self.status("```CODE_REVIEW_VERDICT_JSON json\n{\"findings\": []}\n```"), "pass")
+
+    def test_label_on_the_line_above_a_json_fence_counts(self):
+        for label in ("CODE_REVIEW_VERDICT_JSON", "**CODE_REVIEW_VERDICT_JSON**", "`CODE_REVIEW_VERDICT_JSON`:",
+                      "### CODE_REVIEW_VERDICT_JSON"):
+            for opener in ("```json", "```"):
+                text = f"Done.\n\n{label}\n{opener}\n" + json.dumps({"findings": []}) + "\n```"
+                self.assertEqual(self.status(text), "pass", (label, opener))
+
+    def test_label_above_a_blocking_finding_still_fails(self):
+        body = json.dumps({"findings": [{"file": "a", "line": 1, "severity": "important", "summary": "x"}]})
+        self.assertEqual(self.status(f"CODE_REVIEW_VERDICT_JSON\n```json\n{body}\n```"), "fail")
+
+    def test_a_json_fence_with_no_label_does_not_count(self):
+        self.assertEqual(self.status("```json\n{\"findings\": []}\n```"), "none")
+
+    def test_label_inside_prose_does_not_make_a_fence(self):
+        self.assertEqual(self.status("I will add the CODE_REVIEW_VERDICT_JSON block.\n```json\n{\"findings\": []}\n```"),
+                         "none")
+
+    def test_mismatched_closing_fence_is_not_a_fence(self):
+        self.assertEqual(self.status("~~~CODE_REVIEW_VERDICT_JSON\n{\"findings\": []}\n```"), "none")
+
+    def test_last_fence_by_position_wins_across_shapes(self):
+        clean = "CODE_REVIEW_VERDICT_JSON\n```json\n{\"findings\": []}\n```"
+        self.assertEqual(self.status(ONE + "\n\n" + clean), "pass")
+        self.assertEqual(self.status(clean + "\n\n" + ONE), "fail")
+
+
+class SequenceRunner:
+    """Replays one canned (rc, stdout) per call, in order, and records each call."""
+
+    def __init__(self, *outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = []
+
+    def __call__(self, argv, cwd, timeout):
+        self.calls.append((argv, cwd, timeout))
+        out = self.outcomes.pop(0)
+        if isinstance(out, BaseException):
+            raise out
+        return out
+
+
+SID = "0b6c1c9e-8d0e-4a8f-9c6b-1f2e3d4c5b6a"
+
+
+def transcript_line(kind, content, **extra):
+    return json.dumps({"type": kind, "message": {"role": kind, "content": content}, **extra}) + "\n"
+
+
+class FenceRecoveryTest(unittest.TestCase):
+    """A finished review whose final message lacks the fence: transcript first, then one ask."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        env = unittest.mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_CLAUDE_PROJECTS": str(self.tmp)})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("ADVANCE_ROADMAP_QA_FENCE_FOLLOWUP", None)
+
+    def write_transcript(self, *lines, sid=SID):
+        d = self.tmp / "-Users-jake-code-dotfiles"
+        d.mkdir(exist_ok=True)
+        (d / f"{sid}.jsonl").write_text("".join(lines))
+
+    def review(self, runner):
+        return qa_gate.run_fallback_review("/repo", "origin/roadmap/x", runner=runner, timeout_s=5)
+
+    def no_fence(self, text="Reviewed the branch; it looks fine.", **extra):
+        return 0, cli_json(text, session_id=SID, num_turns=3, **extra)
+
+    def test_fence_in_an_earlier_message_of_the_last_turn_is_recovered(self):
+        self.write_transcript(
+            transcript_line("user", "/code-review low origin/roadmap/x"),
+            transcript_line("assistant", [{"type": "text", "text": "Found nothing.\n\n" + CLEAN}]),
+            transcript_line("assistant", [{"type": "text", "text": "Signing off."}]),
+        )
+        runner = SequenceRunner(self.no_fence("Signing off."))
+        v = self.review(runner)
+        self.assertEqual((v["verdict"], v["source"], v["recovered_from"]), ("pass", "code_review", "transcript"))
+        self.assertEqual(len(runner.calls), 1, "no follow-up when the transcript had the fence")
+
+    def test_fence_inside_a_plan_mode_tool_call_is_recovered(self):
+        self.write_transcript(
+            transcript_line("user", "/code-review low origin/roadmap/x"),
+            transcript_line("assistant", [{"type": "tool_use", "name": "ExitPlanMode",
+                                           "input": {"plan": "Review result\n\n" + ONE}}]),
+            transcript_line("user", [{"type": "tool_result", "content": "denied"}]),
+            transcript_line("assistant", [{"type": "text", "text": "Plan mode stopped me."}]),
+        )
+        v = self.review(SequenceRunner(self.no_fence("Plan mode stopped me.")))
+        self.assertEqual((v["verdict"], v["source"], v["recovered_from"]), ("fail", "code_review", "transcript"))
+        self.assertEqual(len(v["findings"]), 1)
+
+    def test_subagent_and_earlier_turn_fences_are_ignored(self):
+        self.write_transcript(
+            transcript_line("user", "an earlier prompt"),
+            transcript_line("assistant", [{"type": "text", "text": CLEAN}]),
+            transcript_line("user", "/code-review low origin/roadmap/x"),
+            transcript_line("assistant", [{"type": "text", "text": CLEAN}], isSidechain=True),
+            transcript_line("assistant", [{"type": "text", "text": "Something is off in calc.py."}]),
+        )
+        runner = SequenceRunner(self.no_fence("Something is off in calc.py."), (0, cli_json(ONE, session_id=SID)))
+        v = self.review(runner)
+        self.assertEqual((v["verdict"], v["recovered_from"]), ("fail", "follow-up"))
+
+    def test_follow_up_resumes_the_same_session_read_only(self):
+        runner = SequenceRunner(self.no_fence(), (0, cli_json(CLEAN, session_id=SID)))
+        v = self.review(runner)
+        self.assertEqual((v["verdict"], v["source"], v["recovered_from"]), ("pass", "code_review", "follow-up"))
+        argv, cwd, timeout = runner.calls[1]
+        self.assertEqual(argv[argv.index("--resume") + 1], SID)
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "plan")
+        self.assertEqual(argv[argv.index("--disallowedTools") + 1], "Edit,Write,NotebookEdit")
+        self.assertIn("CODE_REVIEW_VERDICT_JSON", argv[argv.index("-p") + 1])
+        self.assertEqual(cwd, "/repo")
+        self.assertEqual(timeout, qa_gate.DEFAULT_FOLLOWUP_TIMEOUT_S)
+
+    def test_follow_up_that_still_has_no_fence_stays_inconclusive(self):
+        for second in ((0, cli_json("Still no block.", session_id=SID)),
+                       (1, cli_json("boom", is_error=True)),
+                       (0, cli_json("Failed to authenticate: expired", session_id=SID)),
+                       (0, "not json"),
+                       subprocess.TimeoutExpired("claude", 300)):
+            v = self.review(SequenceRunner(self.no_fence(), second))
+            self.assertEqual((v["verdict"], v["source"]), ("inconclusive", "none"), second)
+            self.assertIn("asked again", v["reason"])
+            self.assertFalse(qa_gate.is_pass(v))
+
+    def test_follow_up_can_be_switched_off(self):
+        with unittest.mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_QA_FENCE_FOLLOWUP": "0"}):
+            runner = SequenceRunner(self.no_fence())
+            v = self.review(runner)
+        self.assertEqual(v["verdict"], "inconclusive")
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_no_session_id_means_no_recovery(self):
+        runner = SequenceRunner((0, cli_json("Reviewed.")))
+        self.assertEqual(self.review(runner)["verdict"], "inconclusive")
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_unsafe_session_id_is_never_used_in_a_path_or_argv(self):
+        for sid in ("../../etc/passwd", "a/b", "..", ""):
+            runner = SequenceRunner((0, cli_json("Reviewed.", session_id=sid)))
+            self.assertEqual(self.review(runner)["verdict"], "inconclusive")
+            self.assertEqual(len(runner.calls), 1, sid)
+
+    def test_review_that_never_ran_is_not_asked_again(self):
+        for text in ("Failed to authenticate: this login reached its time limit and cannot be renewed.",
+                     "Authentication error \u00b7 Claude Code isn't signed in",
+                     "Not logged in \u00b7 Please run /login"):
+            runner = SequenceRunner((0, cli_json(text, session_id=SID, num_turns=0)))
+            v = self.review(runner)
+            self.assertEqual(v["verdict"], "inconclusive")
+            self.assertTrue(v["reason"].startswith("review never ran"), v["reason"])
+            self.assertEqual(len(runner.calls), 1)
+
+    def test_errored_review_is_not_asked_again(self):
+        runner = SequenceRunner((1, cli_json("crash", is_error=True, session_id=SID)))
+        self.assertEqual(self.review(runner)["verdict"], "fail")
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_fence_instruction_is_also_in_the_system_prompt(self):
+        runner = SequenceRunner((0, cli_json(CLEAN)))
+        self.review(runner)
+        argv = runner.calls[0][0]
+        self.assertIn("CODE_REVIEW_VERDICT_JSON", argv[argv.index("--append-system-prompt") + 1])
+
+
 if __name__ == "__main__":
     unittest.main()
 

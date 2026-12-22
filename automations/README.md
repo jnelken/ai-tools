@@ -311,7 +311,12 @@ sits between two worker passes, so its wait never runs inside an agent's command
    fetches the branch, requires its tip to equal `head_sha`, then runs `claude -p "/code-review low
    origin/<branch>"` headless in plan mode with `Edit,Write,NotebookEdit` disallowed. The review
    ends with a `CODE_REVIEW_VERDICT_JSON` fence. Zero findings, or nits only (`severity: "nit"`,
-   recorded but not blocking), is `pass`. Any other finding is `fail`.
+   recorded but not blocking), is `pass`. Any other finding is `fail`. When the final message has
+   no readable fence, the gate looks for one in the review's last turn in its transcript (an
+   earlier message, or a plan-mode tool call), then resumes the session once to ask for the fence
+   alone (`ADVANCE_ROADMAP_QA_FENCE_FOLLOWUP=0` skips that ask). A fence found either way is
+   marked `recovered_from` and judged like any other. The fence may sit on the line under its
+   label, be indented, or use `~~~`.
 3. **Finalize pass.** `qa-handoff.sh` reruns `worker.sh` with `mode: "finalize"` and the verdict in
    `qa`. On `pass` the worker confirms the branch is still at `head_sha`, then runs Step 7 (PR +
    merge), 7b, 7c and 8 and records `shipped`. On `fail` it posts the QA report to the ticket,
