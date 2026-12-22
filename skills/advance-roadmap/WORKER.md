@@ -411,7 +411,10 @@ do not re-implement or re-review. Work from the branch:
    `qa-report` marker from step 2, then outcome `blocked-branch-left`, with both SHAs in the summary.
    Go to Step 8.
 2. **Read the verdict.** Continue only if `qa.verdict` is exactly `pass` and `qa.source` is
-   `code_review`. Anything else (fail, any other value, or no `qa`) is a fail:
+   `code_review`. Anything else (fail, `inconclusive`, any other value, or no `qa`) does not merge.
+   `inconclusive` means the review returned no readable verdict: it says nothing about the code. In
+   the QA report, head it "QA inconclusive (not a code failure)" instead of saying QA failed, and
+   otherwise do the same:
    - Post the QA report on the Linear ticket: `qa.reason` plus each finding (file, line, summary),
      and that the branch is left for the next run to address. End it with
      `<!-- advance-roadmap:qa-report <branch> <qa.head_sha> -->` so the next run's orchestrator can

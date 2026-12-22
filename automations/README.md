@@ -311,7 +311,12 @@ sits between two worker passes, so its wait never runs inside an agent's command
    fetches the branch, requires its tip to equal `head_sha`, then runs `claude -p "/code-review low
    origin/<branch>"` headless in plan mode with `Edit,Write,NotebookEdit` disallowed. The review
    ends with a `CODE_REVIEW_VERDICT_JSON` fence. Zero findings, or nits only (`severity: "nit"`,
-   recorded but not blocking), is `pass`. Any other finding is `fail`.
+   recorded but not blocking), is `pass`. Any other finding is `fail`. When the final message has
+   no readable fence, the gate looks for one in the review's last turn in its transcript (an
+   earlier message, or a plan-mode tool call), then resumes the session once to ask for the fence
+   alone (`ADVANCE_ROADMAP_QA_FENCE_FOLLOWUP=0` skips that ask). A fence found either way is
+   marked `recovered_from` and judged like any other. The fence may sit on the line under its
+   label, be indented, or use `~~~`.
 3. **Finalize pass.** `qa-handoff.sh` reruns `worker.sh` with `mode: "finalize"` and the verdict in
    `qa`. On `pass` the worker confirms the branch is still at `head_sha`, then runs Step 7 (PR +
    merge), 7b, 7c and 8 and records `shipped`. On `fail` it posts the QA report to the ticket,
@@ -326,9 +331,11 @@ way. `ready-for-qa` never reaches the ledger: if finalize leaves no valid result
 records `blocked-branch-left` itself. Outcome tokens are the existing ones, so the dashboard needs
 no change.
 
-**Fail closed.** Anything other than an exact `pass` with `source: code_review` is a fail with
-`source: none`: a missing or malformed fence, a CLI error, a timeout, a limit banner, a gate crash,
-or a branch that moved off the reviewed SHA. Finalize also refuses to merge if Step 7 has to merge
+**Fail closed.** Only an exact `pass` with `source: code_review` merges. A CLI error, a timeout, a
+gate crash, or a branch that moved off the reviewed SHA is `fail` with
+`source: none`. A missing or malformed fence, an expired login or a usage limit is `inconclusive` with `source: none`: no judgement was
+reached, so it isn't a code failure. The verdict file keeps `review_diag` (session id, turn count,
+tail of the result) to show why. Finalize also refuses to merge if Step 7 has to merge
 the default branch into the reviewed code; the next run re-reviews.
 
 **Modes** (`ADVANCE_ROADMAP_QA`):
@@ -352,7 +359,7 @@ count toward the cap.
 
 **Where to look:**
 
-- Run log: `=== qa verdict=<pass|fail> source=<code_review|none> ===` and
+- Run log: `=== qa verdict=<pass|fail|inconclusive> source=<code_review|none> ===` and
   `=== qa finalize exit=… outcome=… ===`.
 - `$ROOT/qa/<stamp>.json`: the verdict (repo, branch, head_sha, linear_id, findings, reason).
 - `$ROOT/runs/<stamp>/`: `qa-verdict.json`, `qa-gate.log`, `worker-result-ready-for-qa.json`,

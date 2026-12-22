@@ -312,6 +312,11 @@ boost) and its newest comment with the `qa-report` marker names a branch that st
    merges it and files the remaining findings as follow-up tickets. Keep resuming until then; never
    turn repeated QA failures into a decision for Jake.
 
+A report headed **QA inconclusive** is different: the review returned no verdict, so there is nothing
+to fix. Resume the branch the same way, but say in `worker_brief` that no findings exist and the
+code must not be changed on the report's account; the worker verifies and hands off for a fresh
+review. It does not count toward the round cap.
+
 Finalize also posts a marked QA report when it refuses to merge a passed branch (the branch moved
 off the reviewed SHA, or Step 7 had to merge the default branch into it). Resume those the same way;
 the next pass gets a fresh review.
