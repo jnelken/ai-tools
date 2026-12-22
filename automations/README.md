@@ -327,10 +327,10 @@ records `blocked-branch-left` itself. Outcome tokens are the existing ones, so t
 no change.
 
 **Fail closed.** Only an exact `pass` with `source: code_review` merges. A CLI error, a timeout, a
-limit banner, a gate crash, or a branch that moved off the reviewed SHA is `fail` with
-`source: none`. A missing or malformed fence is `inconclusive` with `source: none`: no judgement was
+gate crash, or a branch that moved off the reviewed SHA is `fail` with
+`source: none`. A missing or malformed fence, an expired login or a usage limit is `inconclusive` with `source: none`: no judgement was
 reached, so it isn't a code failure. The verdict file keeps `review_diag` (session id, turn count,
-tail of the final message, `fence_in_transcript`) to show why. Finalize also refuses to merge if Step 7 has to merge
+tail of the result) to show why. Finalize also refuses to merge if Step 7 has to merge
 the default branch into the reviewed code; the next run re-reviews.
 
 **Modes** (`ADVANCE_ROADMAP_QA`):

@@ -137,7 +137,6 @@ class FallbackReviewTest(unittest.TestCase):
         self.assertFalse(qa_gate.is_pass(v))
         self.assertEqual(v["review_diag"]["result_tail"], "Reviewed, all good.")
         self.assertEqual(v["review_diag"]["num_turns"], 4)
-        self.assertIsNone(v["review_diag"]["fence_in_transcript"])
 
     def test_malformed_fence_is_inconclusive(self):
         for body in ("{not json", '{"findings": "none"}'):
@@ -145,17 +144,18 @@ class FallbackReviewTest(unittest.TestCase):
             self.assertEqual((v["verdict"], v["source"]), ("inconclusive", "none"))
             self.assertFalse(qa_gate.is_pass(v))
 
-    def test_diag_says_when_an_earlier_message_held_the_fence(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "proj" / "abc.jsonl"
-            path.parent.mkdir()
-            path.write_text("".join(json.dumps(
-                {"type": "assistant", "message": {"content": [{"type": "text", "text": t}]}}) + "\n"
-                for t in (CLEAN, "Done.")))
-            with unittest.mock.patch.dict(os.environ, {"ADVANCE_ROADMAP_CLAUDE_PROJECTS": tmp}):
-                v = self.review(FakeRunner(stdout=cli_json("Done.", session_id="abc")))
-        self.assertTrue(v["review_diag"]["fence_in_transcript"])
-        self.assertEqual(v["verdict"], "inconclusive")
+    def test_review_that_never_ran_says_so_whatever_the_exit_status(self):
+        for text in ("Failed to authenticate: this login reached its time limit and cannot be renewed.",
+                     "You've hit your 5-hour limit \u00b7 resets 2:30pm (America/New_York)"):
+            for rc, is_error in ((0, False), (1, True)):
+                stdout = cli_json(text, num_turns=0, is_error=is_error)
+                v = self.review(FakeRunner(rc=rc, stdout=stdout))
+                self.assertEqual((v["verdict"], v["source"]), ("inconclusive", "none"))
+                self.assertTrue(v["reason"].startswith("review never ran: " + text[:20]), v["reason"])
+
+    def test_zero_turn_review_with_a_fence_still_counts(self):
+        v = self.review(FakeRunner(stdout=cli_json("Fixed the Failed to authenticate path.\n\n" + CLEAN, num_turns=0)))
+        self.assertEqual((v["verdict"], v["source"]), ("pass", "code_review"))
 
     def test_timeout_fails_closed(self):
         v = self.review(FakeRunner(raises=subprocess.TimeoutExpired(cmd="claude", timeout=5)))
@@ -187,7 +187,7 @@ class FallbackReviewTest(unittest.TestCase):
         banner = "You've hit your session limit · resets 5pm"
         stdout = json.dumps({"type": "result", "is_error": True, "result": banner})
         v = self.review(FakeRunner(rc=1, stdout=stdout))
-        self.assertEqual((v["verdict"], v["source"]), ("fail", "none"))
+        self.assertEqual((v["verdict"], v["source"]), ("inconclusive", "none"))
         self.assertIn("limit", v["reason"])
 
     def test_argv_is_read_only_and_runs_in_the_repo(self):

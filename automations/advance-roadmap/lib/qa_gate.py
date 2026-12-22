@@ -15,14 +15,13 @@ findings (``severity: "nit"``) pass and are recorded; any other finding, or none
 severity, is ``fail``. The verdict is written to ``<root>/qa/<stamp>.json``, printed as JSON, and
 the exit status is 0 only for ``pass``.
 
-Fail closed. A CLI error, a timeout, a limit banner, a branch that moved off the reported SHA, or
-an outcome other than ``ready-for-qa`` give ``fail`` with ``source: none``. A review that returned
-no usable verdict (fence missing or malformed) gives ``inconclusive`` with ``source: none``: the
-review never reached a judgement, so it is not a code failure and does not count toward the round
+Fail closed. A CLI error, a timeout, a branch that moved off the reported SHA, or an outcome other
+than ``ready-for-qa`` give ``fail`` with ``source: none``. A review that returned no usable verdict
+(fence missing or malformed) or never ran (expired login, usage limit) gives ``inconclusive`` with
+``source: none``: it never reached a judgement, so it is not a code failure and does not count toward the round
 cap, but it never passes and never merges. A reader treats any verdict other than exactly ``pass``
-as not mergeable. An inconclusive verdict carries ``review_diag`` (session id, turn count, tail of
-the final message, and whether the session transcript holds a fence the final message lacks) so
-the cause of a missing fence can be read from the verdict itself.
+as not mergeable. An inconclusive verdict from a returned result carries ``review_diag`` (session
+id, turn count, tail of the result) so the cause can be read from the verdict itself.
 
     ADVANCE_ROADMAP_CLAUDE_REVIEW_MODEL   reviewer model (default claude-opus-5, as review.sh)
     ADVANCE_ROADMAP_REVIEW_EFFORT         reviewer effort (default low, as review.sh)
@@ -48,13 +47,17 @@ from pathlib import Path
 LIB_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(LIB_DIR))
 import usage  # noqa: E402  (its live_limit_banner is the one limit detector the advance-roadmap uses)
-import lastfence  # noqa: E402  (transcript reader, used only for diagnostics)
 
 FENCE_LABEL = "CODE_REVIEW_VERDICT_JSON"
 FENCE_RE = re.compile(r"^```" + FENCE_LABEL + r"[ \t]*\r?\n(.*?)^```[ \t]*$", re.M | re.S)
 DISALLOWED_TOOLS = "Edit,Write,NotebookEdit"
 DEFAULT_TIMEOUT_S = 1200
 DEFAULT_ROUND_CAP = 3
+# How the CLI says a slash command never ran. `claude -p` returns these as an ordinary result (the
+# command fails locally), so is_error and the exit code can't be relied on. Anchored to the start
+# so a review that merely mentions a limit or a login is not matched. Don't use num_turns instead:
+# /code-review output is local-command stdout, so a real review need not count a turn.
+NOT_RUN_RE = re.compile(r"\A\s*(Failed to authenticate\b|You['\u2019]ve hit your [^\n]{0,40}\blimit\b)", re.I)
 
 # Appended after the slash command on its own paragraph: /code-review does not define the fence,
 # and text placed before the slash command stops it from expanding.
@@ -92,26 +95,14 @@ def verdict_of(status: str, findings: list, reason: str, source: str, diag: dict
 
 
 def review_diag(parsed: dict, result_text: str) -> dict:
-    """Facts that tell why a review's final message held no verdict. Diagnostic only: never
-    changes the verdict. ``fence_in_transcript`` is true when an earlier assistant message of the
-    session holds a fence the final message lacks (a turn followed it)."""
-    sid = parsed.get("session_id") if isinstance(parsed.get("session_id"), str) else None
-    in_transcript = None
-    if sid and os.sep not in sid and sid != "..":
-        in_transcript = False
-        for path in Path(lastfence.projects_dir()).glob(f"*/{sid}.jsonl"):
-            in_transcript = any(FENCE_RE.search(m) for m in lastfence.assistant_messages(str(path)))
-            break
-        else:
-            in_transcript = None  # transcript not found; unknown
+    """What the review's result said, kept when it held no verdict. Never changes the verdict."""
     return {
-        "session_id": sid,
+        "session_id": parsed.get("session_id"),
         "subtype": parsed.get("subtype"),
         "stop_reason": parsed.get("stop_reason"),
         "num_turns": parsed.get("num_turns"),
         "result_chars": len(result_text),
         "result_tail": result_text[-600:],
-        "fence_in_transcript": in_transcript,
     }
 
 
@@ -194,10 +185,14 @@ def run_fallback_review(repo_dir: str, target: str, *, runner=None, timeout_s: f
         return verdict_of("fail", [], f"fallback review printed no JSON result (exit {rc})", "none")
     result_text = parsed.get("result") if isinstance(parsed.get("result"), str) else ""
 
+    if NOT_RUN_RE.match(result_text) and not FENCE_RE.search(result_text):
+        return verdict_of("inconclusive", [], f"review never ran: {' '.join(result_text.split())[:160]}",
+                          "none", review_diag(parsed, result_text))
+
     banner = usage.live_limit_banner(transcript=stdout, exit_code=rc, final_answer=result_text,
                                      provider_result=parsed)
     if banner:
-        return verdict_of("fail", [], f"claude at its limit: {' '.join(banner.split())[:160]}", "none")
+        return verdict_of("inconclusive", [], f"claude at its limit: {' '.join(banner.split())[:160]}", "none")
     if parsed.get("is_error") or rc != 0:
         return verdict_of("fail", [], f"fallback review errored (exit {rc}, is_error={bool(parsed.get('is_error'))})", "none")
 
