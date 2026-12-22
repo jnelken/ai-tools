@@ -308,7 +308,7 @@ class Supervisor:
                 self.quota_until = time.time() + QUOTA_PAUSE_MIN * 60
             if outcome in ERRORS:
                 self.consecutive_errors += 1
-            elif outcome not in QUOTA | {"skipped-superset", "skipped-lock"}:
+            elif outcome not in QUOTA | {"skipped-superset", "skipped-claimed", "skipped-lock"}:
                 self.consecutive_errors = 0
 
     def can_dispatch(self, now):

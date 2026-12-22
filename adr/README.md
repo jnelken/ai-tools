@@ -15,3 +15,4 @@ Accepted decisions explain intent, alternatives, and consequences. Operational i
 | [0009: Weekly session scorecard](0009-weekly-session-scorecard.md) | Accepted | 2026-12-16 |
 | [0010: Guard Claude subscription usage on work Macs](0010-work-machine-claude-weekly-guard.md) | Accepted | 2026-12-17 |
 | [0011: Memory-aware fan-out placement](0011-memory-aware-fan-out-placement.md) | Accepted | 2026-12-17 |
+| [0012: Cross-machine advance-roadmap claims on GitHub](0012-cross-machine-roadmap-claims.md) | Accepted | 2026-12-22 |

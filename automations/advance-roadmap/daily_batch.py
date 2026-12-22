@@ -31,6 +31,7 @@ import supervisor as shared
 
 sys.path.insert(0, str(shared.HERE / "lib"))
 import procrun  # noqa: E402
+import claims  # noqa: E402
 import usage  # noqa: E402
 import workqueue  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
@@ -58,6 +59,17 @@ OUT_STATES = ("over", "limited")
 # a no-work result, whose verdict is worth keeping even when no worker can run today.
 WORK_ACTIONS = {"dispatch_worker", "resume_worker"}
 SHIPPED = {"shipped", "shipped-deploy-failed"}
+# Two-scheduler pilot (ADR 0012): with claims on, each machine releases at most this many work items a
+# day, one at a time. 0 lifts the cap once the pilot has proven out (quota then decides).
+CLAIMS_DAILY_CAP = int(os.environ.get("ADVANCE_ROADMAP_CLAIMS_DAILY_CAP", "1"))
+
+
+def claims_released_key(day=None):
+    return "claims_released:" + (day or datetime.now().date().isoformat())
+
+
+def claims_cap_reached(store):
+    return CLAIMS_DAILY_CAP > 0 and int(store.get(claims_released_key(), 0) or 0) >= CLAIMS_DAILY_CAP
 # A repo's threads are all still somewhere in these: its cleanup waits until none is.
 ACTIVE = {"queued", "planning", "ready", "running", "canceling"}
 FOLLOWUP_TIMEOUT_S = float(os.environ.get("ADVANCE_ROADMAP_FOLLOWUP_TIMEOUT_S", str(4 * 3600)))
@@ -1094,6 +1106,21 @@ class Batch:
             store.set('incremental_starvation', record)
             self.state['starvation'] = record
 
+    def defer_claimed(self):
+        """Skip repos another machine holds a live claim on; their work waits for the claim (ADR 0012)."""
+        code = shared.code_dir()
+        for item in self.state['queue']:
+            if item['status'] != 'queued':
+                continue
+            try:
+                holder = claims.holder_elsewhere(Path(code) / item['repo'])
+            except (claims.ClaimError, subprocess.TimeoutExpired) as error:
+                shared.log(f'could not read the claim for {item["repo"]}: {error}')
+                continue
+            if holder:
+                item.update(status='deferred', claimed_by=holder.get('host'),
+                            reason=f'claimed by {holder.get("host")} for {holder.get("item")}')
+
     def run(self, streaming=False, summary=True):
         self.streaming = streaming
         self.summary_enabled = summary
@@ -1113,6 +1140,18 @@ class Batch:
                 if hold and item['status'] == 'queued':
                     item.update(status='deferred', reason=hold['reason'], waiting_state=hold['state'],
                                 not_before=hold['not_before'])
+            if claims.enabled():
+                cap_reached = claims_cap_reached(store)
+        if claims.enabled():
+            if cap_reached:
+                for item in self.state['queue']:
+                    if item['status'] == 'queued':
+                        item.update(status='deferred', reason='this machine already took its pilot item today')
+                self.state.update(phase='done', skipped_reason='claims pilot cap reached for today')
+                self.write()
+                shared.log('claims pilot: this machine already took its item today; no batch work')
+                return 0
+            self.defer_claimed()
         for item in self.state["queue"]:
             item["verdict_check"] = repo_priority(item["repo"], self.directory / "linear-snapshot.json")
         self.state["queue"].sort(key=lambda i: i["verdict_check"]["priority"])
@@ -1305,6 +1344,12 @@ class Batch:
                         item['budget_hold'] = 'job override requires fresh provider usage'
                         held.append(item)
                         continue
+                    if claims.enabled() and item.get("action") in WORK_ACTIONS:
+                        with workqueue.Store(ROOT) as store:
+                            if claims_cap_reached(store):
+                                self.cancel(item, "claims pilot: this machine already took its item today; "
+                                                  "saved plan waits for the next day")
+                                continue
                     allocation = self.budget.choose(item=item)
                     if allocation is None:
                         reason = "worker plus required review no longer fits shared headroom; saved plan waits for the next scheduled batch"
@@ -1316,6 +1361,10 @@ class Batch:
                     (run / "batch-release").touch()
                     item.pop("budget_hold", None)
                     item.update(status="running", released_at=time.time())
+                    if claims.enabled() and item.get("action") in WORK_ACTIONS:
+                        with workqueue.Store(ROOT) as store:
+                            store.set(claims_released_key(),
+                                      int(store.get(claims_released_key(), 0) or 0) + 1)
                     shared.log(f'released {item["repo"]} thread {item["thread"]} {item.get("linear_id") or ""}')
                 if held and not any(i["status"] in {"running", "canceling"} for i in self.state["queue"]):
                     # Running jobs can free headroom: wait for their completion.
@@ -1435,6 +1484,9 @@ def main():
     marker = Path.home() / "dotfiles/bin/is-personal-machine"
     if marker.exists() and subprocess.run([str(marker)]).returncode == 1:
         return 0
+    if claims.enabled():
+        # One item at a time per machine while claims are on (ADR 0012).
+        args.lanes, args.threads = 1, 1
     code = shared.code_dir()
     if not code:
         return 0

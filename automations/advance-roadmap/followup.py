@@ -118,7 +118,7 @@ def repo_path(repo):
 
 
 NO_WORK_OUTCOMES = {"blocked-no-item", "nothing-qualified", "skipped-unchanged", "skipped-backoff",
-                    "skipped-quota", "skipped-superset"}
+                    "skipped-quota", "skipped-superset", "skipped-claimed"}
 
 
 def children_ran_worker(stamps):

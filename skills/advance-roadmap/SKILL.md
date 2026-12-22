@@ -27,6 +27,12 @@ passes. That's the only output Superset's Production Run leaderboard credits —
 and its plan kept for the next run. Merged workspaces are deleted by the next run, once Superset
 has recorded the merge (`lib/workspaces.py`). Why and how: [`../../docs/plans/production-run.md`](../../docs/plans/production-run.md).
 
+**More than one machine: claims on GitHub.** With `ADVANCE_ROADMAP_CLAIMS=1`, each personal machine
+runs its own scheduler and they share only one claim per repo, the ref `refs/roadmap/claim` on GitHub
+(`lib/claims.py`). A repo another machine holds is skipped (`skipped-claimed`, plan kept); a claim with no
+heartbeat for 48 hours may be taken over. During the pilot each machine takes one item a day
+(`ADVANCE_ROADMAP_CLAIMS_DAILY_CAP`). Off by default. Why: [ADR 0012](../../adr/0012-cross-machine-roadmap-claims.md).
+
 **Every item gets cross-provider review before merge.** Claude reviews Codex work, Codex reviews
 Claude work, and Cursor work goes to Codex, then Claude. Cursor builds but never reviews. If no
 other provider is available, stop before merging; record the review and verdict in `runs.jsonl`.
