@@ -1,7 +1,12 @@
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { Tokenizer } from '@huggingface/tokenizers';
-import { STATE_TOKEN_BUDGET } from './constants.mjs';
+import {
+  LAYA_MODEL_REPO,
+  LAYA_MODEL_REVISION,
+  STATE_TOKEN_BUDGET,
+} from './constants.mjs';
 import { difficultyQuestions } from './questions.mjs';
 
 const HEAD_MAX_LEN = 192;
@@ -103,6 +108,25 @@ export function packedStateFitsWindow({
     if (stateIds.length > room) return false;
   }
   return true;
+}
+
+export function defaultLayaCacheDir() {
+  return (
+    process.env.LAYA_CACHE ??
+    path.join(process.env.XDG_CACHE_HOME ?? path.join(homedir(), '.cache'), 'receptron-laya')
+  );
+}
+
+export function resolveLayaModelDir({
+  modelDir = process.env.LAYA_MODEL_DIR,
+  cacheDir = defaultLayaCacheDir(),
+} = {}) {
+  if (modelDir) return modelDir;
+  return path.join(
+    cacheDir,
+    LAYA_MODEL_REPO.replace('/', '--'),
+    LAYA_MODEL_REVISION,
+  );
 }
 
 export async function loadLayaTokenizer(modelDir) {

@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
+import { access } from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
+import { LAYA_MODEL_REPO, LAYA_MODEL_REVISION } from '../src/constants.mjs';
 import { FIXTURES } from '../src/fixtures.mjs';
 import { packState, packedCharCount, packedCharBudget } from '../src/pack-state.mjs';
 import {
   loadLayaTokenizer,
   packedStateFitsLaya,
   packedStateFitsWindow,
+  resolveLayaModelDir,
 } from '../src/token-fit.mjs';
 
-const MODEL_DIR =
-  '/Users/jake/.cache/receptron-laya/receptron--laya-onnx/d42786bdff8a7550316339c5fbf8f46caa83ea1b';
+const MODEL_DIR = resolveLayaModelDir();
 
 const FAKE_IDS = { cls: 1, sep: 2, mask: 3, pad: 0, maskTok: '[MASK]' };
 
@@ -42,7 +45,28 @@ test('packedStateFitsLaya cannot confirm fit without a tokenizer', async () => {
   assert.equal(await packedStateFitsLaya('/no/such/laya-bundle', packState(FIXTURES[0])), false);
 });
 
-test('packedStateFitsLaya accepts every labeled fixture', async () => {
+test('resolveLayaModelDir follows an explicit cache directory', () => {
+  assert.equal(
+    resolveLayaModelDir({ cacheDir: '/tmp/laya-cache-test', modelDir: '' }),
+    path.join(
+      '/tmp/laya-cache-test',
+      LAYA_MODEL_REPO.replace('/', '--'),
+      LAYA_MODEL_REVISION,
+    ),
+  );
+  assert.equal(
+    resolveLayaModelDir({ modelDir: '/tmp/custom-laya-bundle' }),
+    '/tmp/custom-laya-bundle',
+  );
+});
+
+test('packedStateFitsLaya accepts every labeled fixture', async (t) => {
+  try {
+    await access(path.join(MODEL_DIR, 'tokenizer/tokenizer.json'));
+  } catch {
+    t.skip(`Laya tokenizer not cached at ${MODEL_DIR}`);
+    return;
+  }
   const { encode, ids } = await loadLayaTokenizer(MODEL_DIR);
   for (const fixture of FIXTURES) {
     const state = packState(fixture);
