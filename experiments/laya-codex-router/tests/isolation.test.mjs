@@ -63,7 +63,7 @@ test('eval and live Laya routes pass promptFits into routeTurn', async () => {
   const judgeSrc = await readFile(path.join(srcDir, 'load-laya.mjs'), 'utf8');
   assert.match(evalSrc, /promptFits:\s*judged\.promptFits/);
   assert.match(layaSrc, /promptFits:\s*judged\.promptFits/);
-  assert.match(judgeSrc, /currentPromptFits\(/);
+  assert.match(judgeSrc, /packedStateFitsLaya\(/);
 });
 
 test('eval reads cache entries only through the identity key', async () => {

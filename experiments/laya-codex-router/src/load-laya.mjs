@@ -6,8 +6,9 @@ import {
   LAYA_PACKAGE_VERSION,
 } from './constants.mjs';
 import { difficultyQuestions } from './questions.mjs';
-import { currentPromptFits, packState } from './pack-state.mjs';
+import { packState } from './pack-state.mjs';
 import { parseLayaAnswers } from './router.mjs';
+import { packedStateFitsLaya } from './token-fit.mjs';
 
 function errorMessage(error) {
   if (error instanceof Error) return error.message;
@@ -52,7 +53,8 @@ export async function loadPinnedLaya() {
 
 export async function judgeFixture(laya, fixture) {
   const started = Date.now();
-  const promptFits = currentPromptFits(fixture);
+  const state = packState(fixture);
+  const promptFits = await packedStateFitsLaya(laya?.modelDir, state);
   if (!promptFits) {
     return {
       ok: false,
@@ -63,7 +65,6 @@ export async function judgeFixture(laya, fixture) {
       promptFits: false,
     };
   }
-  const state = packState(fixture);
   try {
     const result = await laya.systemOne(state, difficultyQuestions());
     const parsed = parseLayaAnswers(result);
