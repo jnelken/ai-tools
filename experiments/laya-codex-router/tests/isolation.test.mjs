@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { cacheKey, legacyCacheKey } from '../src/cache-key.mjs';
+import { FIXTURES } from '../src/fixtures.mjs';
+import { scoreSolution } from '../src/score.mjs';
+
+const srcDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+
+test('only the score worker imports the in-process evaluator', async () => {
+  const files = (await readdir(srcDir)).filter((name) => name.endsWith('.mjs'));
+  for (const name of files) {
+    const text = await readFile(path.join(srcDir, name), 'utf8');
+    if (name === 'score-worker.mjs' || name === 'score-eval.mjs') continue;
+    assert.equal(
+      text.includes("from './score-eval.mjs'") || text.includes('from "./score-eval.mjs"'),
+      false,
+      `${name} must not import score-eval.mjs`,
+    );
+    assert.equal(text.includes("from 'node:vm'") || text.includes('from "node:vm"'), false, `${name} must not import vm`);
+  }
+});
+
+test('scoreSolution is the scoring entry point used by evaluation', async () => {
+  const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
+  assert.match(evalSrc, /scoreSolution\(/);
+  assert.equal(evalSrc.includes('score-eval.mjs'), false);
+});
+
+test('scoreSolution does not expose host console to model code', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
+  const result = await scoreSolution(
+    'function reverseString(s) { console.log(process.env); return s.split("").reverse().join(""); }',
+    fixture,
+  );
+  assert.equal(result.pass, false);
+});
+
+test('cache keys change when the prompt or model config changes', () => {
+  const fixture = FIXTURES[0];
+  const first = cacheKey(fixture, 'cheap');
+  const changed = cacheKey({ ...fixture, prompt: `${fixture.prompt} extra` }, 'cheap');
+  assert.notEqual(first, changed);
+  assert.notEqual(first, cacheKey(fixture, 'capable'));
+  assert.equal(legacyCacheKey(fixture, 'cheap'), `${fixture.id}:cheap`);
+});

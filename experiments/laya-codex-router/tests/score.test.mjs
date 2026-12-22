@@ -7,26 +7,37 @@ test('extractCode reads a fenced block', () => {
   assert.equal(extractCode('```js\nfunction x() { return 1; }\n```'), 'function x() { return 1; }');
 });
 
-test('scoreSolution accepts a correct reverseString', () => {
+test('scoreSolution accepts a correct reverseString', async () => {
   const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
-  const result = scoreSolution(
+  const result = await scoreSolution(
     'function reverseString(s) { return s.split("").reverse().join(""); }',
     fixture,
   );
   assert.equal(result.pass, true);
 });
 
-test('scoreSolution fails a wrong reverseString', () => {
+test('scoreSolution fails a wrong reverseString', async () => {
   const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
-  const result = scoreSolution('function reverseString(s) { return s; }', fixture);
+  const result = await scoreSolution('function reverseString(s) { return s; }', fixture);
   assert.equal(result.pass, false);
 });
 
-test('extractCode drops trailing status text after the function', () => {
+test('extractCode drops trailing status text after the function', async () => {
   const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
-  const result = scoreSolution(
+  const result = await scoreSolution(
     'function reverseString(s) { return s.split("").reverse().join(""); }\n🏁 Done',
     fixture,
   );
   assert.equal(result.pass, true);
+});
+
+test('scoreSolution times out a function that never returns', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
+  const result = await scoreSolution(
+    'function reverseString(s) { while (true) {} }',
+    fixture,
+    2500,
+  );
+  assert.equal(result.pass, false);
+  assert.ok(result.error === 'score_timeout' || /timed out|Script execution timed out/i.test(result.error ?? ''));
 });

@@ -1,0 +1,74 @@
+import vm from 'node:vm';
+import { extractCode } from './extract-code.mjs';
+
+function valuesEqual(actual, expected) {
+  return JSON.stringify(actual) === JSON.stringify(expected);
+}
+
+const LOAD_TIMEOUT_MS = 1000;
+const CALL_TIMEOUT_MS = 1000;
+
+/**
+ * In-process scorer. Only `score-worker.mjs` may import this module.
+ * Model code runs with no host objects: no console, process, require, or fetch.
+ */
+export function evaluateSolution(source, fixture) {
+  const code = extractCode(source);
+  if (!code) {
+    return { pass: false, error: 'empty_output', failed: fixture.tests.length };
+  }
+
+  const context = {
+    module: { exports: {} },
+    exports: {},
+  };
+  vm.createContext(context);
+
+  try {
+    vm.runInContext(
+      `${code}\n;this.__exported = typeof ${fixture.exportName} === 'function' ? ${fixture.exportName} : (module.exports.${fixture.exportName} || module.exports);`,
+      context,
+      { timeout: LOAD_TIMEOUT_MS },
+    );
+  } catch (error) {
+    return {
+      pass: false,
+      error: error instanceof Error ? error.message : String(error),
+      failed: fixture.tests.length,
+    };
+  }
+
+  if (typeof context.__exported !== 'function') {
+    return { pass: false, error: 'missing_export', failed: fixture.tests.length };
+  }
+
+  let failed = 0;
+  const failures = [];
+  for (const test of fixture.tests) {
+    try {
+      context.__args = test.args;
+      vm.runInContext('this.__actual = this.__exported(...this.__args);', context, {
+        timeout: CALL_TIMEOUT_MS,
+      });
+      const actual = context.__actual;
+      if (!valuesEqual(actual, test.expected)) {
+        failed += 1;
+        failures.push({ args: test.args, expected: test.expected, actual });
+      }
+    } catch (error) {
+      failed += 1;
+      failures.push({
+        args: test.args,
+        expected: test.expected,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  return {
+    pass: failed === 0,
+    error: failed === 0 ? null : 'test_mismatch',
+    failed,
+    failures,
+  };
+}

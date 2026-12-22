@@ -1,102 +1,89 @@
-import vm from 'node:vm';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { extractCode } from './extract-code.mjs';
 
-const FENCE = /```(?:javascript|js|mjs)?\s*([\s\S]*?)```/i;
+export { extractCode };
 
-function sliceBalancedFunction(source) {
-  const start = source.search(/function\s+[A-Za-z_$]/);
-  if (start < 0) return source.trim();
-  const open = source.indexOf('{', start);
-  if (open < 0) return source.slice(start).trim();
-
-  let depth = 0;
-  let quote = null;
-  for (let i = open; i < source.length; i += 1) {
-    const ch = source[i];
-    const prev = source[i - 1];
-    if (quote) {
-      if (ch === quote && prev !== '\\') quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      quote = ch;
-      continue;
-    }
-    if (ch === '{') depth += 1;
-    if (ch === '}') {
-      depth -= 1;
-      if (depth === 0) return source.slice(start, i + 1).trim();
-    }
-  }
-  return source.slice(start).trim();
-}
-
-export function extractCode(text) {
-  const raw = String(text ?? '');
-  const match = raw.match(FENCE);
-  return sliceBalancedFunction(match ? match[1] : raw);
-}
-
-function valuesEqual(actual, expected) {
-  return JSON.stringify(actual) === JSON.stringify(expected);
-}
+const here = path.dirname(fileURLToPath(import.meta.url));
+const experimentRoot = path.join(here, '..');
+const WORKER = path.join(here, 'score-worker.mjs');
+const SCORE_TIMEOUT_MS = 4000;
 
 /**
- * Run extracted source against fixture tests. The source must define
- * `fixture.exportName`. Failures are scored, never thrown to the caller.
+ * Invariant: model-generated code is executed only in the permission-restricted
+ * worker. Owner: `scoreSolution()`. Callers must not import `score-eval.mjs`.
  */
-export function scoreSolution(source, fixture) {
-  const code = extractCode(source);
-  if (!code) {
-    return { pass: false, error: 'empty_output', failed: fixture.tests.length };
-  }
+export function scoreSolution(source, fixture, timeoutMs = SCORE_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--permission',
+        `--allow-fs-read=${experimentRoot}`,
+        WORKER,
+      ],
+      {
+        cwd: experimentRoot,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { PATH: process.env.PATH ?? '' },
+      },
+    );
 
-  const context = {
-    module: { exports: {} },
-    exports: {},
-    console,
-  };
-  vm.createContext(context);
-
-  try {
-    vm.runInContext(`${code}\n;this.__exported = typeof ${fixture.exportName} === 'function' ? ${fixture.exportName} : (module.exports.${fixture.exportName} || module.exports);`, context, {
-      timeout: 1000,
-    });
-  } catch (error) {
-    return {
-      pass: false,
-      error: error instanceof Error ? error.message : String(error),
-      failed: fixture.tests.length,
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
     };
-  }
 
-  const fn = context.__exported;
-  if (typeof fn !== 'function') {
-    return { pass: false, error: 'missing_export', failed: fixture.tests.length };
-  }
-
-  let failed = 0;
-  const failures = [];
-  for (const test of fixture.tests) {
-    try {
-      const actual = fn(...test.args);
-      if (!valuesEqual(actual, test.expected)) {
-        failed += 1;
-        failures.push({ args: test.args, expected: test.expected, actual });
-      }
-    } catch (error) {
-      failed += 1;
-      failures.push({
-        args: test.args,
-        expected: test.expected,
-        error: error instanceof Error ? error.message : String(error),
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish({
+        pass: false,
+        error: 'score_timeout',
+        failed: fixture.tests.length,
       });
-    }
-  }
+    }, timeoutMs);
 
-  return {
-    pass: failed === 0,
-    error: failed === 0 ? null : 'test_mismatch',
-    failed,
-    failures,
-  };
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      finish({
+        pass: false,
+        error: error instanceof Error ? error.message : String(error),
+        failed: fixture.tests.length,
+      });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      if (code !== 0) {
+        finish({
+          pass: false,
+          error: stderr.trim() || `score_worker_exit_${code}`,
+          failed: fixture.tests.length,
+        });
+        return;
+      }
+      try {
+        finish(JSON.parse(stdout));
+      } catch {
+        finish({
+          pass: false,
+          error: 'score_worker_invalid_json',
+          failed: fixture.tests.length,
+        });
+      }
+    });
+
+    child.stdin.end(JSON.stringify({ source, fixture }));
+  });
 }

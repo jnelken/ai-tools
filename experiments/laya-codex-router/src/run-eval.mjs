@@ -7,6 +7,7 @@ import { FIXTURES } from './fixtures.mjs';
 import { judgeFixture, loadPinnedLaya } from './load-laya.mjs';
 import { addTurn, emptyTotals, quality, roundMoney } from './metrics.mjs';
 import { routeTurn } from './router.mjs';
+import { cacheKey, legacyCacheKey } from './cache-key.mjs';
 import { scoreSolution } from './score.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -21,14 +22,22 @@ async function readCache() {
   }
 }
 
-function scoredTurn(turn, fixture) {
-  const scored = scoreSolution(turn.text, fixture);
+async function scoredTurn(turn, fixture) {
+  const scored = await scoreSolution(turn.text, fixture);
   return {
     ...turn,
     costUsd: costUsd(turn.model, turn.usage),
     pass: scored.pass,
     scoreError: scored.error,
   };
+}
+
+function readCachedTurn(cache, fixture, kind) {
+  return cache[cacheKey(fixture, kind)] ?? cache[legacyCacheKey(fixture, kind)] ?? null;
+}
+
+function writeCachedTurn(cache, fixture, kind, turn) {
+  cache[cacheKey(fixture, kind)] = turn;
 }
 
 await mkdir(resultsDir, { recursive: true });
@@ -46,20 +55,20 @@ for (const fixture of FIXTURES) {
     parsed: judged.parsed,
   });
 
-  const cheapKey = `${fixture.id}:cheap`;
-  const capableKey = `${fixture.id}:capable`;
-  if (!cache[cheapKey]) {
-    cache[cheapKey] = await runCodexTurn('cheap', fixture);
+  let cheap = readCachedTurn(cache, fixture, 'cheap');
+  let capable = readCachedTurn(cache, fixture, 'capable');
+  if (!cheap) {
+    cheap = await runCodexTurn('cheap', fixture);
   }
-  if (!cache[capableKey]) {
-    cache[capableKey] = await runCodexTurn('capable', fixture);
+  if (!capable) {
+    capable = await runCodexTurn('capable', fixture);
   }
-  cache[cheapKey] = scoredTurn(cache[cheapKey], fixture);
-  cache[capableKey] = scoredTurn(cache[capableKey], fixture);
+  cheap = await scoredTurn(cheap, fixture);
+  capable = await scoredTurn(capable, fixture);
+  writeCachedTurn(cache, fixture, 'cheap', cheap);
+  writeCachedTurn(cache, fixture, 'capable', capable);
   await writeFile(cachePath, `${JSON.stringify(cache, null, 2)}\n`);
 
-  const cheap = cache[cheapKey];
-  const capable = cache[capableKey];
   const first = route.model === 'cheap' ? cheap : capable;
   let retry = null;
   if (route.model === 'cheap' && !cheap.pass) {
