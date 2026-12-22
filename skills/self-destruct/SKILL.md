@@ -103,3 +103,6 @@ workspace is gone from `superset workspaces list --host "$HOST"`. Only then keep
 current terminal open and print the artwork (see Artwork). With no child to reap, print it
 once close-out is clean. While a child is still blocked, report the blocker instead of
 printing the artwork.
+
+If a close was submitted but cannot be confirmed, report that once and add no `.in-progress/`
+reminder to check it later: a submitted close needs no follow-up (Jake, 2026-12-22).
