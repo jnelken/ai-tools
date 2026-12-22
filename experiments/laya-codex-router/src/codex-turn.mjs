@@ -56,7 +56,7 @@ export function modelConfig(kind) {
   return { model: CAPABLE_MODEL, effort: CAPABLE_EFFORT };
 }
 
-export async function runCodexTurn(kind, fixture) {
+export async function runCodexTurn(kind, fixture, overrides = {}) {
   const { model, effort } = modelConfig(kind);
   const workdir = await mkdtemp(path.join(os.tmpdir(), 'laya-codex-turn-'));
   const promptPath = path.join(workdir, 'prompt.txt');
@@ -74,29 +74,40 @@ export async function runCodexTurn(kind, fixture) {
       model,
       effort,
       prompt,
+      ...overrides,
     });
     const parsed = parseCodexJsonl(result.stdout);
+    const failed = result.timedOut === true || result.exitCode !== 0;
     return {
       kind,
       model,
       effort,
       latencyMs: Date.now() - started,
-      exitCode: result.exitCode,
+      exitCode: failed ? result.exitCode || 1 : 0,
       text: parsed.text,
       usage: parsed.usage,
       costUsd: costUsd(model, parsed.usage),
-      error: result.exitCode === 0 ? null : result.stderr.slice(-500),
+      error: failed ? (result.stderr || 'codex_timeout').slice(-500) : null,
     };
   } finally {
     await rm(workdir, { recursive: true, force: true });
   }
 }
 
-function spawnCodex({ cwd, model, effort, prompt }) {
+function spawnCodex({
+  cwd,
+  model,
+  effort,
+  prompt,
+  command = 'codex',
+  args,
+  timeoutMs = CODEX_TIMEOUT_MS,
+  hardKillMs = CODEX_HARD_KILL_MS,
+}) {
   return new Promise((resolve) => {
     const child = spawn(
-      'codex',
-      [
+      command,
+      args ?? [
         'exec',
         '--ephemeral',
         '--skip-git-repo-check',
@@ -120,15 +131,17 @@ function spawnCodex({ cwd, model, effort, prompt }) {
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let timedOut = false;
     let killTimer = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       if (killTimer) clearTimeout(killTimer);
-      resolve(result);
+      resolve({ ...result, timedOut });
     };
     const timer = setTimeout(() => {
+      timedOut = true;
       try {
         child.kill('SIGTERM');
       } catch {
@@ -145,8 +158,8 @@ function spawnCodex({ cwd, model, effort, prompt }) {
           stdout,
           stderr: stderr || 'codex_timeout',
         });
-      }, CODEX_HARD_KILL_MS);
-    }, CODEX_TIMEOUT_MS);
+      }, hardKillMs);
+    }, timeoutMs);
 
     child.stdout?.on('data', (chunk) => {
       stdout += chunk;
@@ -162,7 +175,11 @@ function spawnCodex({ cwd, model, effort, prompt }) {
       });
     });
     child.on('close', (exitCode) => {
-      finish({ exitCode: exitCode ?? 1, stdout, stderr });
+      finish({
+        exitCode: timedOut ? 1 : (exitCode ?? 1),
+        stdout,
+        stderr: timedOut ? stderr || 'codex_timeout' : stderr,
+      });
     });
   });
 }

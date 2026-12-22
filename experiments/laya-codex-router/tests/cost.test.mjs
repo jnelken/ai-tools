@@ -25,3 +25,17 @@ test('runCodexTurn returns a failed turn when codex cannot spawn', async () => {
     process.env.PATH = originalPath;
   }
 });
+
+test('runCodexTurn fails a turn that exits 0 after the timeout SIGTERM', async () => {
+  const turn = await runCodexTurn('cheap', FIXTURES[0], {
+    command: process.execPath,
+    args: [
+      '-e',
+      'process.on("SIGTERM", () => process.exit(0)); setInterval(() => {}, 1000);',
+    ],
+    timeoutMs: 150,
+    hardKillMs: 150,
+  });
+  assert.notEqual(turn.exitCode, 0);
+  assert.ok(turn.error);
+});

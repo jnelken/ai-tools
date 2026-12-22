@@ -68,13 +68,6 @@ test('eval reads cache entries only through the identity key', async () => {
   assert.equal(evalSrc.includes('`${fixture.id}:${kind}`'), false);
 });
 
-test('Codex turns hard-kill after the timeout', async () => {
-  const src = await readFile(path.join(srcDir, 'codex-turn.mjs'), 'utf8');
-  assert.match(src, /SIGTERM/);
-  assert.match(src, /SIGKILL/);
-  assert.match(src, /CODEX_HARD_KILL_MS/);
-});
-
 test('cache keys change when the prompt or model config changes', () => {
   const fixture = FIXTURES[0];
   const first = cacheKey(fixture, 'cheap');
