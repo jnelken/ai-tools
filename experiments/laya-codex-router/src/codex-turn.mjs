@@ -1,0 +1,136 @@
+import { spawn } from 'node:child_process';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  CAPABLE_EFFORT,
+  CAPABLE_MODEL,
+  CHEAP_EFFORT,
+  CHEAP_MODEL,
+  CODEX_TIMEOUT_MS,
+  PRICE_PER_MILLION,
+} from './constants.mjs';
+
+export function costUsd(model, usage) {
+  const price = PRICE_PER_MILLION[model];
+  if (!price || !usage) return null;
+  const cached = usage.cached_input_tokens ?? 0;
+  const input = Math.max(0, (usage.input_tokens ?? 0) - cached);
+  // Codex `output_tokens` already includes reasoning tokens.
+  const output = usage.output_tokens ?? 0;
+  return (
+    (input * price.input + cached * price.cachedInput + output * price.output) /
+    1_000_000
+  );
+}
+
+function parseCodexJsonl(stdout) {
+  const lines = stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  let text = '';
+  let usage = null;
+  for (const line of lines) {
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (event?.type === 'item.completed' && event.item?.type === 'agent_message') {
+      text = event.item.text ?? text;
+    }
+    if (event?.type === 'turn.completed' && event.usage) {
+      usage = event.usage;
+    }
+  }
+  return { text, usage };
+}
+
+export function modelConfig(kind) {
+  if (kind === 'cheap') {
+    return { model: CHEAP_MODEL, effort: CHEAP_EFFORT };
+  }
+  return { model: CAPABLE_MODEL, effort: CAPABLE_EFFORT };
+}
+
+export async function runCodexTurn(kind, fixture) {
+  const { model, effort } = modelConfig(kind);
+  const workdir = await mkdtemp(path.join(os.tmpdir(), 'laya-codex-turn-'));
+  const promptPath = path.join(workdir, 'prompt.txt');
+  const prompt = [
+    'You are solving one isolated coding exercise.',
+    'Do not read or write the repository. Do not run shell commands.',
+    fixture.prompt,
+  ].join('\n\n');
+  await writeFile(promptPath, prompt, 'utf8');
+
+  const started = Date.now();
+  try {
+    const result = await spawnCodex({
+      cwd: workdir,
+      model,
+      effort,
+      prompt,
+    });
+    const parsed = parseCodexJsonl(result.stdout);
+    return {
+      kind,
+      model,
+      effort,
+      latencyMs: Date.now() - started,
+      exitCode: result.exitCode,
+      text: parsed.text,
+      usage: parsed.usage,
+      costUsd: costUsd(model, parsed.usage),
+      error: result.exitCode === 0 ? null : result.stderr.slice(-500),
+    };
+  } finally {
+    await rm(workdir, { recursive: true, force: true });
+  }
+}
+
+function spawnCodex({ cwd, model, effort, prompt }) {
+  return new Promise((resolve) => {
+    const child = spawn(
+      'codex',
+      [
+        'exec',
+        '--ephemeral',
+        '--skip-git-repo-check',
+        '-s',
+        'read-only',
+        '-m',
+        model,
+        '-c',
+        `model_reasoning_effort=${effort}`,
+        '--json',
+        '-C',
+        cwd,
+        prompt,
+      ],
+      {
+        cwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+    }, CODEX_TIMEOUT_MS);
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('close', (exitCode) => {
+      clearTimeout(timer);
+      resolve({ exitCode: exitCode ?? 1, stdout, stderr });
+    });
+  });
+}

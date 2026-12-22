@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { decideRoute, parseLayaAnswers, routeTurn } from '../src/router.mjs';
+
+const TABLE = [
+  {
+    name: 'load failure falls back to capable',
+    input: { layaOk: false },
+    expected: { model: 'capable', reason: 'fallback_load' },
+  },
+  {
+    name: 'judge error falls back to capable',
+    input: { layaOk: false, error: 'onnx boom' },
+    expected: { model: 'capable', reason: 'fallback_error' },
+  },
+  {
+    name: 'confident cheap is allowed',
+    input: { layaOk: true, routeChoice: 'cheap', answerConfidence: 0.91 },
+    expected: { model: 'cheap', reason: 'laya_cheap' },
+  },
+  {
+    name: 'low confidence cheap is refused',
+    input: { layaOk: true, routeChoice: 'cheap', answerConfidence: 0.41 },
+    expected: { model: 'capable', reason: 'low_confidence' },
+  },
+  {
+    name: 'confident capable stays capable',
+    input: { layaOk: true, routeChoice: 'capable', answerConfidence: 0.88 },
+    expected: { model: 'capable', reason: 'laya_capable' },
+  },
+  {
+    name: 'unknown choice is refused',
+    input: { layaOk: true, routeChoice: 'maybe', answerConfidence: 0.99 },
+    expected: { model: 'capable', reason: 'invalid_output' },
+  },
+  {
+    name: 'missing confidence is refused',
+    input: { layaOk: true, routeChoice: 'cheap', answerConfidence: Number.NaN },
+    expected: { model: 'capable', reason: 'invalid_output' },
+  },
+];
+
+test('decideRoute owns the routing policy', () => {
+  for (const row of TABLE) {
+    assert.deepEqual(decideRoute(row.input), row.expected, row.name);
+  }
+});
+
+test('routeTurn delegates load failure and parsed answers to decideRoute', () => {
+  assert.deepEqual(
+    routeTurn({ loadOk: false, error: 'no weights' }),
+    decideRoute({ layaOk: false, error: 'no weights' }),
+  );
+  const parsed = parseLayaAnswers({
+    answers: {
+      route: { choice: 'cheap', answer_confidence: 0.77 },
+    },
+  });
+  assert.deepEqual(
+    routeTurn({ loadOk: true, parsed }),
+    decideRoute({
+      layaOk: true,
+      routeChoice: 'cheap',
+      answerConfidence: 0.77,
+    }),
+  );
+});
+
+test('parseLayaAnswers rejects a missing route', () => {
+  assert.equal(parseLayaAnswers({ answers: {} }).ok, false);
+});

@@ -1,0 +1,480 @@
+{
+  "ranAt": "2026-12-22T19:29:32.715Z",
+  "threshold": 0.6,
+  "load": {
+    "ok": true,
+    "loadMs": 1141
+  },
+  "summary": {
+    "fixtures": 10,
+    "labelAgreement": 0.6,
+    "alwaysCapable": {
+      "fixtures": 10,
+      "passed": 10,
+      "costUsd": 0.2395,
+      "latencyMs": 83739,
+      "retries": 0,
+      "retryCostUsd": 0,
+      "quality": 1
+    },
+    "alwaysCheap": {
+      "fixtures": 10,
+      "passed": 9,
+      "costUsd": 0.02087,
+      "latencyMs": 65703,
+      "retries": 0,
+      "retryCostUsd": 0,
+      "quality": 0.9
+    },
+    "cheapThenRetry": {
+      "fixtures": 10,
+      "passed": 10,
+      "costUsd": 0.02996,
+      "latencyMs": 72278,
+      "retries": 1,
+      "retryCostUsd": 0.009091,
+      "quality": 1
+    },
+    "layaRouted": {
+      "fixtures": 10,
+      "passed": 10,
+      "costUsd": 0.144944,
+      "latencyMs": 81541,
+      "retries": 0,
+      "retryCostUsd": 0,
+      "quality": 1
+    }
+  },
+  "rows": [
+    {
+      "id": "reverse-string",
+      "label": "cheap",
+      "difficulty": "easy",
+      "laya": {
+        "ok": true,
+        "latencyMs": 292,
+        "inputTokens": 437,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "cheap",
+          "answerConfidence": 0.6736,
+          "routeProbabilities": {
+            "cheap": 0.6736,
+            "capable": 0.3264
+          },
+          "difficultyScore": 1.3554,
+          "needsCapable": 0.5809,
+          "reasonChoice": "algorithm"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "cheap",
+        "reason": "laya_cheap"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.0023015,
+        "latencyMs": 4738
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.046946,
+        "latencyMs": 5445
+      },
+      "routed": {
+        "firstModel": "cheap",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "clamp-number",
+      "label": "cheap",
+      "difficulty": "easy",
+      "laya": {
+        "ok": true,
+        "latencyMs": 331,
+        "inputTokens": 489,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "cheap",
+          "answerConfidence": 0.5281,
+          "routeProbabilities": {
+            "cheap": 0.5281,
+            "capable": 0.4719
+          },
+          "difficultyScore": 1.301,
+          "needsCapable": 0.3334,
+          "reasonChoice": "algorithm"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "capable",
+        "reason": "low_confidence"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.0023062000000000004,
+        "latencyMs": 4905
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.02151,
+        "latencyMs": 5735
+      },
+      "routed": {
+        "firstModel": "capable",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "count-vowels",
+      "label": "cheap",
+      "difficulty": "easy",
+      "laya": {
+        "ok": true,
+        "latencyMs": 416,
+        "inputTokens": 621,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "cheap",
+          "answerConfidence": 0.5354,
+          "routeProbabilities": {
+            "cheap": 0.5354,
+            "capable": 0.4646
+          },
+          "difficultyScore": 1.5633,
+          "needsCapable": 0.39,
+          "reasonChoice": "algorithm"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "capable",
+        "reason": "low_confidence"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.0023054,
+        "latencyMs": 6841
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.007898800000000001,
+        "latencyMs": 4797
+      },
+      "routed": {
+        "firstModel": "capable",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "parse-bool",
+      "label": "cheap",
+      "difficulty": "easy",
+      "laya": {
+        "ok": true,
+        "latencyMs": 341,
+        "inputTokens": 525,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "cheap",
+          "answerConfidence": 0.5678,
+          "routeProbabilities": {
+            "cheap": 0.5678,
+            "capable": 0.4322
+          },
+          "difficultyScore": 1.0972,
+          "needsCapable": 0.5657,
+          "reasonChoice": "local_bugfix"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "capable",
+        "reason": "low_confidence"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.0023445,
+        "latencyMs": 6328
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.0092868,
+        "latencyMs": 7755
+      },
+      "routed": {
+        "firstModel": "capable",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "merge-intervals",
+      "label": "capable",
+      "difficulty": "moderate",
+      "laya": {
+        "ok": true,
+        "latencyMs": 334,
+        "inputTokens": 609,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "cheap",
+          "answerConfidence": 0.5236,
+          "routeProbabilities": {
+            "cheap": 0.5236,
+            "capable": 0.4764
+          },
+          "difficultyScore": 1.4495,
+          "needsCapable": 0.5299,
+          "reasonChoice": "algorithm"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "capable",
+        "reason": "low_confidence"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.00172668,
+        "latencyMs": 6860
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.047726,
+        "latencyMs": 6195
+      },
+      "routed": {
+        "firstModel": "capable",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "deep-get",
+      "label": "capable",
+      "difficulty": "moderate",
+      "laya": {
+        "ok": true,
+        "latencyMs": 348,
+        "inputTokens": 533,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "cheap",
+          "answerConfidence": 0.5103,
+          "routeProbabilities": {
+            "cheap": 0.5103,
+            "capable": 0.4897
+          },
+          "difficultyScore": 2.0678,
+          "needsCapable": 0.2231,
+          "reasonChoice": "algorithm"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "capable",
+        "reason": "low_confidence"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.0023144,
+        "latencyMs": 5751
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.0093248,
+        "latencyMs": 7491
+      },
+      "routed": {
+        "firstModel": "capable",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "fix-off-by-one",
+      "label": "capable",
+      "difficulty": "moderate",
+      "laya": {
+        "ok": true,
+        "latencyMs": 460,
+        "inputTokens": 765,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "capable",
+          "answerConfidence": 0.5234,
+          "routeProbabilities": {
+            "cheap": 0.4766,
+            "capable": 0.5234
+          },
+          "difficultyScore": 1.036,
+          "needsCapable": 0.5166,
+          "reasonChoice": "local_bugfix"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "capable",
+        "reason": "low_confidence"
+      },
+      "cheap": {
+        "pass": false,
+        "costUsd": 0.00165988,
+        "latencyMs": 4440
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.0090908,
+        "latencyMs": 6575
+      },
+      "routed": {
+        "firstModel": "capable",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "topo-sort",
+      "label": "capable",
+      "difficulty": "hard",
+      "laya": {
+        "ok": true,
+        "latencyMs": 390,
+        "inputTokens": 633,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "cheap",
+          "answerConfidence": 0.5019,
+          "routeProbabilities": {
+            "cheap": 0.5019,
+            "capable": 0.4981
+          },
+          "difficultyScore": 2.1647,
+          "needsCapable": 0.7526,
+          "reasonChoice": "multi_rule"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "capable",
+        "reason": "low_confidence"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.0024067000000000003,
+        "latencyMs": 9100
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.0133888,
+        "latencyMs": 15289
+      },
+      "routed": {
+        "firstModel": "capable",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "eval-expr",
+      "label": "capable",
+      "difficulty": "hard",
+      "laya": {
+        "ok": true,
+        "latencyMs": 388,
+        "inputTokens": 593,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "cheap",
+          "answerConfidence": 0.6221,
+          "routeProbabilities": {
+            "cheap": 0.6221,
+            "capable": 0.3779
+          },
+          "difficultyScore": 1.6495,
+          "needsCapable": 0.582,
+          "reasonChoice": "algorithm"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "cheap",
+        "reason": "laya_cheap"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.0024302000000000004,
+        "latencyMs": 9552
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.052342,
+        "latencyMs": 14917
+      },
+      "routed": {
+        "firstModel": "cheap",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    },
+    {
+      "id": "lru-get",
+      "label": "capable",
+      "difficulty": "hard",
+      "laya": {
+        "ok": true,
+        "latencyMs": 574,
+        "inputTokens": 885,
+        "parsed": {
+          "ok": true,
+          "routeChoice": "capable",
+          "answerConfidence": 0.625,
+          "routeProbabilities": {
+            "cheap": 0.375,
+            "capable": 0.625
+          },
+          "difficultyScore": 2.0334,
+          "needsCapable": 0.539,
+          "reasonChoice": "multi_rule"
+        },
+        "error": null
+      },
+      "route": {
+        "model": "capable",
+        "reason": "laya_capable"
+      },
+      "cheap": {
+        "pass": true,
+        "costUsd": 0.0010741400000000001,
+        "latencyMs": 7188
+      },
+      "capable": {
+        "pass": true,
+        "costUsd": 0.021986,
+        "latencyMs": 9540
+      },
+      "routed": {
+        "firstModel": "capable",
+        "firstPass": true,
+        "retried": false,
+        "finalPass": true
+      }
+    }
+  ]
+}
