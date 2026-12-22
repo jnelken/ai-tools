@@ -10,13 +10,15 @@ description: Use when creating or updating Linear issues — filing tickets from
 For personal DEV issues, create tickets only on Jake's explicit request or for concrete future
 work outside the current branch. Do not retroactively ticket a PR or current implementation.
 Hygiene observations belong in `~/.ai-tools/bin/hygiene-log`, unless Jake explicitly asks for
-hygiene tickets. Work CON PRs keep their required `create-pr` backfill. This gate applies before
+hygiene tickets. Work (CON/DEVX) PRs keep their required `create-pr` backfill. This gate applies before
 ID resolution, deduplication, or creation; see the shared development instructions.
 
 
 ## Overview
 
 Turning feedback or a feature list into well-placed Linear issues: resolve the target team/project/milestone/cycle, check for overlap before creating duplicates, then create or update via the API. Org-specific facts (known project IDs, sizing conventions) belong in reference memory, not here — this skill is the procedure, memory is the data.
+
+**Concentro team by repo:** `Concentro-Inc/internal-tools` work goes in `DEVX`, everything else in `CON`. If `DEVX` isn't visible to the key, file in `CON` and say so. Surface and engine labels are workspace-level and apply in both. Resolve states and cycle from the chosen team. `DEVX` has no `Groomed` state and has cycles off (2026-12-22): create in `Todo` with no `cycleId`.
 
 **Personal workspace (`jnelken`, team Dev, DEV-\*)?** Don't create the issue here — use [[jnelken-linear]] (`jlin.py new`), which refuses to file one without its `repo/*` label. This skill still owns what goes *in* the ticket (duplicate check, evidence-grade body).
 

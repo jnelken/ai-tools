@@ -60,7 +60,7 @@ Monday-Sunday week instead.
   it: it writes a state file and covers more than this needs). Open PRs by `jnelken` in
   the four repos (`gh pr list --author jnelken --state open`), and Linear issues assigned
   to Jake that are In Progress or In Review (`linear issue query --team CON --assignee
-  self --state started`, mind the `linear-cli` skill's empty-result trap). Add anything
+  self --state started`, and again with `--team DEVX`; mind the `linear-cli` skill's empty-result trap). Add anything
   Jake said he would do in his Monday or Wednesday #engineering standup post. Do not use
   `paradev:standup`: it digests agent terminals, not Jake's plans.
 

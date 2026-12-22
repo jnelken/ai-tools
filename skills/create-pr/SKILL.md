@@ -11,7 +11,7 @@ description: >-
 
 
 **Personal DEV PRs do not need a ticket.** Reuse an existing ticket when present; otherwise
-continue without one. Work CON PRs retain the mandatory backfill procedure below.
+continue without one. `DEVX` is a work team (internal-tools), not the personal `DEV` team. Work (CON/DEVX) PRs retain the mandatory backfill procedure below.
 
 ## Overview
 
@@ -133,7 +133,7 @@ the PR without a ticket. Do not create a ticket for work already underway, and d
 For personal DEV PRs, skip the remaining backfill subsections and continue with pushing/creating
 the PR.
 
-**Work CON PRs:** A ticket is required; run the backfill procedure below. This exception is
+**Work (CON/DEVX) PRs:** A ticket is required; run the backfill procedure below. This exception is
 specific to the work environment and does not apply to personal DEV issues.
 
 
@@ -162,12 +162,12 @@ If the user says **new**: create a new Linear issue using the steps below.
 ### No ticket found — sub-PR into a trunk: reuse the trunk's ticket
 If no ticket is found and the base (step 2) is a `feature/*` trunk, look up the trunk's own PR (`gh pr list --head <trunk> --state open --json title`) and reuse the ticket in its title without asking. Sub-PRs share their trunk's ticket by default — ticket count no longer dictates PR count. Fall through to creating one only if the trunk PR carries no ticket either.
 
-### Work CON only: no ticket found — create one automatically
+### Work (CON/DEVX) only: no ticket found — create one automatically
 Otherwise, proceed directly to creating a Linear issue without asking.
 
 ### Creating a Linear issue
 Create the issue through [[linear-ticket-gen]] (the `linear` CLI is the normal path: Linear connectors are off in code projects). Find the team first:
-- Prefer a team with key `CON` or name `Engineering` — select it automatically without asking.
+- Pick the team by repo: `DEVX` for `Concentro-Inc/internal-tools`, `CON` (name `Engineering`) for api, woodrow and folio-platform; select it without asking. If `DEVX` isn't visible, use `CON` and tell the user.
 - Otherwise show the list and ask the user which team to use.
 
 Create the issue with:
@@ -187,5 +187,5 @@ Prepend `Linear issue: <url>` to the very top of the PR body (replacing any exis
 - Body shape comes from `~/.ai-tools/instructions/reference/pr-descriptions.md` — do not hardcode or duplicate a format here.
 - DO NOT use EnterPlanMode or ExitPlanMode tools.
 - DO NOT ask for user approval on the PR itself — just analyze and create.
-- The ticket backfill procedure applies only to work CON PRs. Personal DEV PRs reuse an existing ticket or proceed without one.
+- The ticket backfill procedure applies only to work (CON/DEVX) PRs. Personal DEV PRs reuse an existing ticket or proceed without one.
 - Return the PR URL so the user can view it.

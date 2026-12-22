@@ -12,13 +12,14 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="board.css">
+<link rel="stylesheet" href="chat.css">
 </head>
 <body>
 <div class="app" id="app">
   <div class="main">
     <header class="top">
       <div class="row">
-        <nav class="board-tabs" aria-label="Board pages"><a class="title" href="./" aria-current="page">sswt board</a><a href="productivity">Productivity</a></nav>
+        <nav class="board-tabs" aria-label="Board pages"><a class="title" href="./" aria-current="page">sswt board</a><a href="chat">Chat</a><a href="productivity">Productivity</a></nav>
         <div class="hosts" id="hosts"><button type="button" id="refresh" title="Refresh board" aria-label="Refresh board"><span id="ago"></span><span id="refresh-label" class="sr" aria-live="polite"></span><span class="refresh-icon" aria-hidden="true">↻</span></button></div>
       </div>
       <div class="row">
@@ -75,5 +76,6 @@
 <script src="focus.js"></script>
 <script src="keys.js"></script>
 <script src="keep.js"></script>
+<script src="chat.js"></script>
 </body>
 </html>

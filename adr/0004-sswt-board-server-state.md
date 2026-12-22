@@ -17,6 +17,9 @@ The board keeps its state in small JSON files on the Mac that runs it, under `~/
 | `marks.json` | priority stars by typed key (`session:`, `branch:`, `pr:`, `ticket:`) | `POST /api/mark`, `sswt-board star/unstar`, the poll |
 | `snoozes.json` | snoozed card ids with `until` or the stage to wait out | `POST /api/snooze`, the poll |
 | `notified.json` | ids of the cards that needed Jake on the last poll | the poll |
+| `chat-session.json` | the Chat tab's conversation, queue, skipped/later/answered cards and pending question | `POST /api/chat`, `GET /api/chat`, a model turn |
+| `chat-memory.json` | up to 40 dated bullets about Jake's priorities | a model turn, `POST /api/chat` `forget` |
+| `chat-choices.jsonl` | one line per pairwise pick, Skip, Later or manual jump, with the cards' features (append-only) | `POST /api/chat` |
 
 - `state.py` owns the files: atomic writes (temp file plus rename) under one lock, and an allowlist (`clean_pref`) for every pref value.
 - The page gets the prefs inlined at load, so nothing flashes, and POSTs changes debounced. `display` keys are POSTed one at a time and merged server-side, so two open pages don't overwrite each other's keys. Layout is kept per width class (`< 900px` is narrow).
@@ -24,6 +27,10 @@ The board keeps its state in small JSON files on the Mac that runs it, under `~/
 - The poll writes with a re-read-before-write guard: an entry whose `set_at` changed during the poll is left alone.
 - Under dry run (`SSWT_BOARD_DRY_RUN=1`) each file is `<name>.dry-run.json`, so a test server never touches the real ones.
 - localStorage values from before move to the server once, then are removed from the browser.
+
+### Chat tab memory (2026-12-21)
+
+The Chat tab (`/chat`, `chat.py`, `engine.py`) keeps its three files here rather than in a subfolder, since `state.save` names are flat. Its model turns are stateless: each prompt is rebuilt from these files and the current board, and the headless call saves no transcript, so the chat never shows up as a session, in the resume picker or in memex. Memory stays outside every repo and is per Mac.
 
 ### Verified handoffs
 

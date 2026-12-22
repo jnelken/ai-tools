@@ -1,0 +1,76 @@
+/* The Chat tab (chat.js): body.chat only, so the board page is untouched. */
+.pane .to-chat { display: none; }
+/* Board-only header controls: the chat ignores search, filters, sort and layout. */
+body.chat :is(#counts, #search, #sortsel, #layout, #fchips, .controls .menu-wrap) { display: none; }
+body.chat .main { overflow: hidden; padding-bottom: 14px; }
+/* With the filters gone, the header is one row: the nav and hosts, then the theme. */
+body.chat .top { flex-direction: row; flex-wrap: wrap; align-items: center; flex: none; }
+body.chat .top .row:first-child { flex: 1 1 auto; }
+body.chat .pane { flex: 0 0 440px; max-width: 440px; }
+
+.board.chatroom { flex: 1 1 auto; min-height: 0; display: flex; }
+.chatroot { flex: 1 1 auto; min-width: 0; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; }
+
+.rail { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; position: relative; }
+.rail h2 { margin: 0 0 6px; padding: 0 4px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; color: var(--muted); }
+.rail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.rail-item { width: 100%; display: flex; align-items: flex-start; gap: 7px; padding: 6px 8px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.rail-item:hover { background: var(--chip); }
+.rail-item.selected { border-color: var(--accent); background: var(--accent-soft); }
+.rail-item.submitted, .rail-item.skipped { opacity: .65; }
+.rail-item:focus-visible, .chat .btn:focus-visible, .memory-list .close:focus-visible, .messages:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rail-n { flex: none; min-width: 1.4em; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.rail-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rail-name { font-family: var(--mono); font-weight: 600; font-size: 11.5px; overflow-wrap: anywhere; }
+.rail-meta, .rail-why { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.rail-item > .status { flex: none; padding-top: 4px; }
+
+.convo { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.chat-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip.chat-focus { white-space: normal; overflow-wrap: anywhere; color: var(--text); }  /* accent on accent-soft is under 4.5:1 */
+.memory { flex: none; }
+.memory-list { list-style: none; margin: 0; padding: 0; max-height: 22vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.memory-list li { display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.memory-date { flex: none; font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.memory-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.memory-list .close { flex: none; min-width: 24px; min-height: 24px; border: 1px solid var(--line); background: transparent; border-radius: var(--r-sm); color: var(--muted); }
+
+.messages { flex: 1 1 auto; min-height: 60px; overflow-y: auto; position: relative; display: flex; flex-direction: column; gap: 8px; padding: 2px; }
+.msg { max-width: 90%; padding: 7px 10px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--panel); overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg .md { white-space: normal; }
+.msg .md > :first-child { margin-top: 0; }
+.msg .md > :last-child { margin-bottom: 0; }
+.msg.jake { align-self: flex-end; border-color: var(--accent); background: var(--accent-soft); }
+.msg.agent, .msg.error, .msg.thinking { align-self: flex-start; }
+.msg.error { border-color: var(--red); background: var(--red-soft); color: var(--red); }
+.msg.note { align-self: center; border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 0; }
+.msg.thinking { color: var(--muted); }
+
+.pair { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--amber); border-radius: var(--r-md); background: var(--amber-soft); }
+.pair-q { font-weight: 600; overflow-wrap: anywhere; }
+.pair-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 6px; }
+.pair .pick { display: flex; flex-direction: column; gap: 2px; text-align: left; white-space: normal; background: var(--panel); padding: 6px 8px; }
+.chat-note { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.chat-note:empty { display: none; }
+.chat-open { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.composer { flex: none; display: flex; align-items: flex-end; gap: 6px; }
+.composer .reply-input { flex: 1 1 auto; min-width: 0; }
+
+/* The rail becomes a strip of Up next chips. */
+@media (max-width: 999px) {
+  .chatroot { display: flex; flex-direction: column; }
+  .rail { flex: none; overflow: visible; }
+  .rail-later, .rail-rest, .rail h2, .rail .rail-meta, .rail-why, .rail-item > .status { display: none; }
+  .rail-up .rail-list { flex-direction: row; overflow-x: auto; scrollbar-width: thin; padding-bottom: 4px; }
+  .rail-up li { flex: none; max-width: 200px; }
+  .rail-up li.note { max-width: none; }
+  .rail-item { align-items: center; border-radius: 999px; padding: 3px 10px; }
+  .rail .rail-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .convo { flex: 1 1 auto; }
+}
+/* The pane slides over the chat (board.css); "‹ Chat" puts it away. */
+@media (max-width: 719px) {
+  body.chat .pane { flex: none; max-width: none; }
+  body.chat.chat-peek .pane { display: none; }
+  .pane .to-chat { display: inline-block; }
+}

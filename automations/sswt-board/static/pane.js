@@ -128,13 +128,14 @@
   P.run = async function (id, action, extra) {
     if (P.busy) return;
     P.busy = true;
-    let sent = null, submitted = false;
+    let sent = null, submitted = false, replied = false;
     P.result = { id, ok: true, running: true, text: "Running " + (SB.ACTION_LABEL[action] || action) + "…" };
     P.render();
     try {
       const res = await post(Object.assign({ workspaceId: id, action }, extra || {}));
       P.result = { id, ok: !!res.ok, text: describe(res) };
       if (res.ok) SB.focusBtn.clear(id);
+      replied = !!res.ok && (action === "send" || action === "reply");  // dry run too: the chat moves on
       submitted = !!res.ok && !res.dryRun && (action === "send" || action === "reply");
       if (res.ok && action === "send" && !res.dryRun) { delete SB.picks[id]; sent = { hash: extra.hash, letters: extra.letters }; }
       if (res.ok && action === "reply" && !res.dryRun) { delete P.drafts[id]; if (extra.tail) sent = { hash: extra.tail, go: true }; }
@@ -144,9 +145,12 @@
     }
     P.busy = false;
     if (submitted) { const c = SB.card(id); if (c) SB.markSubmitted(c); SB.render(); }
-    if (sent) {  // answered: mark it stale at once and close the pane, which has nothing left to ask
-      P.answered[id] = sent;
-      if (SB.selected === id) { P.close(); setTimeout(SB.refresh, 1500); return; }
+    if (sent) P.answered[id] = sent;
+    if (replied && SB.chat?.on) { SB.chat.answered(id); setTimeout(SB.refresh, 1500); return; }  // on to the next card
+    if (sent && SB.selected === id) {  // answered: mark it stale at once and close the pane, which has nothing left to ask
+      P.close();
+      setTimeout(SB.refresh, 1500);
+      return;
     }
     P.render();
     setTimeout(SB.refresh, 1500);
@@ -286,7 +290,7 @@
       done ? h("div", { class: "sendbar" },
         h("span", { class: "hint" }, `Sent ${(done.letters || []).join(" ")} · stale until the session replies`), answeredReset(c))
       : h("div", { class: "sendbar" },
-        h("span", { class: "hint" }, ro ? why : "Type a letter to pick · Enter sends · Esc closes"),
+        h("span", { class: "hint" }, ro ? why : SB.chat?.on ? "Type a letter to pick · Enter sends" : "Type a letter to pick · Enter sends · Esc closes"),
         h("button", { type: "button", class: "btn", disabled: ro || P.busy || !reply.length, onclick: () => P.clearPicks(c) }, "Clear selection"),
         h("button", { type: "button", class: "btn", "data-enter": "send", disabled: ro || P.busy, onclick: () => P.go(c) }, "go"),
         h("button", { type: "button", class: "btn primary", disabled: ro || !reply.length || P.busy, onclick: P.send },
@@ -330,7 +334,9 @@
       ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     pane.replaceChildren(...[
       h("div", { class: "ph" }, h("div", { class: "pn" }, c.name, SB.agent.chip(c)),
-        h("button", { type: "button", class: "close", "aria-label": "Close", onclick: P.close }, "×")),
+        SB.chat?.on ? SB.chat.paneButtons(c) : null,
+        SB.chat?.on ? h("button", { type: "button", class: "close", "aria-label": "Skip this card", title: "Skip", onclick: () => SB.chat.skip(c.id) }, "×")
+          : h("button", { type: "button", class: "close", "aria-label": "Close", onclick: P.close }, "×")),
       actionsRow(c),
       needs.length ? h("div", { class: "note red" }, "Needs you: " + needs.join(" · ")) : null,
       SB.previews.section(c),

@@ -21,7 +21,7 @@ These differ between machines and sessions — check them, don't assume them.
 |---|---|
 | Binary | `/opt/homebrew/bin/linear`, Homebrew formula `schpet/tap/linear`. **`linear api` needs 2.x** — run `linear --version` first; 1.x answers `Unknown command "api"`. Upgrade with `brew upgrade schpet/tap/linear` (Homebrew 7+ first refuses the untrusted tap; `brew trust --formula schpet/tap/linear` trusts just this formula). Verified 2.6.0 on 2026-09-29. |
 | Auth | The CLI's **stored workspace credential** (`linear auth list`), not an env var — verified 2026-09-29: `linear api` worked with both `LINEAR_*` vars unset. |
-| Workspace | Whichever `linear auth list` marks `*`; target another with `-w <slug>`. Seen: `jnelken` (team **Dev**, key `DEV`) and `concentro` (team **CON**). |
+| Workspace | Whichever `linear auth list` marks `*`; target another with `-w <slug>`. Seen: `jnelken` (team **Dev**, key `DEV`) and `concentro` (teams **CON** and, for internal-tools, **DEVX**). |
 
 **Env keys, for raw HTTP only, vary by machine.** Seen: only `LINEAR_API_TOKEN` (2026-09-25) and
 only `LINEAR_API_KEY` (2026-09-29). Check with `printenv | grep -i LINEAR` and use

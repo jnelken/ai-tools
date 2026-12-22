@@ -9,6 +9,7 @@ const checkRefresh = require('./check_refresh.cjs');
 const checkHygiene = require('./check_hygiene.cjs');
 const checkAgent = require('./check_agent.cjs');
 const checkOfflineHost = require('./check_offline_host.cjs');
+const checkChat = require('./check_chat.cjs');
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
@@ -229,6 +230,7 @@ const checkOfflineHost = require('./check_offline_host.cjs');
     await checkAgent(page);
     await checkOfflineHost(page);
     await checkMarks(page);
+    await checkChat(page);
     assert.deepEqual(errors, []);
     console.log('PASS: session cards, vacant toggle, dry-run Focus, priority, Rows/Columns, failed-turn filters, wrapped cards and UI hygiene');
   } finally { await browser.close(); }

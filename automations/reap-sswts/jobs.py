@@ -27,6 +27,11 @@ PENDING = {"queued", "waiting"}
 POLLED = PENDING | {"forwarded"}
 RECEIPT = "REAP_JOB_ACCEPTED"
 STATUS_LINE = "REAP_JOB_STATUS"
+# A long reason continues on these lines, so a narrow terminal cannot clip it.
+MORE_LINE = "REAP_JOB_MORE"
+REASON_CHUNK = 50
+REASON_LIMIT = 600
+GONE = "workspace is no longer listed on its host"
 # An agent that has not signed off yet, or an unfinished turn, settles by itself or after a
 # nudge, so these blocks are rechecked (slowly) instead of ending the job.
 SETTLING_BLOCKS = ("active follow-up or pending decision", "incomplete turn or pending input")
@@ -120,7 +125,45 @@ def wait_for_signoff(job):
     return result("waiting", "the submitting session has not finished its turn", True)
 
 
+def list_workspaces(host):
+    """(workspaces, error) for one host. Only a complete, successful listing says anything.
+
+    A root ("local") checkout can never be reaped, so a listing without one is not proof
+    that another workspace is absent.
+    """
+    where = ["--local"] if host == "local" else ["--host", host]
+    proc = run("superset", "workspaces", "list", *where, "--json")
+    if proc.returncode:
+        return None, proc.stderr.casefold()
+    try:
+        rows = json.loads(proc.stdout)
+    except ValueError:
+        return None, ""
+    if isinstance(rows, dict):
+        rows = rows.get("data")
+    if (not isinstance(rows, list)
+            or any(not isinstance(w, dict) or not isinstance(w.get("id"), str) for w in rows)
+            or not any(w.get("type") == "local" for w in rows)
+            or (host != "local" and any(w.get("hostId") != host for w in rows))):
+        return None, ""
+    return rows, ""
+
+
+def listed(rows, workspace):
+    return any(w["id"] == workspace for w in rows)
+
+
+def carrier_for(rows, workspace):
+    """A root checkout to open submission and status terminals in: it outlives any reap."""
+    roots = sorted((w.get("worktreeExists") is not True, w["id"]) for w in rows
+                   if w.get("type") == "local" and w["id"] != workspace)
+    return roots[0][1] if roots else None
+
+
 def run_local(job):
+    rows, _ = list_workspaces("local")
+    if rows is not None and not listed(rows, job["workspace"]):
+        return result("gone", GONE)
     if job["repo"]:
         n = str(job["pr"])
         process = run("gh", "pr", "view", n, "--repo", job["repo"], "--json", "state")
@@ -147,7 +190,7 @@ def submission_args(job):
     return argv
 
 
-def remote_status(job, target, terminal):
+def remote_status(job, target):
     """The owning host's own verdict for a forwarded job, from its terminal output."""
     expected = identity(dict(job, host="local"))
     proc = run("superset", "terminals", "create", *target, "--cwd", "/", "--command",
@@ -167,6 +210,10 @@ def remote_status(job, target, terminal):
                 parts = line.strip().split(" ", 3)
                 if len(parts) >= 3 and parts[0] == STATUS_LINE and parts[1] == expected:
                     verdict = (parts[2], parts[3] if len(parts) > 3 else "")
+                    continue
+                more = re.fullmatch(rf"{MORE_LINE} {expected} \|(.*)\|", line.strip())
+                if verdict and more:
+                    verdict = (verdict[0], verdict[1] + more.group(1))
         if verdict:
             break
         time.sleep(1)
@@ -175,23 +222,47 @@ def remote_status(job, target, terminal):
 
 
 def poll_remote(job):
-    target = ["--host", job["host"], "--workspace", job["workspace"]]
-    verdict = remote_status(job, target, job.get("transport"))
-    if verdict is None:
+    rows, _ = list_workspaces(job["host"])
+    if rows is None:
         return result("forwarded", "owning host status unavailable, will ask again")
-    status, reason = verdict
+    present = listed(rows, job["workspace"])
+    carrier = carrier_for(rows, job["workspace"])
+    verdict = None
+    if carrier:
+        verdict = remote_status(job, ["--host", job["host"], "--workspace", carrier])
+    status, reason = verdict or (None, "")
+    # Archive removes the listing before the reaper has finished checking, so absence alone
+    # never ends a forwarded job: the owning host must have an outcome, or no job at all.
+    if status is None:
+        return result("forwarded", "owning host status unavailable, will ask again")
+    if status == "blocked" and not present and "workspace not found" in reason:
+        return result("gone", GONE)
+    if status in {"reaped", "blocked", "failed", "gone"}:
+        return result(status, f"owning host: {reason}".strip(": "))
     if status == "missing":
         job.pop("transport", None)
+        if not present:
+            return result("gone", GONE)
         return result("waiting", "owning host lost the job; resubmitting", True)
-    if status in {"reaped", "blocked", "failed"}:
-        return result(status, f"owning host: {reason}".strip(": "))
     return result("forwarded", f"owning host job is {status}: {reason}".strip(": "))
 
 
 def forward(job):
     if job["status"] == "forwarded":
         return poll_remote(job)
-    target = ["--host", job["host"], "--workspace", job["workspace"]]
+    rows, error = list_workspaces(job["host"])
+    if rows is None:
+        if "host is not online" in error or "host is offline" in error:
+            return result("waiting", "owning host is offline", True)
+        return result("waiting", "could not list the owning host's workspaces", True)
+    if not listed(rows, job["workspace"]):
+        job.pop("transport", None)
+        # An earlier unconfirmed submission may have arrived, so ask the owning host.
+        return poll_remote(job)
+    carrier = carrier_for(rows, job["workspace"])
+    if not carrier:
+        return result("waiting", "owning host has no root workspace to submit through", True)
+    target = ["--host", job["host"], "--workspace", carrier]
     terminal = job.get("transport")
     if not terminal:
         command = ('exec python3 "$HOME/.ai-tools/automations/reap-sswts/jobs.py" '
@@ -202,8 +273,6 @@ def forward(job):
             error = proc.stderr.casefold()
             if "host is not online" in error or "host is offline" in error:
                 return result("waiting", "owning host is offline", True)
-            if "workspace not found" in error:
-                return result("blocked", "workspace was not found on the owning host")
             return result("waiting", "owning host could not start the reap submission", True)
         terminal = json.loads(proc.stdout).get("terminalId")
         if not terminal:
@@ -220,6 +289,7 @@ def forward(job):
         if any(line.strip() == f"{RECEIPT} {expected}" for line in text.splitlines()):
             closed = run("superset", "terminals", "close", *target, "--terminal", terminal)
             note = "" if closed.returncode == 0 else " (submission terminal close unconfirmed)"
+            job.pop("transport", None)
             return result("forwarded", f"owning host accepted job {expected}{note}")
         time.sleep(1)
     # After a lost reply, retry the same idempotent submission from a fresh terminal.
@@ -242,7 +312,10 @@ def run_job(job_id):
             try:
                 verdict = run_local(job) if job["host"] == "local" else forward(job)
             except (ValueError, OSError, subprocess.TimeoutExpired) as error:
-                verdict = result("waiting", f"reap check unavailable ({type(error).__name__})", True)
+                # A forwarded job stays forwarded: the owning host still holds the outcome.
+                again = "forwarded" if job["status"] == "forwarded" else "waiting"
+                verdict = result(again, f"reap check unavailable ({type(error).__name__})",
+                                 again == "waiting")
         settling = (verdict["status"] == "blocked" and not verdict.get("retryable")
                     and any(text in verdict.get("reason", "") for text in SETTLING_BLOCKS))
         if settling:
@@ -334,8 +407,6 @@ def submit(job, *, receive=False):
         else:
             job.update(created=timestamp, next=timestamp + delay,
                        status="queued", reason="reap job accepted")
-            if previous.get("transport"):
-                job["transport"] = previous["transport"]
             save(job)
             with (STATE / "worker.log").open("a") as log:
                 subprocess.Popen(
@@ -400,7 +471,14 @@ def main():
     if args.action == "status" and args.brief:
         try:
             job = load(args.id)
-            print(f"{STATUS_LINE} {args.id} {job['status']} {job['reason'][:60]}", flush=True)
+            reason = " ".join(job["reason"].split())[:REASON_LIMIT]
+            chunks = [reason[i:i + REASON_CHUNK] for i in range(0, len(reason), REASON_CHUNK)] or [""]
+            print(f"{STATUS_LINE} {args.id} {job['status']} {chunks[0].rstrip()}", flush=True)
+            # Pipes keep a space that falls on a chunk edge.
+            if len(chunks) > 1:
+                pad = chunks[0][len(chunks[0].rstrip()):]
+                for i, chunk in enumerate(chunks[1:]):
+                    print(f"{MORE_LINE} {args.id} |{pad if not i else ''}{chunk}|", flush=True)
         except (OSError, ValueError):
             print(f"{STATUS_LINE} {args.id} missing", flush=True)
         return 0

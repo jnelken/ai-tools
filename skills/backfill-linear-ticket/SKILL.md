@@ -6,7 +6,7 @@ description: Create a Linear issue from the current git branch (or reuse one alr
 # Backfill Linear Ticket
 
 Invoke this for a personal DEV ticket only when Jake explicitly requests backfilling.
-`create-pr` must not call it automatically for DEV PRs; work CON PRs still require backfill.
+`create-pr` must not call it automatically for DEV PRs; work (CON/DEVX) PRs still require backfill.
 
 
 **Personal workspace (`jnelken`, team Dev, DEV-\*)?** Don't create the issue here — use [[jnelken-linear]] (`jlin.py new`), which refuses to file one without its `repo/*` label.
@@ -37,7 +37,7 @@ Normalize any found ID to uppercase (e.g. `con-123` → `CON-123`).
 ### Step 3 — Create a Linear issue
 
 1. List the available teams through [[linear-ticket-gen]] (the `linear` CLI; connectors are off in code projects).
-   - If a team with key `CON` or name `Engineering` exists, select it automatically without asking.
+   - Pick the team by repo: `DEVX` for `Concentro-Inc/internal-tools`, `CON` (name `Engineering`) for api, woodrow and folio-platform; select it without asking. If `DEVX` isn't visible, use `CON` and tell the user.
    - Otherwise show the list and ask the user which team to use.
 
 2. Derive the issue title from the PR title (or branch slug if no PR exists), stripping any existing ticket decoration:
