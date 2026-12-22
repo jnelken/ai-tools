@@ -38,6 +38,21 @@ const TABLE = [
     input: { layaOk: true, routeChoice: 'cheap', answerConfidence: Number.NaN },
     expected: { model: 'capable', reason: 'invalid_output' },
   },
+  {
+    name: 'infinite confidence is refused',
+    input: { layaOk: true, routeChoice: 'cheap', answerConfidence: Infinity },
+    expected: { model: 'capable', reason: 'invalid_output' },
+  },
+  {
+    name: 'confidence above 1 is refused',
+    input: { layaOk: true, routeChoice: 'cheap', answerConfidence: 1.2 },
+    expected: { model: 'capable', reason: 'invalid_output' },
+  },
+  {
+    name: 'negative confidence is refused',
+    input: { layaOk: true, routeChoice: 'cheap', answerConfidence: -0.1 },
+    expected: { model: 'capable', reason: 'invalid_output' },
+  },
 ];
 
 test('decideRoute owns the routing policy', () => {

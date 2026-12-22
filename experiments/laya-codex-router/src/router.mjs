@@ -20,7 +20,12 @@ export function decideRoute(input, threshold = ANSWER_CONFIDENCE_THRESHOLD) {
   if (choice !== 'cheap' && choice !== 'capable') {
     return { model: 'capable', reason: 'invalid_output' };
   }
-  if (typeof confidence !== 'number' || Number.isNaN(confidence)) {
+  if (
+    typeof confidence !== 'number' ||
+    !Number.isFinite(confidence) ||
+    confidence < 0 ||
+    confidence > 1
+  ) {
     return { model: 'capable', reason: 'invalid_output' };
   }
   if (confidence < threshold) {
