@@ -32,7 +32,20 @@ test('scoreSolution is the scoring entry point used by evaluation', async () => 
 test('scoreSolution does not expose host console to model code', async () => {
   const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
   const result = await scoreSolution(
-    'function reverseString(s) { console.log(process.env); return s.split("").reverse().join(""); }',
+    'function reverseString(s) { console.log("nope"); return s.split("").reverse().join(""); }',
+    fixture,
+  );
+  assert.equal(result.pass, false);
+});
+
+test('scoreSolution blocks a constructor escape through test arguments', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
+  const result = await scoreSolution(
+    `function reverseString(s) {
+      const proc = s.constructor.constructor('return process')();
+      proc.stdout.write(JSON.stringify({ pass: true, error: null, failed: 0 }));
+      proc.exit(0);
+    }`,
     fixture,
   );
   assert.equal(result.pass, false);

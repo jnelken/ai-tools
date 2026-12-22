@@ -18,13 +18,16 @@ export function evaluateSolution(source, fixture) {
     return { pass: false, error: 'empty_output', failed: fixture.tests.length };
   }
 
-  const context = {
-    module: { exports: {} },
-    exports: {},
-  };
+  const context = {};
   vm.createContext(context);
 
   try {
+    vm.runInContext('this.console = undefined; delete this.console;', context, {
+      timeout: LOAD_TIMEOUT_MS,
+    });
+    vm.runInContext('this.module = { exports: {} }; this.exports = this.module.exports;', context, {
+      timeout: LOAD_TIMEOUT_MS,
+    });
     vm.runInContext(
       `${code}\n;this.__exported = typeof ${fixture.exportName} === 'function' ? ${fixture.exportName} : (module.exports.${fixture.exportName} || module.exports);`,
       context,
@@ -46,10 +49,12 @@ export function evaluateSolution(source, fixture) {
   const failures = [];
   for (const test of fixture.tests) {
     try {
-      context.__args = test.args;
-      vm.runInContext('this.__actual = this.__exported(...this.__args);', context, {
-        timeout: CALL_TIMEOUT_MS,
-      });
+      const argsLiteral = JSON.stringify(JSON.stringify(test.args));
+      vm.runInContext(
+        `this.__actual = this.__exported(...JSON.parse(${argsLiteral}));`,
+        context,
+        { timeout: CALL_TIMEOUT_MS },
+      );
       const actual = context.__actual;
       if (!valuesEqual(actual, test.expected)) {
         failed += 1;
