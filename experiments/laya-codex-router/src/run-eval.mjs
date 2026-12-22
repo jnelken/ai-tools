@@ -7,7 +7,7 @@ import { FIXTURES } from './fixtures.mjs';
 import { judgeFixture, loadPinnedLaya } from './load-laya.mjs';
 import { addTurn, emptyTotals, quality, roundMoney } from './metrics.mjs';
 import { routeTurn } from './router.mjs';
-import { readCachedTurn, writeCachedTurn } from './codex-cache.mjs';
+import { readCachedTurn, turnPassed, writeCachedTurn } from './codex-cache.mjs';
 import { scoreSolution } from './score.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -27,7 +27,7 @@ async function scoredTurn(turn, fixture) {
   return {
     ...turn,
     costUsd: costUsd(turn.model, turn.usage),
-    pass: scored.pass,
+    pass: turnPassed(turn, scored.pass),
     scoreError: scored.error,
   };
 }

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   isCompletedTurn,
   readCachedTurn,
+  turnPassed,
   writeCachedTurn,
 } from '../src/codex-cache.mjs';
 import { cacheKey } from '../src/cache-key.mjs';
@@ -20,6 +21,14 @@ test('isCompletedTurn owns cache reuse policy', () => {
   for (const row of TABLE) {
     assert.equal(isCompletedTurn(row.turn), row.expected, row.name);
   }
+});
+
+test('turnPassed requires a completed turn and a passing score', () => {
+  const completed = { exitCode: 0, error: null };
+  const timedOut = { exitCode: 1, error: 'codex_timeout' };
+  assert.equal(turnPassed(completed, true), true);
+  assert.equal(turnPassed(completed, false), false);
+  assert.equal(turnPassed(timedOut, true), false);
 });
 
 test('read and write delegate to isCompletedTurn', () => {

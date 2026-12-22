@@ -9,6 +9,11 @@ export function isCompletedTurn(turn) {
   return Boolean(turn) && turn.exitCode === 0 && !turn.error;
 }
 
+/** Quality pass requires a completed CLI turn and a passing score. */
+export function turnPassed(turn, scoredPass) {
+  return isCompletedTurn(turn) && scoredPass === true;
+}
+
 export function readCachedTurn(cache, fixture, kind) {
   const turn = cache[cacheKey(fixture, kind)] ?? null;
   return isCompletedTurn(turn) ? turn : null;
