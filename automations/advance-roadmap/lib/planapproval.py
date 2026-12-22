@@ -216,7 +216,7 @@ def run_codex(prompt, code_dir):
 
 def run_claude(prompt, code_dir):
     claude = os.environ.get("ADVANCE_ROADMAP_CLAUDE_BIN", "/Users/jake/.local/bin/claude")
-    model = os.environ.get("ADVANCE_ROADMAP_ORCH_CLAUDE_MODEL") or model_default("CLAUDE_PLANNER_MODEL_DEFAULT") or "claude-sonnet-5-5"
+    model = os.environ.get("ADVANCE_ROADMAP_ORCH_CLAUDE_MODEL") or model_default("CLAUDE_PLANNER_MODEL_DEFAULT") or "claude-sonnet-5-6"
     effort = os.environ.get("ADVANCE_ROADMAP_ORCH_CLAUDE_EFFORT") or model_default("CLAUDE_PLANNER_EFFORT_DEFAULT") or "medium"
     proc = subprocess.run(
         [claude, "-p", prompt, "--model", model, "--effort", effort, "--permission-mode", "plan",

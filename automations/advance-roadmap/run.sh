@@ -16,7 +16,7 @@
 # Guardrails live in skills/advance-roadmap/SAFETY.md.
 set -u
 
-ROOT="${ADVANCE_ROADMAP_ROOT:-/Users/jake/.claude/automations/advance-roadmap}"
+ROOT="${ADVANCE_ROADMAP_ROOT:-$HOME/.claude/automations/advance-roadmap}"
 # Unattended: the status-glyph Stop hook must not force a sign-off turn over a result fence.
 export ADVANCE_ROADMAP_HEADLESS=1
 [ -r "$ROOT/lib/models.sh" ] || { echo "advance-roadmap: missing model defaults: $ROOT/lib/models.sh" >&2; exit 1; }
@@ -39,7 +39,7 @@ if [ -z "$CODE_DIR" ]; then
 fi
 # Children (worker.sh, lib/*.py) resolve the same dir without re-deciding.
 export PERSONAL_CODE_DIR="$CODE_DIR"
-SKILL_DIR="${ADVANCE_ROADMAP_SKILL_DIR:-/Users/jake/.claude/skills/advance-roadmap}"
+SKILL_DIR="${ADVANCE_ROADMAP_SKILL_DIR:-$HOME/.claude/skills/advance-roadmap}"
 # ORCHESTRATOR.md lives in the conductor skill (skills/conductor); everything else stays in SKILL_DIR.
 CONDUCTOR_DIR="${ADVANCE_ROADMAP_CONDUCTOR_DIR:-$(dirname "$SKILL_DIR")/conductor}"
 USAGE_PY="$ROOT/lib/usage.py"
@@ -65,6 +65,9 @@ QA_HANDOFF="$ROOT/qa-handoff.sh"
 QA_MODE="${ADVANCE_ROADMAP_QA:-review}"
 export ADVANCE_ROADMAP_QA="$QA_MODE"
 WORKSPACES_PY="$ROOT/lib/workspaces.py"
+# Cross-machine repo claims on GitHub (ADR 0012), off unless ADVANCE_ROADMAP_CLAIMS=1.
+CLAIMS_PY="$ROOT/lib/claims.py"
+CLAIM_HEARTBEAT_S="${ADVANCE_ROADMAP_CLAIM_HEARTBEAT_S:-900}"
 PARTIAL_TRIAGE_PY="$ROOT/lib/partialtriage.py"
 # 1 = each dispatched item runs in its own Superset workspace and ships as a merged PR
 # (the only output the Production Run leaderboard credits). 0 = run worker.sh in-process,
@@ -80,7 +83,11 @@ ORCH_CODEX_MODEL="${ADVANCE_ROADMAP_ORCH_CODEX_MODEL:-$CODEX_MODEL_DEFAULT}"
 ORCH_CLAUDE_MODEL="${ADVANCE_ROADMAP_ORCH_CLAUDE_MODEL:-$CLAUDE_PLANNER_MODEL_DEFAULT}"
 ORCH_CLAUDE_EFFORT="${ADVANCE_ROADMAP_ORCH_CLAUDE_EFFORT:-$CLAUDE_PLANNER_EFFORT_DEFAULT}"
 
-export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Users/jake/.local/bin"
+# ADVANCE_ROADMAP_EXTRA_PATH adds Linux CLI dirs (OMEN's systemd unit sets it; ADR 0012).
+export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@22/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/bin${ADVANCE_ROADMAP_EXTRA_PATH:+:$ADVANCE_ROADMAP_EXTRA_PATH}"
+# No Homebrew on Linux: an unset CLI path falls back to the one on PATH.
+[ -x "$CLAUDE" ] || CLAUDE="$(command -v claude 2>/dev/null || print -r -- "$CLAUDE")"
+[ -x "$CODEX" ] || CODEX="$(command -v codex 2>/dev/null || print -r -- "$CODEX")"
 
 LOGDIR="$ROOT/logs"
 PROBE_FLAG="$ROOT/.dispatch-probe-done"
@@ -492,6 +499,25 @@ run_worker_in_workspace() {
      { [ -s "$inflight_legacy" ] && kill -0 "$(cat "$inflight_legacy")" 2>/dev/null; }; then
     superset_skip="a worker from an earlier run is still running on $branch"; return 1
   fi
+  # One machine per repo (ADR 0012): claim the repo on GitHub before any workspace exists. Another
+  # machine's live claim keeps this plan for a later run; so does a claim we couldn't make.
+  local claim_item claim_repo="$CODE_DIR/$repo" claims_on="${ADVANCE_ROADMAP_CLAIMS:-}"
+  [ -n "$claims_on" ] || { [ -f "$ROOT/claims.on" ] && claims_on=1 || claims_on=0; }
+  claim_item="$(jq -r '.orchestrator.linear_id // empty' "$req")"
+  [ -n "$claim_item" ] || claim_item="$branch"
+  if [ "$claims_on" = 1 ]; then
+    local claim_out claim_rc=0
+    claim_out="$(python3 "$CLAIMS_PY" claim --repo "$claim_repo" --item "$claim_item" \
+                   --branch "$branch" --stamp "$STAMP" 2>>"$LOG")" || claim_rc=$?
+    if [ "$claim_rc" -eq 3 ]; then
+      claim_skip=1
+      superset_skip="$repo is claimed by $(print -r -- "$claim_out" | jq -r '.host // "another machine"' 2>/dev/null) for $(print -r -- "$claim_out" | jq -r '.item // "another item"' 2>/dev/null)"
+      return 1
+    elif [ "$claim_rc" -ne 0 ]; then
+      claim_skip=1; superset_skip="could not claim $repo on GitHub"; return 1
+    fi
+    echo "(claimed $repo for $claim_item on GitHub)"
+  fi
   # The terminal runs the user's shell, not launchd's env: carry over what this run set.
   {
     print -r -- '#!/bin/zsh'
@@ -509,20 +535,32 @@ run_worker_in_workspace() {
     # Settle here too: if run.sh timed out and moved on, nothing else would, and the next
     # tick would relaunch an item this worker already shipped.
     print -r -- "if python3 ${(q)PLAN_PY} --file ${(q)PENDING_PLAN} settle --worker-result ${(q)WORKER_RESULT} --worker-rc \$rc --request-file ${(q)req} >/dev/null 2>&1; then print -r -- complete > ${(q)RUN_DIR}/worker.complete; fi"
+    # A settled item frees its repo for the other machines, even when run.sh stopped waiting.
+    if [ "$claims_on" = 1 ]; then
+      print -r -- "if [ -f ${(q)RUN_DIR}/worker.complete ]; then python3 ${(q)CLAIMS_PY} release --repo ${(q)claim_repo} --item ${(q)claim_item} >/dev/null 2>&1; fi"
+    fi
   } > "$launcher"
   chmod 700 "$launcher"
   rm -f "$RUN_DIR/worker.pid" "$RUN_DIR/worker.exit" "$RUN_DIR/worker.complete"
   if ! python3 "$WORKSPACES_PY" launch --repo "$CODE_DIR/$repo" --branch "$branch" --name "${name//  / }" \
        --command "/bin/zsh ${(q)launcher}" --out "$RUN_DIR/workspace.json" >> "$LOG" 2>&1; then
+    [ "$claims_on" = 1 ] && python3 "$CLAIMS_PY" release --repo "$claim_repo" --item "$claim_item" >> "$LOG" 2>&1
     superset_skip="could not create the Superset workspace for $repo ($branch)"; return 1
   fi
   echo "(worker running in Superset workspace $(jq -r '.workspace_id' "$RUN_DIR/workspace.json") on $branch)"
-  local waited=0 pid=""
+  local waited=0 pid="" beat=0
   while [ ! -f "$RUN_DIR/worker.exit" ]; do
     sleep "$WORKER_POLL_S"; waited=$(( waited + WORKER_POLL_S ))
+    if [ "$claims_on" = 1 ] && [ $(( waited - beat )) -ge "$CLAIM_HEARTBEAT_S" ]; then
+      beat=$waited
+      python3 "$CLAIMS_PY" heartbeat --repo "$claim_repo" --item "$claim_item" >> "$LOG" 2>&1 \
+        || echo "(claim heartbeat for $repo failed; the claim stays until it goes stale)" >> "$LOG"
+    fi
     [ -z "$pid" ] && [ -s "$RUN_DIR/worker.pid" ] && pid="$(cat "$RUN_DIR/worker.pid")"
     if [ -z "$pid" ] && [ "$waited" -ge 180 ]; then
-      echo "(the workspace terminal never started the worker)"; worker_rc=1; return 0
+      echo "(the workspace terminal never started the worker)"; worker_rc=1
+      [ "$claims_on" = 1 ] && python3 "$CLAIMS_PY" release --repo "$claim_repo" --item "$claim_item" >> "$LOG" 2>&1
+      return 0
     fi
     if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && [ ! -f "$RUN_DIR/worker.exit" ]; then
       echo "(worker terminal exited without an exit code — closed or killed)"; worker_rc=1; break
@@ -533,6 +571,11 @@ run_worker_in_workspace() {
   done
   [ -f "$RUN_DIR/worker.exit" ] && worker_rc="$(cat "$RUN_DIR/worker.exit")"
   case "$worker_rc" in ''|*[!0-9]*) worker_rc=1 ;; esac
+  # Release only finished work. A timeout or an interrupted worker keeps the claim, so only this
+  # machine resumes the item (or another takes it over once the claim goes stale).
+  if [ "$claims_on" = 1 ] && { [ "$worker_rc" = 0 ] || [ -f "$RUN_DIR/worker.complete" ]; }; then
+    python3 "$CLAIMS_PY" release --repo "$claim_repo" --item "$claim_item" >> "$LOG" 2>&1 || true
+  fi
   cat "$RUN_DIR/worker-output.log" 2>/dev/null
   return 0
 }
@@ -1260,7 +1303,7 @@ open(sys.argv[2], "a").write("\n")
 PY
   fi
 
-  superset_skip=""
+  superset_skip=""; claim_skip=""
   if [ -f "$RUN_DIR/dispatch-rejected" ]; then
     # A refused dispatch is a no-op: no worker, nothing written to any repo or ticket.
     echo "(dispatch refused: $(cat "$RUN_DIR/dispatch-rejected") — no worker)"
@@ -1326,7 +1369,9 @@ PY
   [ "$req" = "$RUN_DIR/worker-request.json" ] || rm -f "$req"
 } >> "$LOG" 2>&1
 # zsh runs a redirected { } in this shell, so final_rc is still set here.
-if [ -n "${superset_skip:-}" ]; then
+if [ -n "${claim_skip:-}" ]; then
+  record skipped-claimed "$superset_skip"
+elif [ -n "${superset_skip:-}" ]; then
   record skipped-superset "$superset_skip"
 else
   record ran "" "${final_rc:-1}"

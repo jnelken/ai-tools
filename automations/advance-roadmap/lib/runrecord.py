@@ -6,7 +6,7 @@ an EXIT trap for aborts — so runs.jsonl has a row even when an agent crashed o
 was killed before reporting. Outcomes come from exit codes run.sh observed and
 from result files the agents wrote; nothing here reads the run log.
 
-  runrecord.py --root R append --stamp S --status ran|skipped-backoff|skipped-quota|skipped-lock|skipped-unchanged|skipped-superset|aborted
+  runrecord.py --root R append --stamp S --status ran|skipped-backoff|skipped-quota|skipped-lock|skipped-unchanged|skipped-superset|skipped-claimed|aborted
                [--detail TEXT] [--orch-provider P] [--orch-exit N] [--orch-result FILE]
                [--worker-status FILE] [--worker-result FILE] [--usage-log FILE] [--quota-gates FILE] [--exit N]
   runrecord.py --root R alert        # prints a Slack line when the error streak warrants one
@@ -16,6 +16,7 @@ import fcntl
 import hashlib
 import json
 import os
+import socket
 import sys
 import time
 from datetime import datetime
@@ -25,7 +26,8 @@ import tokens  # noqa: E402
 
 # dispatch-rejected: run.sh refused the planner's assignment, so nothing was checked or shipped.
 ERROR_OUTCOMES = ("error", "failed", "incomplete", "shipped-deploy-failed", "dispatch-rejected")
-SKIP_OUTCOMES = ("skipped-backoff", "skipped-quota", "skipped-lock", "skipped-unchanged", "skipped-superset")
+SKIP_OUTCOMES = ("skipped-backoff", "skipped-quota", "skipped-lock", "skipped-unchanged", "skipped-superset",
+                 "skipped-claimed")
 # A provider's usage ran out mid-run (planner banner, every worker over its gate or limited).
 # Not a tooling failure: it neither counts toward nor breaks an error streak, and never alerts.
 QUOTA_OUTCOMES = ("quota-paused",)
@@ -296,6 +298,8 @@ def cmd_append(a):
         "duration_s": int(now - started) if started else None,
         "status": a.status,
         "lane": a.lane,  # set when supervisor.py ran this as one of several parallel lanes
+        # Which machine ran it, once schedulers run on more than one (ADR 0012).
+        "host": os.environ.get("ADVANCE_ROADMAP_HOST") or socket.gethostname().split(".")[0],
         "outcome": outcome,
         "detail": detail,
         "exit": a.exit,
