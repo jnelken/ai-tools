@@ -32,6 +32,23 @@ The glyph answers "what do I owe this session, and how soon?". Work moves throug
 - When no decision that would change the result is left, ask one final question: offer specific areas worth exploring next, plus "Stop and build". Keep asking until I choose to stop.
 - Doesn't apply to "just make it" requests, headless or agent-driven runs, or a turn that needs no questions.
 
+## Waiting on Long-Running Work
+
+A Monitor is killed after 30 minutes whether or not its work is done. Choose the waiting tool by how many notifications the wait needs:
+
+- **One outcome** (CI finished, PR merged, PR opened, agent done): use a background Bash command (`run_in_background`) that loops and exits on the outcome, for example `until <check>; do sleep 120; done; echo <result>`. It has no 30-minute limit (verified for 45+ minutes, 2026-12-21) and notifies once when it exits. Write one wait per PR or job, so one target's errors can't hide another's.
+- **A stream of events** (an agent pushing commit after commit): use a Monitor whose script keeps its state in files. A re-armed watch then resumes without repeating events, and the script exits on its own once every target is finished.
+- **Waits of hours or days** (reviewer approvals, a scheduled release): use a session-scoped hourly `CronCreate` check or one background wait. Don't chain 30-minute Monitors.
+
+Every watch script must fail loudly:
+
+- Read each field with its own `gh --jq` call. Never pipe a PR body through `jq`, because raw body text breaks the parse and the watch goes silent.
+- Print errors to stdout prefixed `ERR`, and exit after repeated read failures.
+- Check that a commit hash looks like a hash before using it.
+- Match every terminal state (merged, closed, CI failed), not only success.
+
+Don't rely on `gh event listen` here. In a 45-minute test on 2026-12-21 it reconnected repeatedly and missed a push on woodrow #2245, then exited on timeout.
+
 ## Context Usage: Recommend /handoff
 
 Once conversation context passes roughly 50% of the window, proactively recommend running `/handoff` — don't wait for me to notice the session is getting heavy. Mention it once, briefly, at a natural break in the work (not mid-tool-call-chain), and let me decide; don't invoke it unprompted. Skip the reminder if a handoff was already offered or run earlier in the same session.
