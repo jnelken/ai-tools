@@ -164,3 +164,41 @@ class BatchClaimTests(unittest.TestCase):
         self.assertEqual(held['status'], 'deferred')
         self.assertEqual(held['claimed_by'], 'OMEN')
         self.assertEqual(free['status'], 'queued')
+
+
+class StreamCapTests(unittest.TestCase):
+    """The quota scheduler streams work through Batch.run_stream; the pilot cap must hold there too."""
+
+    def setUp(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import daily_batch
+        self.mod = daily_batch
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        (self.root / 'runs' / 's1').mkdir(parents=True)
+        (self.root / 'runs' / 's2').mkdir(parents=True)
+        for target, value in ((daily_batch, 'ROOT'), ):
+            patcher = patch.object(target, value, self.root)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(daily_batch.claims, 'enabled', return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.batch = daily_batch.Batch.__new__(daily_batch.Batch)
+        self.batch.budget = None
+
+    def test_second_work_item_of_the_day_is_canceled(self):
+        first = {'stamp': 's1', 'action': 'dispatch_worker', 'status': 'ready'}
+        second = {'stamp': 's2', 'action': 'resume_worker', 'status': 'ready'}
+        with patch.object(self.mod, 'CLAIMS_DAILY_CAP', 1):
+            self.assertFalse(self.batch.claims_cap_blocks(first))
+            self.batch.count_claims_release(first)
+            self.assertTrue(self.batch.claims_cap_blocks(second))
+        self.assertEqual(second['status'], 'canceling')
+        self.assertTrue((self.root / 'runs' / 's2' / 'batch-cancel').exists())
+
+    def test_bookkeeping_is_never_capped(self):
+        with patch.object(self.mod, 'CLAIMS_DAILY_CAP', 1):
+            self.batch.count_claims_release({'stamp': 's1', 'action': 'dispatch_worker'})
+            self.assertFalse(self.batch.claims_cap_blocks({'stamp': 's2', 'action': 'bookkeeping'}))
