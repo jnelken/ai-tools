@@ -1,9 +1,9 @@
 {
-  "ranAt": "2026-12-23T11:33:28.559Z",
+  "ranAt": "2026-12-23T11:35:01.652Z",
   "threshold": 0.6,
   "load": {
     "ok": true,
-    "loadMs": 1327
+    "loadMs": 3448
   },
   "summary": {
     "fixtures": 10,
@@ -36,7 +36,7 @@
       "fixtures": 10,
       "passed": 10,
       "quality": 1,
-      "latencyMs": 61028,
+      "latencyMs": 60582,
       "retries": 0,
       "costComplete": true,
       "costUsd": 0.018489,
@@ -48,7 +48,7 @@
       "fixtures": 10,
       "passed": 10,
       "quality": 1,
-      "latencyMs": 81781,
+      "latencyMs": 80121,
       "retries": 0,
       "costComplete": true,
       "costUsd": 0.194888,
@@ -64,7 +64,7 @@
       "difficulty": "easy",
       "laya": {
         "ok": true,
-        "latencyMs": 1950,
+        "latencyMs": 354,
         "inputTokens": 437,
         "parsed": {
           "ok": true,
@@ -89,7 +89,7 @@
         "pass": true,
         "costUsd": 0.0023159,
         "latencyMs": 4873,
-        "scoreMs": 341
+        "scoreMs": 29
       },
       "capable": {
         "pass": true,
@@ -109,7 +109,7 @@
       "difficulty": "easy",
       "laya": {
         "ok": true,
-        "latencyMs": 854,
+        "latencyMs": 321,
         "inputTokens": 489,
         "parsed": {
           "ok": true,
@@ -134,7 +134,7 @@
         "pass": true,
         "costUsd": 0.0023199,
         "latencyMs": 6595,
-        "scoreMs": 66
+        "scoreMs": 27
       },
       "capable": {
         "pass": true,
@@ -154,7 +154,7 @@
       "difficulty": "easy",
       "laya": {
         "ok": true,
-        "latencyMs": 775,
+        "latencyMs": 392,
         "inputTokens": 621,
         "parsed": {
           "ok": true,
@@ -179,7 +179,7 @@
         "pass": true,
         "costUsd": 0.00167638,
         "latencyMs": 4239,
-        "scoreMs": 50
+        "scoreMs": 28
       },
       "capable": {
         "pass": true,
@@ -199,7 +199,7 @@
       "difficulty": "easy",
       "laya": {
         "ok": true,
-        "latencyMs": 519,
+        "latencyMs": 333,
         "inputTokens": 525,
         "parsed": {
           "ok": true,
@@ -224,7 +224,7 @@
         "pass": true,
         "costUsd": 0.0023637000000000003,
         "latencyMs": 6152,
-        "scoreMs": 44
+        "scoreMs": 27
       },
       "capable": {
         "pass": true,
@@ -244,7 +244,7 @@
       "difficulty": "moderate",
       "laya": {
         "ok": true,
-        "latencyMs": 571,
+        "latencyMs": 386,
         "inputTokens": 609,
         "parsed": {
           "ok": true,
@@ -269,7 +269,7 @@
         "pass": true,
         "costUsd": 0.00173908,
         "latencyMs": 6294,
-        "scoreMs": 40
+        "scoreMs": 28
       },
       "capable": {
         "pass": true,
@@ -289,7 +289,7 @@
       "difficulty": "moderate",
       "laya": {
         "ok": true,
-        "latencyMs": 487,
+        "latencyMs": 346,
         "inputTokens": 533,
         "parsed": {
           "ok": true,
@@ -314,7 +314,7 @@
         "pass": true,
         "costUsd": 0.00040466,
         "latencyMs": 4468,
-        "scoreMs": 40
+        "scoreMs": 27
       },
       "capable": {
         "pass": true,
@@ -334,7 +334,7 @@
       "difficulty": "moderate",
       "laya": {
         "ok": true,
-        "latencyMs": 616,
+        "latencyMs": 456,
         "inputTokens": 765,
         "parsed": {
           "ok": true,
@@ -359,7 +359,7 @@
         "pass": true,
         "costUsd": 0.0023234,
         "latencyMs": 3971,
-        "scoreMs": 39
+        "scoreMs": 28
       },
       "capable": {
         "pass": true,
@@ -379,7 +379,7 @@
       "difficulty": "hard",
       "laya": {
         "ok": true,
-        "latencyMs": 552,
+        "latencyMs": 441,
         "inputTokens": 633,
         "parsed": {
           "ok": true,
@@ -404,7 +404,7 @@
         "pass": true,
         "costUsd": 0.002421,
         "latencyMs": 8025,
-        "scoreMs": 45
+        "scoreMs": 28
       },
       "capable": {
         "pass": true,
@@ -424,7 +424,7 @@
       "difficulty": "hard",
       "laya": {
         "ok": true,
-        "latencyMs": 529,
+        "latencyMs": 361,
         "inputTokens": 593,
         "parsed": {
           "ok": true,
@@ -469,7 +469,7 @@
       "difficulty": "hard",
       "laya": {
         "ok": true,
-        "latencyMs": 536,
+        "latencyMs": 530,
         "inputTokens": 885,
         "parsed": {
           "ok": true,
@@ -494,7 +494,7 @@
         "pass": true,
         "costUsd": 0.0023955,
         "latencyMs": 7335,
-        "scoreMs": 30
+        "scoreMs": 27
       },
       "capable": {
         "pass": true,
