@@ -126,5 +126,23 @@ test('topoSort fixture rejects an ordering that ignores dependencies', async () 
     }`,
     fixture,
   );
-  assert.equal(result.pass, false);
+  assert.equal(result.error, 'test_mismatch');
+  assert.deepEqual(
+    result.failures.map(({ expected, actual }) => ({ expected, actual })),
+    [{ expected: ['b', 'c', 'a'], actual: ['a', 'b', 'c'] }],
+  );
+});
+
+test('extractCode keeps exported source that quotes a fence', () => {
+  const source = [
+    'module.exports = function f() {',
+    '/*',
+    '```js',
+    'quoted',
+    '```',
+    '*/',
+    '  return 1;',
+    '};',
+  ].join('\n');
+  assert.equal(extractCode(source), source);
 });

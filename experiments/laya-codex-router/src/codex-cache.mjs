@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { cacheKey } from './cache-key.mjs';
 
 /**
@@ -47,6 +47,16 @@ export function persistableCache(cache, fixtures) {
     }
   }
   return kept;
+}
+
+/** A missing, unreadable, or non-object cache file is an empty cache. */
+export async function readCacheFile(cachePath) {
+  try {
+    const cache = JSON.parse(await readFile(cachePath, 'utf8'));
+    return cache && typeof cache === 'object' && !Array.isArray(cache) ? cache : {};
+  } catch {
+    return {};
+  }
 }
 
 /** The only writer of the cache file. */

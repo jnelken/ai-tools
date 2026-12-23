@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import {
   isCompletedTurn,
   persistableCache,
+  readCacheFile,
   readCachedTurn,
   turnPassed,
   writeCachedTurn,
@@ -101,4 +105,24 @@ test('renderCodexPrompt carries the context Laya judges and keys the cache', () 
   const withHistory = { ...bare, context: [{ role: 'assistant', content: 'prior-turn-marker' }] };
   assert.match(renderCodexPrompt(withHistory), /assistant: prior-turn-marker/);
   assert.notEqual(cacheKey(bare, 'cheap'), cacheKey(withHistory, 'cheap'));
+});
+
+test('readCacheFile treats anything but a JSON object as empty', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'laya-cache-'));
+  const file = path.join(dir, 'cache.json');
+  try {
+    assert.deepEqual(await readCacheFile(file), {});
+    for (const [text, expected] of [
+      ['null', {}],
+      ['[1]', {}],
+      ['7', {}],
+      ['not json', {}],
+      ['{"a":1}', { a: 1 }],
+    ]) {
+      await writeFile(file, text);
+      assert.deepEqual(await readCacheFile(file), expected, text);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

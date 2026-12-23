@@ -31,8 +31,10 @@ test('only the score worker imports the in-process evaluator', async () => {
 
 test('scoreSolution is the scoring entry point used by evaluation', async () => {
   const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
-  assert.match(evalSrc, /scoreSolution\(/);
-  assert.match(evalSrc, /turnPassed\(/);
+  const measureSrc = await readFile(path.join(srcDir, 'measure.mjs'), 'utf8');
+  assert.match(measureSrc, /score = scoreSolution/);
+  assert.match(measureSrc, /turnPassed\(/);
+  assert.match(evalSrc, /scoredTurn\(/);
   assert.match(evalSrc, /aggregatePolicies\(rows, loaded\.loadMs\)/);
   assert.equal(evalSrc.includes('score-eval.mjs'), false);
 });

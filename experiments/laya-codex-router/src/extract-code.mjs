@@ -4,8 +4,6 @@ import vm from 'node:vm';
 const FENCE =
   /^[ \t]*```(?:javascript|js|mjs)?[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/im;
 
-const SOURCE_START = /^(?:\/\/|\/\*|(?:async\s+)?function\b|const\b|let\b|var\b)/;
-
 function compiles(source) {
   try {
     new vm.Script(source);
@@ -39,10 +37,12 @@ function sliceParseableFunction(source) {
 
 export function extractCode(text) {
   const raw = String(text ?? '');
-  // Source may quote a fence in a comment or string. A Markdown reply can also
-  // parse (as template literals), so the response must open like code too.
-  const whole = raw.trim();
-  if (SOURCE_START.test(whole) && compiles(whole)) return whole;
   const match = raw.match(FENCE);
+  // Source may quote a fence inside a comment or template literal. Then the whole
+  // reply parses but the text before the fence is left unterminated. A Markdown
+  // wrapper follows nothing, or prose that does not parse.
+  if (match && compiles(raw) && !compiles(raw.slice(0, match.index))) {
+    return raw.trim();
+  }
   return sliceParseableFunction(match ? match[1] : raw);
 }
