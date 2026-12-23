@@ -26,6 +26,36 @@ test('runCodexTurn returns a failed turn when codex cannot spawn', async () => {
   }
 });
 
+test('runCodexTurn accepts a zero-exit stream that emits turn.completed', async () => {
+  const turn = await runCodexTurn('cheap', FIXTURES[0], {
+    command: process.execPath,
+    args: [
+      '-e',
+      [
+        'console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"function reverseString(s){return s}"}}));',
+        'console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:10,output_tokens:4}}));',
+      ].join(''),
+    ],
+  });
+  assert.equal(turn.exitCode, 0);
+  assert.equal(turn.completed, true);
+  assert.equal(turn.error, null);
+  assert.equal(turn.usage.output_tokens, 4);
+});
+
+test('runCodexTurn fails a zero-exit stream that never emits turn.completed', async () => {
+  const turn = await runCodexTurn('cheap', FIXTURES[0], {
+    command: process.execPath,
+    args: [
+      '-e',
+      'console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"function reverseString(s){return s}"}}));',
+    ],
+  });
+  assert.notEqual(turn.exitCode, 0);
+  assert.equal(turn.completed, false);
+  assert.ok(turn.error);
+});
+
 test('runCodexTurn fails a turn that exits 0 after the timeout SIGTERM', async () => {
   const turn = await runCodexTurn('cheap', FIXTURES[0], {
     command: process.execPath,

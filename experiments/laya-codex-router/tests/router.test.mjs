@@ -72,22 +72,26 @@ test('decideRoute owns the routing policy', () => {
 });
 
 test('routeTurn delegates load failure and parsed answers to decideRoute', () => {
-  assert.deepEqual(
-    routeTurn({ loadOk: false, error: 'no weights' }),
-    decideRoute({ layaOk: false, error: 'no weights' }),
-  );
+  assert.deepEqual(routeTurn({ loadOk: false, error: 'no weights' }), {
+    model: 'capable',
+    reason: 'fallback_error',
+  });
+  assert.deepEqual(routeTurn({ loadOk: false }), {
+    model: 'capable',
+    reason: 'fallback_load',
+  });
   const parsed = parseLayaAnswers({
     answers: {
       route: { choice: 'cheap', answer_confidence: 0.77 },
     },
   });
+  assert.deepEqual(routeTurn({ loadOk: true, parsed }), {
+    model: 'cheap',
+    reason: 'laya_cheap',
+  });
   assert.deepEqual(
-    routeTurn({ loadOk: true, parsed }),
-    decideRoute({
-      layaOk: true,
-      routeChoice: 'cheap',
-      answerConfidence: 0.77,
-    }),
+    routeTurn({ loadOk: true, parsed: { ok: false } }),
+    { model: 'capable', reason: 'invalid_output' },
   );
 });
 
@@ -97,17 +101,10 @@ test('routeTurn delegates prompt overflow to decideRoute', () => {
     promptFits: false,
     parsed: { ok: true, routeChoice: 'cheap', answerConfidence: 0.99 },
   };
-  const expected = { model: 'capable', reason: 'prompt_overflow' };
-  assert.deepEqual(routeTurn(overflow), expected);
-  assert.deepEqual(
-    routeTurn(overflow),
-    decideRoute({
-      layaOk: true,
-      promptFits: false,
-      routeChoice: 'cheap',
-      answerConfidence: 0.99,
-    }),
-  );
+  assert.deepEqual(routeTurn(overflow), {
+    model: 'capable',
+    reason: 'prompt_overflow',
+  });
 });
 
 test('parseLayaAnswers rejects a missing route', () => {

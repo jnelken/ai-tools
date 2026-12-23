@@ -1,12 +1,19 @@
 import { cacheKey } from './cache-key.mjs';
 
 /**
- * Cache owner for Codex turns. Only a completed CLI turn may be reused.
- * Test failures still count as completed: the model answered. Spawn errors,
- * timeouts, and non-zero exits must be retried on the next eval.
+ * Cache owner for Codex turns. Only a CLI turn that emitted `turn.completed`
+ * may be reused or counted as quality. Test failures still count as completed:
+ * the model answered. Spawn errors, timeouts, non-zero exits, and a zero exit
+ * without that event must be retried on the next eval.
+ *
+ * Invariant: cache read/write and quality scoring all enter through this
+ * function. Owner: isCompletedTurn().
  */
 export function isCompletedTurn(turn) {
-  return Boolean(turn) && turn.exitCode === 0 && !turn.error;
+  if (!turn || turn.exitCode !== 0 || turn.error) return false;
+  if (turn.completed === true) return true;
+  // Rows written before `completed` existed recorded usage only from turn.completed.
+  return turn.completed !== false && turn.usage != null;
 }
 
 /** Quality pass requires a completed CLI turn and a passing score. */

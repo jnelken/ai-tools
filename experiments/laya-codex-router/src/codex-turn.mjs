@@ -25,13 +25,14 @@ export function costUsd(model, usage) {
   );
 }
 
-function parseCodexJsonl(stdout) {
+export function parseCodexJsonl(stdout) {
   const lines = stdout
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
   let text = '';
   let usage = null;
+  let completed = false;
   for (const line of lines) {
     let event;
     try {
@@ -42,11 +43,12 @@ function parseCodexJsonl(stdout) {
     if (event?.type === 'item.completed' && event.item?.type === 'agent_message') {
       text = event.item.text ?? text;
     }
-    if (event?.type === 'turn.completed' && event.usage) {
-      usage = event.usage;
+    if (event?.type === 'turn.completed') {
+      completed = true;
+      if (event.usage) usage = event.usage;
     }
   }
-  return { text, usage };
+  return { text, usage, completed };
 }
 
 export function modelConfig(kind) {
@@ -77,7 +79,10 @@ export async function runCodexTurn(kind, fixture, overrides = {}) {
       ...overrides,
     });
     const parsed = parseCodexJsonl(result.stdout);
-    const failed = result.timedOut === true || result.exitCode !== 0;
+    const failed =
+      result.timedOut === true ||
+      result.exitCode !== 0 ||
+      parsed.completed !== true;
     return {
       kind,
       model,
@@ -87,7 +92,17 @@ export async function runCodexTurn(kind, fixture, overrides = {}) {
       text: parsed.text,
       usage: parsed.usage,
       costUsd: costUsd(model, parsed.usage),
-      error: failed ? (result.stderr || 'codex_timeout').slice(-500) : null,
+      completed: parsed.completed === true && !failed,
+      error: failed
+        ? (
+            result.stderr ||
+            (result.timedOut
+              ? 'codex_timeout'
+              : parsed.completed
+                ? 'codex_failed'
+                : 'codex_incomplete')
+          ).slice(-500)
+        : null,
     };
   } finally {
     await rm(workdir, { recursive: true, force: true });

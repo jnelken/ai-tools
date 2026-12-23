@@ -5,7 +5,14 @@ import { ANSWER_CONFIDENCE_THRESHOLD } from './constants.mjs';
 import { costUsd, runCodexTurn } from './codex-turn.mjs';
 import { FIXTURES } from './fixtures.mjs';
 import { judgeFixture, loadPinnedLaya } from './load-laya.mjs';
-import { addTurn, emptyTotals, quality, roundMoney } from './metrics.mjs';
+import {
+  addTurn,
+  emptyTotals,
+  quality,
+  roundMoney,
+  routedPolicyLatencyMs,
+  routedTurnLatencyMs,
+} from './metrics.mjs';
 import { routeTurn } from './router.mjs';
 import { readCachedTurn, turnPassed, writeCachedTurn } from './codex-cache.mjs';
 import { scoreSolution } from './score.mjs';
@@ -121,16 +128,18 @@ for (const row of rows) {
   addTurn(routed, {
     pass: row.routed.finalPass,
     costUsd: (first.costUsd ?? 0) + (row.routed.retried ? row.capable.costUsd ?? 0 : 0),
-    latencyMs:
-      (row.laya.latencyMs ?? 0) +
-      (first.latencyMs ?? 0) +
-      (row.routed.retried ? row.capable.latencyMs ?? 0 : 0),
+    latencyMs: routedTurnLatencyMs({
+      judgeMs: row.laya.latencyMs,
+      firstMs: first.latencyMs,
+      retryMs: row.routed.retried ? row.capable.latencyMs : 0,
+    }),
   });
   if (row.routed.retried) {
     routed.retries += 1;
     routed.retryCostUsd += row.capable.costUsd ?? 0;
   }
 }
+routed.latencyMs = routedPolicyLatencyMs(routed.latencyMs, loaded.loadMs);
 
 const labelHits = rows.filter((row) => row.route.model === row.label).length;
 const report = {

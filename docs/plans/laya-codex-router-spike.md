@@ -40,14 +40,14 @@ On 10 labeled fixtures, route+gate agreement with the human label was 6/10. Most
 
 ### Measured Codex comparison
 
-Ten secret-free fixtures, each scored by unit tests. Numbers from `experiments/laya-codex-router/results/latest.json`:
+Ten secret-free fixtures, each scored by unit tests. Numbers from `experiments/laya-codex-router/results/latest.json`. Laya-routed latency includes the recorded 1,484 ms model load plus per-turn judging:
 
 | Policy | Quality | Cost (USD) | Latency (ms) | Retries |
 | --- | --- | --- | --- | --- |
 | Always Sol | 10/10 | 0.2395 | 83,739 | 0 |
 | Always Luna | 9/10 | 0.02087 | 65,703 | 0 |
 | Luna, retry Sol on test fail | 10/10 | 0.02996 | 72,278 | 1 |
-| Laya-routed, retry Sol on Luna fail | 10/10 | 0.144944 | 81,137 | 0 |
+| Laya-routed, retry Sol on Luna fail | 10/10 | 0.144944 | 82,621 | 0 |
 
 Luna's only miss was `lastN`: `arr.slice(-n)` returns the whole array when `n = 0`. The gate kept that turn on Sol because Laya's cheap answer was only 0.568 confident. Misrouting retry cost on the Laya policy was therefore $0 on this set. The measured retry cost of the one Luna miss, if it had been sent cheap, is $0.009091 plus the failed Luna call.
 

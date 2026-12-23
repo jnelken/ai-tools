@@ -9,12 +9,32 @@ import {
 import { cacheKey } from '../src/cache-key.mjs';
 import { FIXTURES } from '../src/fixtures.mjs';
 
+const USAGE = { input_tokens: 10, output_tokens: 4 };
+
 const TABLE = [
   { name: 'missing turn', turn: null, expected: false },
   { name: 'spawn failure', turn: { exitCode: 1, error: 'spawn codex ENOENT' }, expected: false },
   { name: 'timeout', turn: { exitCode: 1, error: 'codex_timeout' }, expected: false },
-  { name: 'completed wrong answer', turn: { exitCode: 0, error: null, pass: false }, expected: true },
-  { name: 'completed pass', turn: { exitCode: 0, error: null, pass: true }, expected: true },
+  {
+    name: 'zero exit without turn.completed',
+    turn: { exitCode: 0, error: null, completed: false, text: 'function reverseString(s) { return s; }' },
+    expected: false,
+  },
+  {
+    name: 'completed wrong answer',
+    turn: { exitCode: 0, error: null, completed: true, pass: false },
+    expected: true,
+  },
+  {
+    name: 'completed pass',
+    turn: { exitCode: 0, error: null, completed: true, pass: true },
+    expected: true,
+  },
+  {
+    name: 'legacy cache row with usage from turn.completed',
+    turn: { exitCode: 0, error: null, usage: USAGE, pass: true },
+    expected: true,
+  },
 ];
 
 test('isCompletedTurn owns cache reuse policy', () => {
@@ -24,10 +44,12 @@ test('isCompletedTurn owns cache reuse policy', () => {
 });
 
 test('turnPassed requires a completed turn and a passing score', () => {
-  const completed = { exitCode: 0, error: null };
+  const completed = { exitCode: 0, error: null, completed: true };
+  const incomplete = { exitCode: 0, error: null, completed: false };
   const timedOut = { exitCode: 1, error: 'codex_timeout' };
   assert.equal(turnPassed(completed, true), true);
   assert.equal(turnPassed(completed, false), false);
+  assert.equal(turnPassed(incomplete, true), false);
   assert.equal(turnPassed(timedOut, true), false);
 });
 
@@ -42,7 +64,21 @@ test('read and write delegate to isCompletedTurn', () => {
   cache[cacheKey(fixture, 'cheap')] = failed;
   assert.equal(readCachedTurn(cache, fixture, 'cheap'), null);
 
-  const completed = { exitCode: 0, error: null, text: 'function reverseString(s) { return s; }' };
+  const incomplete = {
+    exitCode: 0,
+    error: null,
+    completed: false,
+    text: 'function reverseString(s) { return s; }',
+  };
+  assert.equal(writeCachedTurn(cache, fixture, 'cheap', incomplete), false);
+  assert.equal(readCachedTurn(cache, fixture, 'cheap'), null);
+
+  const completed = {
+    exitCode: 0,
+    error: null,
+    completed: true,
+    text: 'function reverseString(s) { return s; }',
+  };
   assert.equal(writeCachedTurn(cache, fixture, 'cheap', completed), true);
   assert.deepEqual(readCachedTurn(cache, fixture, 'cheap'), completed);
 });

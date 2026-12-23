@@ -17,6 +17,16 @@ export function addTurn(totals, turn) {
   return totals;
 }
 
+/** Per-turn routed latency: judge plus the model that ran, and a retry if any. */
+export function routedTurnLatencyMs({ judgeMs = 0, firstMs = 0, retryMs = 0 } = {}) {
+  return (judgeMs ?? 0) + (firstMs ?? 0) + (retryMs ?? 0);
+}
+
+/** Cold routed policy latency includes the one-time Laya load. */
+export function routedPolicyLatencyMs(turnLatencyMs, loadMs = 0) {
+  return (turnLatencyMs ?? 0) + (loadMs ?? 0);
+}
+
 export function quality(totals) {
   if (!totals.fixtures) return 0;
   return totals.passed / totals.fixtures;
