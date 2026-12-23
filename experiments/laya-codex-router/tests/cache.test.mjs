@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -9,6 +9,7 @@ import {
   readCacheFile,
   readCachedTurn,
   turnPassed,
+  writeCacheFile,
   writeCachedTurn,
 } from '../src/codex-cache.mjs';
 import { cacheKey } from '../src/cache-key.mjs';
@@ -122,6 +123,26 @@ test('readCacheFile treats anything but a JSON object as empty', async () => {
       await writeFile(file, text);
       assert.deepEqual(await readCacheFile(file), expected, text);
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('writeCacheFile puts only valid current-key rows on disk', async () => {
+  const fixture = FIXTURES[0];
+  const done = { exitCode: 0, error: null, completed: true };
+  const cache = {
+    [cacheKey(fixture, 'cheap')]: done,
+    [cacheKey(fixture, 'capable')]: { exitCode: 0, error: null, completed: false },
+    'reverse-string:cheap:stale': done,
+  };
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'laya-cache-'));
+  try {
+    const file = path.join(dir, 'cache.json');
+    await writeCacheFile(file, cache, [fixture]);
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), {
+      [cacheKey(fixture, 'cheap')]: done,
+    });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

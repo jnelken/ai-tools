@@ -146,3 +146,34 @@ test('extractCode keeps exported source that quotes a fence', () => {
   ].join('\n');
   assert.equal(extractCode(source), source);
 });
+
+test('extractCode skips a quoted fence even with trailing status text', () => {
+  const source = [
+    '/*',
+    '```js',
+    'function f() { return 0; }',
+    '```',
+    '*/',
+    'function f() { return 1; }',
+  ].join('\n');
+  assert.equal(extractCode(`${source}\n🏁 Done`), source);
+});
+
+test('mergeIntervals fixture rejects merging in input order', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'merge-intervals');
+  const result = await scoreSolution(
+    `function mergeIntervals(intervals) {
+      const out = [];
+      for (const [a, b] of intervals) {
+        const last = out.at(-1);
+        if (last && a <= last[1] && b >= last[0]) last[1] = Math.max(last[1], b);
+        else out.push([a, b]);
+      }
+      return out;
+    }`,
+    fixture,
+  );
+  assert.equal(result.error, 'test_mismatch');
+  assert.equal(result.failures.length, 1);
+  assert.deepEqual(result.failures[0].expected, [[1, 6], [8, 10]]);
+});

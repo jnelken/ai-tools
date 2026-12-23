@@ -13,6 +13,16 @@ function compiles(source) {
   }
 }
 
+/** The most leading lines of a reply that parse as JavaScript. */
+function longestSource(text) {
+  const lines = text.split('\n');
+  for (let end = lines.length; end > 0; end -= 1) {
+    const candidate = lines.slice(0, end).join('\n');
+    if (compiles(candidate)) return candidate;
+  }
+  return '';
+}
+
 /**
  * Keep a complete parseable function. Trailing status text is dropped only
  * when the full extract does not compile; V8 decides which braces belong to
@@ -41,8 +51,10 @@ export function extractCode(text) {
   // Source may quote a fence inside a comment or template literal. Then the whole
   // reply parses but the text before the fence is left unterminated. A Markdown
   // wrapper follows nothing, or prose that does not parse.
-  if (match && compiles(raw) && !compiles(raw.slice(0, match.index))) {
-    return raw.trim();
+  // Trailing status lines are dropped before deciding.
+  if (match && !compiles(raw.slice(0, match.index))) {
+    const source = longestSource(raw);
+    if (source.length > match.index) return source.trim();
   }
   return sliceParseableFunction(match ? match[1] : raw);
 }

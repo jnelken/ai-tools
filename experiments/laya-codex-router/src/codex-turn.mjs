@@ -17,9 +17,12 @@ export function costUsd(model, usage) {
   const price = PRICE_PER_MILLION[model];
   if (!price || !usage) return null;
   const cached = usage.cached_input_tokens ?? 0;
-  const input = Math.max(0, (usage.input_tokens ?? 0) - cached);
+  // Incomplete or malformed usage is unpriced, never free.
+  const counts = [usage.input_tokens, usage.output_tokens, cached];
+  if (!counts.every((count) => Number.isInteger(count) && count >= 0)) return null;
+  const input = Math.max(0, usage.input_tokens - cached);
   // Codex `output_tokens` already includes reasoning tokens.
-  const output = usage.output_tokens ?? 0;
+  const output = usage.output_tokens;
   return (
     (input * price.input + cached * price.cachedInput + output * price.output) /
     1_000_000

@@ -75,3 +75,17 @@ test('runCodexTurn fails a turn that exits 0 after the timeout SIGTERM', async (
   assert.equal(turn.completed, false);
   assert.equal(turn.error, 'codex_timeout');
 });
+
+test('costUsd leaves incomplete or malformed usage unpriced', () => {
+  for (const usage of [
+    {},
+    { input_tokens: 10 },
+    { output_tokens: 10 },
+    { input_tokens: '10', output_tokens: 1 },
+    { input_tokens: 10, output_tokens: -1 },
+    { input_tokens: 10, output_tokens: 1.5 },
+    { input_tokens: 10, output_tokens: 1, cached_input_tokens: Number.NaN },
+  ]) {
+    assert.equal(costUsd('gpt-6-sol', usage), null, JSON.stringify(usage));
+  }
+});
