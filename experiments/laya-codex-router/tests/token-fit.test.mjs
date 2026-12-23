@@ -10,6 +10,7 @@ import {
   packedStateFitsLaya,
   packedStateFitsWindow,
   resolveLayaModelDir,
+  stateRoom,
 } from '../src/token-fit.mjs';
 
 const MODEL_DIR = resolveLayaModelDir();
@@ -77,4 +78,21 @@ test('packedStateFitsLaya accepts every labeled fixture', async (t) => {
     );
     assert.equal(await packedStateFitsLaya(MODEL_DIR, state), true, fixture.id);
   }
+});
+
+test('the question header is subtracted from the room left for state', () => {
+  const question = { type: 'choice', instructions: 'pick a route for this turn', criteria: ['cheap', 'capable'] };
+  const window = { maxLen: 40, headMaxLen: 20 };
+  const room = stateRoom(spaceEncode, FAKE_IDS, question, window.maxLen, window.headMaxLen);
+  assert.ok(room > 0 && room < window.maxLen - 1);
+  const fits = (tokens) =>
+    packedStateFitsWindow({
+      encode: spaceEncode,
+      ids: FAKE_IDS,
+      state: Array.from({ length: tokens }, () => 'a').join(' '),
+      questions: { route: question },
+      ...window,
+    });
+  assert.equal(fits(room), true);
+  assert.equal(fits(room + 1), false);
 });

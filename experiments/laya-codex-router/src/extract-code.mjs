@@ -32,9 +32,10 @@ function sliceParseableFunction(source) {
   const trimmed = source.trim();
   if (compiles(trimmed)) return trimmed;
 
-  // Keep top-level helpers: prefer the leading lines that parse and define a function.
+  // Keep top-level helpers: prefer the leading lines that parse and define or
+  // export something. The scorer then checks for the requested export.
   const leading = longestSource(trimmed).trim();
-  if (/\bfunction\s+[A-Za-z_$]|=>/.test(leading)) return leading;
+  if (/\bfunction\s+[A-Za-z_$]|=>|\bexports\b/.test(leading)) return leading;
 
   const start = trimmed.search(/function\s+[A-Za-z_$]/);
   if (start < 0) return trimmed;

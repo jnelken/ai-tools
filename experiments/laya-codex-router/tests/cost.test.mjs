@@ -71,6 +71,8 @@ test('runCodexTurn fails a turn that exits 0 after the timeout SIGTERM', async (
     timeoutMs: 1000,
     hardKillMs: 1000,
   });
+  // Usage proves the handler's completion event arrived after the timeout.
+  assert.deepEqual(turn.usage, { input_tokens: 1, output_tokens: 1 });
   assert.notEqual(turn.exitCode, 0);
   assert.equal(turn.completed, false);
   assert.equal(turn.error, 'codex_timeout');

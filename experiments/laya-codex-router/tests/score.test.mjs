@@ -210,3 +210,10 @@ test('fixtures reject plausible wrong solutions', async () => {
     assert.equal(result.error, 'test_mismatch', id);
   }
 });
+
+test('a CommonJS method-shorthand answer survives a trailing status line', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
+  const source = 'module.exports = { reverseString(s) { return s.split("").reverse().join(""); } };';
+  assert.equal(extractCode(`${source}\n🏁 Done`), source);
+  assert.equal((await scoreSolution(`${source}\n🏁 Done`, fixture)).pass, true);
+});
