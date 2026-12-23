@@ -99,12 +99,18 @@ class RepoSyncTests(unittest.TestCase):
         npm = bin_dir / 'npm'
         npm.write_text('#!/bin/sh\necho "$@" > npm-args\n')
         npm.chmod(0o755)
-        repos = [self.origin('web', {'ROADMAP.md': 'x', 'package-lock.json': '{}'})]
+        repos = [self.origin('web', {'ROADMAP.md': 'x', 'package.json': '{}', 'package-lock.json': '{}'})]
         with patch.dict(os.environ, {'PATH': f'{bin_dir}:{os.environ["PATH"]}'}):
             result = repo_sync.sync(self.code, repos=repos, path_check=self.path_check, cloner=self.cloner,
                                     log=lambda *_: None)[0]
         self.assertEqual(result['setup'], 'done')
         self.assertEqual((self.code / 'web' / 'npm-args').read_text().strip(), 'ci')
+
+    def test_lockfile_without_package_json_is_not_installed(self):
+        repos = [self.origin('dots', {'ROADMAP.md': 'x', 'package-lock.json': '{}'})]
+        result = repo_sync.sync(self.code, repos=repos, path_check=self.path_check, cloner=self.cloner,
+                                log=lambda *_: None)[0]
+        self.assertEqual((result['clone'], result['setup']), ('done', 'skipped'))
 
     def test_missing_tool_skips_setup_but_keeps_the_clone(self):
         repos = [self.origin('rusty', {'ROADMAP.md': 'x', 'Cargo.lock': ''})]

@@ -28,6 +28,8 @@ ROOT = Path(os.environ.get('ADVANCE_ROADMAP_ROOT', Path.home() / '.claude/automa
 CLONE_TIMEOUT_S = 600
 SETUP_TIMEOUT_S = 1200
 # Lockfile (or marker) → setup command, first match wins. Only tools on PATH run.
+# A JavaScript lockfile counts only beside a package.json: a stray or empty lock (dotfiles had one)
+# would otherwise fail every install.
 SETUPS = (
     ('pnpm-lock.yaml', ['pnpm', 'install', '--frozen-lockfile']),
     ('yarn.lock', ['yarn', 'install', '--frozen-lockfile']),
@@ -39,6 +41,9 @@ SETUPS = (
     ('Cargo.lock', ['cargo', 'fetch']),
     ('go.sum', ['go', 'mod', 'download']),
 )
+
+
+JS_LOCKFILES = {'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'bun.lock', 'package-lock.json'}
 
 
 def enabled():
@@ -97,7 +102,7 @@ def setup_command(repo):
     if own.is_file() and os.access(own, os.X_OK):
         return [str(own)], '.roadmap/setup'
     for marker, command in SETUPS:
-        if not (repo / marker).exists():
+        if not (repo / marker).exists() or (marker in JS_LOCKFILES and not (repo / 'package.json').exists()):
             continue
         if command is None:
             return 'python', marker
