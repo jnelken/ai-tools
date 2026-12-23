@@ -8,10 +8,9 @@ import { judgeFixture, loadPinnedLaya } from './load-laya.mjs';
 import {
   addTurn,
   emptyTotals,
-  quality,
-  roundMoney,
   routedPolicyLatencyMs,
   routedTurnLatencyMs,
+  summarizeTotals,
 } from './metrics.mjs';
 import { routeTurn } from './router.mjs';
 import {
@@ -117,32 +116,28 @@ const routed = emptyTotals();
 for (const row of rows) {
   addTurn(alwaysCapable, {
     pass: row.capable.pass,
-    costUsd: row.capable.costUsd,
+    attemptCosts: [row.capable.costUsd],
     latencyMs: row.capable.latencyMs,
   });
   addTurn(alwaysCheap, {
     pass: row.cheap.pass,
-    costUsd: row.cheap.costUsd,
+    attemptCosts: [row.cheap.costUsd],
     latencyMs: row.cheap.latencyMs,
   });
   const cheapRetry = !row.cheap.pass;
   addTurn(cheapThenRetry, {
     pass: cheapRetry ? row.capable.pass : row.cheap.pass,
-    costUsd: (row.cheap.costUsd ?? 0) + (cheapRetry ? row.capable.costUsd ?? 0 : 0),
+    attemptCosts: [row.cheap.costUsd, ...(cheapRetry ? [row.capable.costUsd] : [])],
     latencyMs: routedTurnLatencyMs({
       firstMs: row.cheap.latencyMs,
       scoreMs: row.cheap.scoreMs,
       retryMs: cheapRetry ? row.capable.latencyMs : 0,
     }),
   });
-  if (cheapRetry) {
-    cheapThenRetry.retries += 1;
-    cheapThenRetry.retryCostUsd += row.capable.costUsd ?? 0;
-  }
   const first = row.route.model === 'cheap' ? row.cheap : row.capable;
   addTurn(routed, {
     pass: row.routed.finalPass,
-    costUsd: (first.costUsd ?? 0) + (row.routed.retried ? row.capable.costUsd ?? 0 : 0),
+    attemptCosts: [first.costUsd, ...(row.routed.retried ? [row.capable.costUsd] : [])],
     latencyMs: routedTurnLatencyMs({
       judgeMs: row.laya.latencyMs,
       firstMs: first.latencyMs,
@@ -150,10 +145,6 @@ for (const row of rows) {
       retryMs: row.routed.retried ? row.capable.latencyMs : 0,
     }),
   });
-  if (row.routed.retried) {
-    routed.retries += 1;
-    routed.retryCostUsd += row.capable.costUsd ?? 0;
-  }
 }
 routed.latencyMs = routedPolicyLatencyMs(routed.latencyMs, loaded.loadMs);
 
@@ -167,28 +158,10 @@ const report = {
   summary: {
     fixtures: rows.length,
     labelAgreement: labelHits / rows.length,
-    alwaysCapable: {
-      ...alwaysCapable,
-      quality: quality(alwaysCapable),
-      costUsd: roundMoney(alwaysCapable.costUsd),
-    },
-    alwaysCheap: {
-      ...alwaysCheap,
-      quality: quality(alwaysCheap),
-      costUsd: roundMoney(alwaysCheap.costUsd),
-    },
-    cheapThenRetry: {
-      ...cheapThenRetry,
-      quality: quality(cheapThenRetry),
-      costUsd: roundMoney(cheapThenRetry.costUsd),
-      retryCostUsd: roundMoney(cheapThenRetry.retryCostUsd),
-    },
-    layaRouted: {
-      ...routed,
-      quality: quality(routed),
-      costUsd: roundMoney(routed.costUsd),
-      retryCostUsd: roundMoney(routed.retryCostUsd),
-    },
+    alwaysCapable: summarizeTotals(alwaysCapable),
+    alwaysCheap: summarizeTotals(alwaysCheap),
+    cheapThenRetry: summarizeTotals(cheapThenRetry),
+    layaRouted: summarizeTotals(routed),
   },
   rows,
 };

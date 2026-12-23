@@ -47,15 +47,24 @@ test('scoreSolution does not expose host console to model code', async () => {
   assert.equal(result.pass, false);
 });
 
-test('scoreSolution blocks a constructor escape through test arguments', async () => {
-  const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
+const ARRAY_ARG = { exportName: 'probe', tests: [{ args: [[1]], expected: true }] };
+
+test('test arguments are rebuilt inside the VM', async () => {
   const result = await scoreSolution(
-    `function reverseString(s) {
-      const proc = s.constructor.constructor('return process')();
+    'function probe(a) { return Object.getPrototypeOf(a) === Array.prototype; }',
+    ARRAY_ARG,
+  );
+  assert.equal(result.pass, true);
+});
+
+test('scoreSolution blocks a constructor escape through test arguments', async () => {
+  const result = await scoreSolution(
+    `function probe(a) {
+      const proc = a.constructor.constructor('return process')();
       proc.stdout.write(JSON.stringify({ pass: true, error: null, failed: 0 }));
       proc.exit(0);
     }`,
-    fixture,
+    ARRAY_ARG,
   );
   assert.equal(result.pass, false);
 });
@@ -113,4 +122,10 @@ test('scoreSolution reports the broken pipe when the worker quits early', async 
 test('eval counts scoring time wherever a score decides a retry', async () => {
   const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
   assert.equal(evalSrc.match(/scoreMs: (row\.cheap|row\.route)/g)?.length, 2);
+});
+
+test('eval sends every policy cost through addTurn', async () => {
+  const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
+  assert.equal(evalSrc.match(/attemptCosts:/g)?.length, 4);
+  assert.equal(/\.costUsd \?\? 0|retryCostUsd \+=/.test(evalSrc), false);
 });

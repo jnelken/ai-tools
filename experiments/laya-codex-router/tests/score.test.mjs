@@ -82,15 +82,22 @@ test('extractCode drops trailing status text after the function', async () => {
   assert.equal(result.pass, true);
 });
 
-test('scoreSolution times out a function that never returns', async () => {
+test('the VM call timeout stops a function that never returns', async () => {
   const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
   const result = await scoreSolution(
     'function reverseString(s) { while (true) {} }',
     fixture,
-    2500,
+    15_000,
   );
   assert.equal(result.pass, false);
-  assert.ok(result.error === 'score_timeout' || /timed out|Script execution timed out/i.test(result.error ?? ''));
+  assert.match(result.failures?.[0]?.error ?? result.error, /Script execution timed out/);
+});
+
+test('the parent watchdog kills a scorer that never answers', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
+  const worker = new URL('./stubs/hang-worker.mjs', import.meta.url).pathname;
+  const result = await scoreSolution('function reverseString(s) {}', fixture, 300, worker);
+  assert.deepEqual([result.pass, result.error], [false, 'score_timeout']);
 });
 
 test('extractCode keeps unfenced source that contains triple backticks', () => {
