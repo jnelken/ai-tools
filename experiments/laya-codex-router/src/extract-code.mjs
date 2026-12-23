@@ -4,6 +4,8 @@ import vm from 'node:vm';
 const FENCE =
   /^[ \t]*```(?:javascript|js|mjs)?[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/im;
 
+const SOURCE_START = /^(?:\/\/|\/\*|(?:async\s+)?function\b|const\b|let\b|var\b)/;
+
 function compiles(source) {
   try {
     new vm.Script(source);
@@ -37,6 +39,10 @@ function sliceParseableFunction(source) {
 
 export function extractCode(text) {
   const raw = String(text ?? '');
+  // Source may quote a fence in a comment or string. A Markdown reply can also
+  // parse (as template literals), so the response must open like code too.
+  const whole = raw.trim();
+  if (SOURCE_START.test(whole) && compiles(whole)) return whole;
   const match = raw.match(FENCE);
   return sliceParseableFunction(match ? match[1] : raw);
 }

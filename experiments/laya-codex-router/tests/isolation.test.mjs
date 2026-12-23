@@ -33,8 +33,7 @@ test('scoreSolution is the scoring entry point used by evaluation', async () => 
   const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
   assert.match(evalSrc, /scoreSolution\(/);
   assert.match(evalSrc, /turnPassed\(/);
-  assert.match(evalSrc, /routedPolicyLatencyMs\(/);
-  assert.match(evalSrc, /routedTurnLatencyMs\(/);
+  assert.match(evalSrc, /aggregatePolicies\(rows, loaded\.loadMs\)/);
   assert.equal(evalSrc.includes('score-eval.mjs'), false);
 });
 
@@ -117,15 +116,4 @@ test('scoreSolution reports the broken pipe when the worker quits early', async 
   const result = await scoreSolution('x'.repeat(20_000_000), FIXTURES[0], 10_000, worker);
   assert.equal(result.pass, false);
   assert.match(result.error, /EPIPE/);
-});
-
-test('eval counts scoring time wherever a score decides a retry', async () => {
-  const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
-  assert.equal(evalSrc.match(/scoreMs: (row\.cheap|row\.route)/g)?.length, 2);
-});
-
-test('eval sends every policy cost through addTurn', async () => {
-  const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
-  assert.equal(evalSrc.match(/attemptCosts:/g)?.length, 4);
-  assert.equal(/\.costUsd \?\? 0|retryCostUsd \+=/.test(evalSrc), false);
 });

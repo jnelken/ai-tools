@@ -168,6 +168,10 @@ export const FIXTURES = [
         expected: ['a', 'b'],
       },
       {
+        args: [['a', 'b', 'c'], [['c', 'a']]],
+        expected: ['b', 'c', 'a'],
+      },
+      {
         args: [
           ['a', 'b'],
           [

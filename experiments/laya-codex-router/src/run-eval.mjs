@@ -5,13 +5,7 @@ import { ANSWER_CONFIDENCE_THRESHOLD } from './constants.mjs';
 import { costUsd, runCodexTurn } from './codex-turn.mjs';
 import { FIXTURES } from './fixtures.mjs';
 import { judgeFixture, loadPinnedLaya } from './load-laya.mjs';
-import {
-  addTurn,
-  emptyTotals,
-  routedPolicyLatencyMs,
-  routedTurnLatencyMs,
-  summarizeTotals,
-} from './metrics.mjs';
+import { aggregatePolicies } from './policies.mjs';
 import { routeTurn } from './router.mjs';
 import {
   readCachedTurn,
@@ -109,45 +103,6 @@ for (const fixture of FIXTURES) {
 
 if (loaded.ok) await loaded.laya.close();
 
-const alwaysCapable = emptyTotals();
-const alwaysCheap = emptyTotals();
-const cheapThenRetry = emptyTotals();
-const routed = emptyTotals();
-for (const row of rows) {
-  addTurn(alwaysCapable, {
-    pass: row.capable.pass,
-    attemptCosts: [row.capable.costUsd],
-    latencyMs: row.capable.latencyMs,
-  });
-  addTurn(alwaysCheap, {
-    pass: row.cheap.pass,
-    attemptCosts: [row.cheap.costUsd],
-    latencyMs: row.cheap.latencyMs,
-  });
-  const cheapRetry = !row.cheap.pass;
-  addTurn(cheapThenRetry, {
-    pass: cheapRetry ? row.capable.pass : row.cheap.pass,
-    attemptCosts: [row.cheap.costUsd, ...(cheapRetry ? [row.capable.costUsd] : [])],
-    latencyMs: routedTurnLatencyMs({
-      firstMs: row.cheap.latencyMs,
-      scoreMs: row.cheap.scoreMs,
-      retryMs: cheapRetry ? row.capable.latencyMs : 0,
-    }),
-  });
-  const first = row.route.model === 'cheap' ? row.cheap : row.capable;
-  addTurn(routed, {
-    pass: row.routed.finalPass,
-    attemptCosts: [first.costUsd, ...(row.routed.retried ? [row.capable.costUsd] : [])],
-    latencyMs: routedTurnLatencyMs({
-      judgeMs: row.laya.latencyMs,
-      firstMs: first.latencyMs,
-      scoreMs: row.route.model === 'cheap' ? row.cheap.scoreMs : 0,
-      retryMs: row.routed.retried ? row.capable.latencyMs : 0,
-    }),
-  });
-}
-routed.latencyMs = routedPolicyLatencyMs(routed.latencyMs, loaded.loadMs);
-
 const labelHits = rows.filter((row) => row.route.model === row.label).length;
 const report = {
   ranAt: new Date().toISOString(),
@@ -158,10 +113,7 @@ const report = {
   summary: {
     fixtures: rows.length,
     labelAgreement: labelHits / rows.length,
-    alwaysCapable: summarizeTotals(alwaysCapable),
-    alwaysCheap: summarizeTotals(alwaysCheap),
-    cheapThenRetry: summarizeTotals(cheapThenRetry),
-    layaRouted: summarizeTotals(routed),
+    ...aggregatePolicies(rows, loaded.loadMs),
   },
   rows,
 };

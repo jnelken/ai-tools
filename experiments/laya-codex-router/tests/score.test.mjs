@@ -104,3 +104,27 @@ test('extractCode keeps unfenced source that contains triple backticks', () => {
   const source = 'function f(s) { return s.replace("```", "").replace("```", ""); }';
   assert.equal(extractCode(source), source);
 });
+
+test('extractCode prefers a response that already parses over a quoted fence', () => {
+  const source = [
+    '/*',
+    '```js',
+    'function f() { return 0; }',
+    '```',
+    '*/',
+    'function f() { return 1; }',
+  ].join('\n');
+  assert.equal(extractCode(source), source);
+});
+
+test('topoSort fixture rejects an ordering that ignores dependencies', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'topo-sort');
+  const result = await scoreSolution(
+    `function topoSort(nodes, edges) {
+      if (edges.some(([a, b]) => edges.some(([c, d]) => a === d && b === c))) return null;
+      return [...nodes].sort();
+    }`,
+    fixture,
+  );
+  assert.equal(result.pass, false);
+});
