@@ -20,7 +20,8 @@ export function costUsd(model, usage) {
   // Incomplete or malformed usage is unpriced, never free.
   const counts = [usage.input_tokens, usage.output_tokens, cached];
   if (!counts.every((count) => Number.isInteger(count) && count >= 0)) return null;
-  const input = Math.max(0, usage.input_tokens - cached);
+  if (cached > usage.input_tokens) return null;
+  const input = usage.input_tokens - cached;
   // Codex `output_tokens` already includes reasoning tokens.
   const output = usage.output_tokens;
   return (

@@ -127,10 +127,8 @@ test('topoSort fixture rejects an ordering that ignores dependencies', async () 
     fixture,
   );
   assert.equal(result.error, 'test_mismatch');
-  assert.deepEqual(
-    result.failures.map(({ expected, actual }) => ({ expected, actual })),
-    [{ expected: ['b', 'c', 'a'], actual: ['a', 'b', 'c'] }],
-  );
+  const forced = result.failures.find((item) => item.expected?.join() === 'b,c,a');
+  assert.deepEqual(forced?.actual, ['a', 'b', 'c']);
 });
 
 test('extractCode keeps exported source that quotes a fence', () => {
@@ -176,4 +174,39 @@ test('mergeIntervals fixture rejects merging in input order', async () => {
   assert.equal(result.error, 'test_mismatch');
   assert.equal(result.failures.length, 1);
   assert.deepEqual(result.failures[0].expected, [[1, 6], [8, 10]]);
+});
+
+test('extractCode keeps a top-level helper when a status line follows', () => {
+  const source = 'const double = (n) => n * 2;\nfunction f(n) { return double(n); }';
+  assert.equal(extractCode(`${source}\n🏁 Done`), source);
+});
+
+const PLAUSIBLE_BUGS = [
+  ['count-vowels', 'function countVowels(s) { return (s.match(/[aeiou]/g) ?? []).length; }'],
+  ['parse-bool', `function parseBool(v) { const s = v.trim().toLowerCase();
+    return s === 'yes' ? true : s === '0' ? false : null; }`],
+  ['deep-get', `function deepGet(o, p) { let c = o;
+    for (const k of p.split('.')) { c = c?.[k]; if (!c) return undefined; } return c; }`],
+  ['topo-sort', `function topoSort(nodes, edges) { let left = [...nodes]; const out = [];
+    while (left.length) {
+      const ready = left.filter((n) => !edges.some(([a, b]) => b === n && left.includes(a))).sort();
+      if (!ready.length) return null;
+      out.push(...ready); left = left.filter((n) => !ready.includes(n));
+    } return out; }`],
+  ['eval-expr', `function evalExpr(s) { return Math.trunc(Function('return ' + s)()); }`],
+  ['lru-get', `function runLru(cap, ops) { const m = new Map(); const out = [];
+    for (const [op, k, v] of ops) {
+      if (op === 'get') {
+        if (!m.has(k)) { out.push(-1); continue; }
+        const x = m.get(k); m.delete(k); m.set(k, x); out.push(x);
+      } else { m.set(k, v); if (m.size > cap) m.delete(m.keys().next().value); }
+    } return out; }`],
+];
+
+test('fixtures reject plausible wrong solutions', async () => {
+  for (const [id, source] of PLAUSIBLE_BUGS) {
+    const fixture = FIXTURES.find((item) => item.id === id);
+    const result = await scoreSolution(source, fixture);
+    assert.equal(result.error, 'test_mismatch', id);
+  }
 });

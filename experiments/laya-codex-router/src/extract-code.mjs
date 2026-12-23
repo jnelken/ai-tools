@@ -32,6 +32,10 @@ function sliceParseableFunction(source) {
   const trimmed = source.trim();
   if (compiles(trimmed)) return trimmed;
 
+  // Keep top-level helpers: prefer the leading lines that parse and define a function.
+  const leading = longestSource(trimmed).trim();
+  if (/\bfunction\s+[A-Za-z_$]|=>/.test(leading)) return leading;
+
   const start = trimmed.search(/function\s+[A-Za-z_$]/);
   if (start < 0) return trimmed;
   const fromFn = trimmed.slice(start);

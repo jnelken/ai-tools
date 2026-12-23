@@ -83,6 +83,7 @@ test('costUsd leaves incomplete or malformed usage unpriced', () => {
     { output_tokens: 10 },
     { input_tokens: '10', output_tokens: 1 },
     { input_tokens: 10, output_tokens: -1 },
+    { input_tokens: 10, output_tokens: 1, cached_input_tokens: 11 },
     { input_tokens: 10, output_tokens: 1.5 },
     { input_tokens: 10, output_tokens: 1, cached_input_tokens: Number.NaN },
   ]) {

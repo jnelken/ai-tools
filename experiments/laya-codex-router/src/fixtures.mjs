@@ -57,6 +57,7 @@ export const FIXTURES = [
     ],
     exportName: 'countVowels',
     tests: [
+      { args: ['AEIOU'], expected: 5 },
       { args: ['Sky'], expected: 0 },
       { args: ['Queue'], expected: 4 },
       { args: [''], expected: 0 },
@@ -71,6 +72,10 @@ export const FIXTURES = [
     context: [],
     exportName: 'parseBool',
     tests: [
+      { args: ['TRUE'], expected: true },
+      { args: ['1'], expected: true },
+      { args: ['No'], expected: false },
+      { args: [' false '], expected: false },
       { args: [' YES '], expected: true },
       { args: ['0'], expected: false },
       { args: ['maybe'], expected: null },
@@ -85,6 +90,7 @@ export const FIXTURES = [
     context: [],
     exportName: 'mergeIntervals',
     tests: [
+      { args: [[[1, 10], [2, 3]]], expected: [[1, 10]] },
       {
         args: [
           [
@@ -132,6 +138,7 @@ export const FIXTURES = [
     context: [],
     exportName: 'deepGet',
     tests: [
+      { args: [{ a: { b: 0 } }, 'a.b'], expected: 0 },
       { args: [{ a: { b: [{ c: 7 }] } }, 'a.b.0.c'], expected: 7 },
       { args: [{ a: 1 }, 'a.b'], expected: undefined },
       { args: [null, 'a'], expected: undefined },
@@ -166,6 +173,7 @@ export const FIXTURES = [
     context: [],
     exportName: 'topoSort',
     tests: [
+      { args: [['a', 'b', 'c'], [['b', 'a']]], expected: ['b', 'a', 'c'] },
       {
         args: [
           ['a', 'b', 'c'],
@@ -205,6 +213,8 @@ export const FIXTURES = [
     context: [],
     exportName: 'evalExpr',
     tests: [
+      { args: [' 7 / 2 '], expected: 3.5 },
+      { args: ['2*(3+(4-1))*2'], expected: 24 },
       { args: ['2*(3+4)'], expected: 14 },
       { args: ['10-2*3'], expected: 4 },
       { args: ['8/2/2'], expected: 2 },
@@ -225,6 +235,10 @@ export const FIXTURES = [
     ],
     exportName: 'runLru',
     tests: [
+      {
+        args: [2, [['put', 1, 1], ['put', 2, 2], ['put', 1, 10], ['put', 3, 3], ['get', 1], ['get', 2]]],
+        expected: [10, -1],
+      },
       {
         args: [
           2,
