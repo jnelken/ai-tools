@@ -11,6 +11,7 @@ import {
   CODEX_TIMEOUT_MS,
   PRICE_PER_MILLION,
 } from './constants.mjs';
+import { renderCodexPrompt } from './codex-prompt.mjs';
 
 export function costUsd(model, usage) {
   const price = PRICE_PER_MILLION[model];
@@ -62,11 +63,7 @@ export async function runCodexTurn(kind, fixture, overrides = {}) {
   const { model, effort } = modelConfig(kind);
   const workdir = await mkdtemp(path.join(os.tmpdir(), 'laya-codex-turn-'));
   const promptPath = path.join(workdir, 'prompt.txt');
-  const prompt = [
-    'You are solving one isolated coding exercise.',
-    'Do not read or write the repository. Do not run shell commands.',
-    fixture.prompt,
-  ].join('\n\n');
+  const prompt = renderCodexPrompt(fixture);
   await writeFile(promptPath, prompt, 'utf8');
 
   const started = Date.now();

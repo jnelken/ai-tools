@@ -14,7 +14,12 @@ import {
   routedTurnLatencyMs,
 } from './metrics.mjs';
 import { routeTurn } from './router.mjs';
-import { readCachedTurn, turnPassed, writeCachedTurn } from './codex-cache.mjs';
+import {
+  readCachedTurn,
+  turnPassed,
+  writeCacheFile,
+  writeCachedTurn,
+} from './codex-cache.mjs';
 import { scoreSolution } from './score.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +72,7 @@ for (const fixture of FIXTURES) {
   capable = await scoredTurn(capable, fixture);
   writeCachedTurn(cache, fixture, 'cheap', cheap);
   writeCachedTurn(cache, fixture, 'capable', capable);
-  await writeFile(cachePath, `${JSON.stringify(cache, null, 2)}\n`);
+  await writeCacheFile(cachePath, cache, FIXTURES);
 
   const first = route.model === 'cheap' ? cheap : capable;
   let retry = null;

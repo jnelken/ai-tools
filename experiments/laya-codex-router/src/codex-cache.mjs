@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { cacheKey } from './cache-key.mjs';
 
 /**
@@ -6,8 +7,8 @@ import { cacheKey } from './cache-key.mjs';
  * the model answered. Spawn errors, timeouts, non-zero exits, and a zero exit
  * without that event must be retried on the next eval.
  *
- * Invariant: cache read/write and quality scoring all enter through this
- * function. Owner: isCompletedTurn().
+ * Invariant: cache read/write, the persisted file, and quality scoring all
+ * enter through this function. Owner: isCompletedTurn().
  */
 export function isCompletedTurn(turn) {
   if (!turn || turn.exitCode !== 0 || turn.error) return false;
@@ -34,4 +35,21 @@ export function writeCachedTurn(cache, fixture, kind, turn) {
   }
   cache[key] = turn;
   return true;
+}
+
+/** Only current-identity keys holding completed turns reach disk. */
+export function persistableCache(cache, fixtures) {
+  const kept = {};
+  for (const fixture of fixtures) {
+    for (const kind of ['cheap', 'capable']) {
+      const turn = readCachedTurn(cache, fixture, kind);
+      if (turn) kept[cacheKey(fixture, kind)] = turn;
+    }
+  }
+  return kept;
+}
+
+/** The only writer of the cache file. */
+export async function writeCacheFile(cachePath, cache, fixtures) {
+  await writeFile(cachePath, `${JSON.stringify(persistableCache(cache, fixtures), null, 2)}\n`);
 }

@@ -87,3 +87,17 @@ test('cache keys change when the prompt or model config changes', () => {
   assert.notEqual(first, changed);
   assert.notEqual(first, cacheKey(fixture, 'capable'));
 });
+
+test('the cache file and the Codex prompt each go through their owner', async () => {
+  const read = (name) => readFile(path.join(srcDir, name), 'utf8');
+  const evalSrc = await read('run-eval.mjs');
+  assert.match(evalSrc, /writeCacheFile\(cachePath/);
+  assert.equal(evalSrc.includes('writeFile(cachePath'), false);
+  assert.match(await read('codex-turn.mjs'), /renderCodexPrompt\(fixture\)/);
+  assert.match(await read('cache-key.mjs'), /renderCodexPrompt\(fixture\)/);
+});
+
+test('scoreSolution settles when the worker dies before reading its input', async () => {
+  const result = await scoreSolution('x'.repeat(20_000_000), FIXTURES[0], 1);
+  assert.equal(result.pass, false);
+});

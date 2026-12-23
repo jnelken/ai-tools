@@ -84,6 +84,16 @@ export function scoreSolution(source, fixture, timeoutMs = SCORE_TIMEOUT_MS) {
       }
     });
 
+    // A worker that exits before reading its input breaks the pipe.
+    child.stdin.on('error', (error) => {
+      clearTimeout(timer);
+      finish({
+        pass: false,
+        error: error instanceof Error ? error.message : String(error),
+        failed: fixture.tests.length,
+      });
+    });
+
     child.stdin.end(JSON.stringify({ source, fixture }));
   });
 }

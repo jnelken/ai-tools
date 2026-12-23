@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   isCompletedTurn,
+  persistableCache,
   readCachedTurn,
   turnPassed,
   writeCachedTurn,
 } from '../src/codex-cache.mjs';
 import { cacheKey } from '../src/cache-key.mjs';
+import { renderCodexPrompt } from '../src/codex-prompt.mjs';
 import { FIXTURES } from '../src/fixtures.mjs';
 
 const USAGE = { input_tokens: 10, output_tokens: 4 };
@@ -81,4 +83,22 @@ test('read and write delegate to isCompletedTurn', () => {
   };
   assert.equal(writeCachedTurn(cache, fixture, 'cheap', completed), true);
   assert.deepEqual(readCachedTurn(cache, fixture, 'cheap'), completed);
+});
+
+test('persistableCache keeps only current-key completed turns', () => {
+  const [fixture] = FIXTURES;
+  for (const row of TABLE) {
+    const key = cacheKey(fixture, 'cheap');
+    const kept = persistableCache({ [key]: row.turn }, [fixture]);
+    assert.equal(key in kept, row.expected, row.name);
+  }
+  const done = { exitCode: 0, error: null, completed: true };
+  assert.deepEqual(persistableCache({ 'stale:cheap:0000': done }, [fixture]), {});
+});
+
+test('renderCodexPrompt carries the context Laya judges and keys the cache', () => {
+  const bare = { ...FIXTURES[0], context: [] };
+  const withHistory = { ...bare, context: [{ role: 'assistant', content: 'prior-turn-marker' }] };
+  assert.match(renderCodexPrompt(withHistory), /assistant: prior-turn-marker/);
+  assert.notEqual(cacheKey(bare, 'cheap'), cacheKey(withHistory, 'cheap'));
 });

@@ -2,6 +2,14 @@ import { STATE_TOKEN_BUDGET } from './constants.mjs';
 
 const AVG_CHARS_PER_TOKEN = 4;
 
+/** Prior turns of a fixture, shared by the Laya state and the Codex prompt. */
+export function contextTurns(fixture) {
+  return (fixture.context ?? []).map((item) => ({
+    role: item.role === 'assistant' ? 'assistant' : 'user',
+    content: String(item.content ?? ''),
+  }));
+}
+
 /**
  * Build a Laya list state. List states keep the newest end when truncated to
  * 512 tokens, so the current prompt is last.
@@ -11,13 +19,7 @@ const AVG_CHARS_PER_TOKEN = 4;
  */
 export function packState(fixture, tokenBudget = STATE_TOKEN_BUDGET) {
   const charBudget = tokenBudget * AVG_CHARS_PER_TOKEN;
-  const turns = [];
-  for (const item of fixture.context ?? []) {
-    turns.push({
-      role: item.role === 'assistant' ? 'assistant' : 'user',
-      content: String(item.content ?? ''),
-    });
-  }
+  const turns = contextTurns(fixture);
   turns.push({
     role: 'user',
     content: String(fixture.judgePrompt ?? fixture.prompt ?? ''),

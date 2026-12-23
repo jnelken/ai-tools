@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
+import { renderCodexPrompt } from './codex-prompt.mjs';
 import { modelConfig } from './codex-turn.mjs';
 
 export function cacheKey(fixture, kind) {
   const { model, effort } = modelConfig(kind);
   const material = JSON.stringify({
     id: fixture.id,
-    prompt: fixture.prompt,
+    prompt: renderCodexPrompt(fixture),
     exportName: fixture.exportName,
     tests: fixture.tests,
     model,

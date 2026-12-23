@@ -61,11 +61,17 @@ test('runCodexTurn fails a turn that exits 0 after the timeout SIGTERM', async (
     command: process.execPath,
     args: [
       '-e',
-      'process.on("SIGTERM", () => process.exit(0)); setInterval(() => {}, 1000);',
+      [
+        'process.on("SIGTERM", () => {',
+        'process.stdout.write(JSON.stringify({type:"turn.completed",usage:{input_tokens:1,output_tokens:1}})+"\\n", () => process.exit(0));',
+        '});',
+        'setInterval(() => {}, 1000);',
+      ].join(''),
     ],
-    timeoutMs: 150,
-    hardKillMs: 150,
+    timeoutMs: 1000,
+    hardKillMs: 1000,
   });
   assert.notEqual(turn.exitCode, 0);
-  assert.ok(turn.error);
+  assert.equal(turn.completed, false);
+  assert.equal(turn.error, 'codex_timeout');
 });
