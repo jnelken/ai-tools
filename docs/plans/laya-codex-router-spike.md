@@ -40,14 +40,14 @@ On 10 labeled fixtures, route+gate agreement with the human label was 6/10. Most
 
 ### Measured Codex comparison
 
-Ten secret-free fixtures, each scored by unit tests. Numbers from `experiments/laya-codex-router/results/latest.json`: one Codex turn per model and fixture, replayed through Laya. Codex receives the same earlier turns Laya judges. Laya-routed latency includes the recorded 3,448 ms model load (replays ranged from about 1.1 to 3.4 s) plus per-turn judging. Retry policies also include the time to score the first answer:
+Ten secret-free fixtures, each scored by unit tests. Numbers from `experiments/laya-codex-router/results/latest.json`: one Codex turn per model and fixture, replayed through Laya. Codex receives the same earlier turns Laya judges. Laya-routed latency includes the recorded 4,057 ms model load (replays ranged from about 1.1 to 4.1 s) plus per-turn judging. Retry policies also include the time to score the first answer:
 
 | Policy | Quality | Cost (USD) | Latency (ms) | Retries |
 | --- | --- | --- | --- | --- |
-| Always Sol | 10/10 | 0.251132 | 77,106 | 0 |
-| Always Luna | 10/10 | 0.018489 | 60,305 | 0 |
-| Luna, retry Sol on test fail | 10/10 | 0.018489 | 60,582 | 0 |
-| Laya-routed, retry Sol on Luna fail | 10/10 | 0.194888 | 80,121 | 0 |
+| Always Sol | 10/10 | 0.2507 | 75,548 | 0 |
+| Always Luna | 10/10 | 0.019136 | 61,245 | 0 |
+| Luna, retry Sol on test fail | 10/10 | 0.019136 | 61,616 | 0 |
+| Laya-routed, retry Sol on Luna fail | 10/10 | 0.194456 | 80,067 | 0 |
 
 Luna passed every fixture, so this run had no retries and no measured misrouting cost. An earlier run, before Codex was given the fixture history, had one Luna miss (`lastN` with `n = 0`, $0.009091 to retry on Sol). It did not recur. Single runs cannot say whether that was the prompt change or model variance.
 
@@ -61,7 +61,7 @@ If Laya cannot load, throws, returns an unusable answer, or the packed prompt ca
 
 **Revisit.** Do not put Laya in front of production coding turns yet.
 
-The gated router matched always-Sol quality on this set and cost about 22% less ($0.195 vs $0.251), but was slower (80.1 s vs 77.1 s). Always-Luna matched the same quality for $0.018 in 60.3 s. The fixtures are too easy to show any benefit from routing, and Laya's answers sat too close to 0.5 to separate turns. A later revisit needs a larger labeled set of real coding turns that the cheap model sometimes fails, a sharper rubric, and a check on multi-file agent work rather than single-function katas.
+The gated router matched always-Sol quality on this set and cost about 22% less ($0.194 vs $0.251), but was slower (80.1 s vs 75.5 s). Always-Luna matched the same quality for $0.019 in 61.2 s. The fixtures are too easy to show any benefit from routing, and Laya's answers sat too close to 0.5 to separate turns. A later revisit needs a larger labeled set of real coding turns that the cheap model sometimes fails, a sharper rubric, and a check on multi-file agent work rather than single-function katas.
 
 ## Open threads
 
