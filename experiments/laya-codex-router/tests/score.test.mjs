@@ -92,3 +92,8 @@ test('scoreSolution times out a function that never returns', async () => {
   assert.equal(result.pass, false);
   assert.ok(result.error === 'score_timeout' || /timed out|Script execution timed out/i.test(result.error ?? ''));
 });
+
+test('extractCode keeps unfenced source that contains triple backticks', () => {
+  const source = 'function f(s) { return s.replace("```", "").replace("```", ""); }';
+  assert.equal(extractCode(source), source);
+});

@@ -35,9 +35,11 @@ async function readCache() {
 }
 
 async function scoredTurn(turn, fixture) {
+  const started = Date.now();
   const scored = await scoreSolution(turn.text, fixture);
   return {
     ...turn,
+    scoreMs: Date.now() - started,
     costUsd: costUsd(turn.model, turn.usage),
     pass: turnPassed(turn, scored.pass),
     scoreError: scored.error,
@@ -86,7 +88,12 @@ for (const fixture of FIXTURES) {
     difficulty: fixture.difficulty,
     laya: judged,
     route,
-    cheap: { pass: cheap.pass, costUsd: cheap.costUsd, latencyMs: cheap.latencyMs },
+    cheap: {
+      pass: cheap.pass,
+      costUsd: cheap.costUsd,
+      latencyMs: cheap.latencyMs,
+      scoreMs: cheap.scoreMs,
+    },
     capable: {
       pass: capable.pass,
       costUsd: capable.costUsd,
@@ -122,8 +129,11 @@ for (const row of rows) {
   addTurn(cheapThenRetry, {
     pass: cheapRetry ? row.capable.pass : row.cheap.pass,
     costUsd: (row.cheap.costUsd ?? 0) + (cheapRetry ? row.capable.costUsd ?? 0 : 0),
-    latencyMs:
-      (row.cheap.latencyMs ?? 0) + (cheapRetry ? row.capable.latencyMs ?? 0 : 0),
+    latencyMs: routedTurnLatencyMs({
+      firstMs: row.cheap.latencyMs,
+      scoreMs: row.cheap.scoreMs,
+      retryMs: cheapRetry ? row.capable.latencyMs : 0,
+    }),
   });
   if (cheapRetry) {
     cheapThenRetry.retries += 1;
@@ -136,6 +146,7 @@ for (const row of rows) {
     latencyMs: routedTurnLatencyMs({
       judgeMs: row.laya.latencyMs,
       firstMs: first.latencyMs,
+      scoreMs: row.route.model === 'cheap' ? row.cheap.scoreMs : 0,
       retryMs: row.routed.retried ? row.capable.latencyMs : 0,
     }),
   });

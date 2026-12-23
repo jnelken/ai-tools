@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { renderCodexPrompt } from './codex-prompt.mjs';
 import { modelConfig } from './codex-turn.mjs';
 
-export function cacheKey(fixture, kind) {
-  const { model, effort } = modelConfig(kind);
+export function cacheKey(fixture, kind, config = modelConfig(kind)) {
+  const { model, effort } = config;
   const material = JSON.stringify({
     id: fixture.id,
     prompt: renderCodexPrompt(fixture),

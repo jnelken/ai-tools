@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { cacheKey } from '../src/cache-key.mjs';
+import { modelConfig } from '../src/codex-turn.mjs';
 import { FIXTURES } from '../src/fixtures.mjs';
 import { scoreSolution } from '../src/score.mjs';
 
@@ -86,6 +87,11 @@ test('cache keys change when the prompt or model config changes', () => {
   const changed = cacheKey({ ...fixture, prompt: `${fixture.prompt} extra` }, 'cheap');
   assert.notEqual(first, changed);
   assert.notEqual(first, cacheKey(fixture, 'capable'));
+  const config = modelConfig('cheap');
+  for (const field of ['model', 'effort']) {
+    const varied = { ...config, [field]: `${config[field]}-other` };
+    assert.notEqual(first, cacheKey(fixture, 'cheap', varied), field);
+  }
 });
 
 test('the cache file and the Codex prompt each go through their owner', async () => {
@@ -97,7 +103,14 @@ test('the cache file and the Codex prompt each go through their owner', async ()
   assert.match(await read('cache-key.mjs'), /renderCodexPrompt\(fixture\)/);
 });
 
-test('scoreSolution settles when the worker dies before reading its input', async () => {
-  const result = await scoreSolution('x'.repeat(20_000_000), FIXTURES[0], 1);
+test('scoreSolution reports the broken pipe when the worker quits early', async () => {
+  const worker = path.join(path.dirname(fileURLToPath(import.meta.url)), 'stubs', 'exit-early-worker.mjs');
+  const result = await scoreSolution('x'.repeat(20_000_000), FIXTURES[0], 10_000, worker);
   assert.equal(result.pass, false);
+  assert.match(result.error, /EPIPE/);
+});
+
+test('eval counts scoring time wherever a score decides a retry', async () => {
+  const evalSrc = await readFile(path.join(srcDir, 'run-eval.mjs'), 'utf8');
+  assert.equal(evalSrc.match(/scoreMs: (row\.cheap|row\.route)/g)?.length, 2);
 });

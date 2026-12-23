@@ -1,6 +1,8 @@
 import vm from 'node:vm';
 
-const FENCE = /```(?:javascript|js|mjs)?\s*([\s\S]*?)```/i;
+// A fence is a line of its own; backticks inside code are not delimiters.
+const FENCE =
+  /^[ \t]*```(?:javascript|js|mjs)?[ \t]*\r?\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/im;
 
 function compiles(source) {
   try {

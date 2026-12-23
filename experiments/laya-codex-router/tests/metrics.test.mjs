@@ -11,6 +11,10 @@ test('routedTurnLatencyMs adds judge, first model, and retry', () => {
     9300,
   );
   assert.equal(routedTurnLatencyMs({ judgeMs: 300, firstMs: 4000 }), 4300);
+  assert.equal(
+    routedTurnLatencyMs({ firstMs: 4000, scoreMs: 4000, retryMs: 5000 }),
+    13000,
+  );
 });
 
 test('routedPolicyLatencyMs includes one-time Laya load', () => {
