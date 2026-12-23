@@ -1,8 +1,8 @@
 {
-  "ranAt": "2026-12-22T19:26:08.439Z",
+  "ranAt": "2026-12-23T10:22:28.769Z",
   "load": {
     "ok": true,
-    "loadMs": 1605,
+    "loadMs": 2922,
     "modelDir": "/Users/jake/.cache/receptron-laya/receptron--laya-onnx/d42786bdff8a7550316339c5fbf8f46caa83ea1b"
   },
   "rows": [
@@ -12,7 +12,7 @@
       "difficulty": "easy",
       "judged": {
         "ok": true,
-        "latencyMs": 279,
+        "latencyMs": 741,
         "inputTokens": 437,
         "parsed": {
           "ok": true,
@@ -26,7 +26,8 @@
           "needsCapable": 0.5809,
           "reasonChoice": "algorithm"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "cheap",
@@ -39,7 +40,7 @@
       "difficulty": "easy",
       "judged": {
         "ok": true,
-        "latencyMs": 300,
+        "latencyMs": 812,
         "inputTokens": 489,
         "parsed": {
           "ok": true,
@@ -53,7 +54,8 @@
           "needsCapable": 0.3334,
           "reasonChoice": "algorithm"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "capable",
@@ -66,7 +68,7 @@
       "difficulty": "easy",
       "judged": {
         "ok": true,
-        "latencyMs": 368,
+        "latencyMs": 1093,
         "inputTokens": 621,
         "parsed": {
           "ok": true,
@@ -80,7 +82,8 @@
           "needsCapable": 0.39,
           "reasonChoice": "algorithm"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "capable",
@@ -93,7 +96,7 @@
       "difficulty": "easy",
       "judged": {
         "ok": true,
-        "latencyMs": 361,
+        "latencyMs": 964,
         "inputTokens": 525,
         "parsed": {
           "ok": true,
@@ -107,7 +110,8 @@
           "needsCapable": 0.5657,
           "reasonChoice": "local_bugfix"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "capable",
@@ -120,7 +124,7 @@
       "difficulty": "moderate",
       "judged": {
         "ok": true,
-        "latencyMs": 389,
+        "latencyMs": 936,
         "inputTokens": 609,
         "parsed": {
           "ok": true,
@@ -134,7 +138,8 @@
           "needsCapable": 0.5299,
           "reasonChoice": "algorithm"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "capable",
@@ -147,7 +152,7 @@
       "difficulty": "moderate",
       "judged": {
         "ok": true,
-        "latencyMs": 348,
+        "latencyMs": 890,
         "inputTokens": 533,
         "parsed": {
           "ok": true,
@@ -161,7 +166,8 @@
           "needsCapable": 0.2231,
           "reasonChoice": "algorithm"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "capable",
@@ -174,7 +180,7 @@
       "difficulty": "moderate",
       "judged": {
         "ok": true,
-        "latencyMs": 509,
+        "latencyMs": 1192,
         "inputTokens": 765,
         "parsed": {
           "ok": true,
@@ -188,7 +194,8 @@
           "needsCapable": 0.5166,
           "reasonChoice": "local_bugfix"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "capable",
@@ -201,7 +208,7 @@
       "difficulty": "hard",
       "judged": {
         "ok": true,
-        "latencyMs": 355,
+        "latencyMs": 911,
         "inputTokens": 633,
         "parsed": {
           "ok": true,
@@ -215,7 +222,8 @@
           "needsCapable": 0.7526,
           "reasonChoice": "multi_rule"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "capable",
@@ -228,7 +236,7 @@
       "difficulty": "hard",
       "judged": {
         "ok": true,
-        "latencyMs": 381,
+        "latencyMs": 878,
         "inputTokens": 593,
         "parsed": {
           "ok": true,
@@ -242,7 +250,8 @@
           "needsCapable": 0.582,
           "reasonChoice": "algorithm"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "cheap",
@@ -255,7 +264,7 @@
       "difficulty": "hard",
       "judged": {
         "ok": true,
-        "latencyMs": 581,
+        "latencyMs": 1261,
         "inputTokens": 885,
         "parsed": {
           "ok": true,
@@ -269,7 +278,8 @@
           "needsCapable": 0.539,
           "reasonChoice": "multi_rule"
         },
-        "error": null
+        "error": null,
+        "promptFits": true
       },
       "route": {
         "model": "capable",

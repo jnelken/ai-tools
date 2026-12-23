@@ -1,5 +1,5 @@
 {
-  "confirmedAt": "2026-12-22T19:29:27.485Z",
+  "confirmedAt": "2026-12-23T10:22:15.729Z",
   "env": {
     "node": "v24.15.0",
     "platform": "darwin/arm64",
@@ -11,12 +11,12 @@
   },
   "load": {
     "ok": true,
-    "loadMs": 1280,
+    "loadMs": 1571,
     "modelDir": "/Users/jake/.cache/receptron-laya/receptron--laya-onnx/d42786bdff8a7550316339c5fbf8f46caa83ea1b"
   },
   "sample": {
     "ok": true,
-    "latencyMs": 273,
+    "latencyMs": 592,
     "inputTokens": 437,
     "parsed": {
       "ok": true,
@@ -30,6 +30,7 @@
       "needsCapable": 0.5809,
       "reasonChoice": "algorithm"
     },
-    "error": null
+    "error": null,
+    "promptFits": true
   }
 }

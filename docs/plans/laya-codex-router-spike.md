@@ -25,7 +25,7 @@ Evaluation complete on `roadmap/dev-354-laya-codex-router`. Recommendation: **re
 
 - Node `v24.15.0` on darwin/arm64, 24 GB RAM.
 - `@receptron/laya@0.2.0` installed in the experiment package. Weights were already cached at `~/.cache/receptron-laya/receptron--laya-onnx/d42786bdff8a7550316339c5fbf8f46caa83ea1b`.
-- Warm `Laya.load()` took 1.1–3.6 s. A four-question judge call took about 270–580 ms.
+- Warm `Laya.load()` took 1.1–3.6 s across runs. Judging one turn, including the tokenizer fit check and the four-question call, took about 0.66–1.3 s in the final run.
 
 ### Difficulty signal
 
@@ -40,18 +40,18 @@ On 10 labeled fixtures, route+gate agreement with the human label was 6/10. Most
 
 ### Measured Codex comparison
 
-Ten secret-free fixtures, each scored by unit tests. Numbers from `experiments/laya-codex-router/results/latest.json`. Laya-routed latency includes the recorded 1,484 ms model load plus per-turn judging:
+Ten secret-free fixtures, each scored by unit tests. Numbers from `experiments/laya-codex-router/results/latest.json`, one run. Codex receives the same earlier turns Laya judges. Laya-routed latency includes the recorded 1,628 ms model load plus per-turn judging:
 
 | Policy | Quality | Cost (USD) | Latency (ms) | Retries |
 | --- | --- | --- | --- | --- |
-| Always Sol | 10/10 | 0.2395 | 83,739 | 0 |
-| Always Luna | 9/10 | 0.02087 | 65,703 | 0 |
-| Luna, retry Sol on test fail | 10/10 | 0.02996 | 72,278 | 1 |
-| Laya-routed, retry Sol on Luna fail | 10/10 | 0.144944 | 82,621 | 0 |
+| Always Sol | 10/10 | 0.27759 | 81,551 | 0 |
+| Always Luna | 10/10 | 0.016582 | 60,064 | 0 |
+| Luna, retry Sol on test fail | 10/10 | 0.016582 | 60,064 | 0 |
+| Laya-routed, retry Sol on Luna fail | 10/10 | 0.221346 | 87,618 | 0 |
 
-Luna's only miss was `lastN`: `arr.slice(-n)` returns the whole array when `n = 0`. The gate kept that turn on Sol because Laya's cheap answer was only 0.568 confident. Misrouting retry cost on the Laya policy was therefore $0 on this set. The measured retry cost of the one Luna miss, if it had been sent cheap, is $0.009091 plus the failed Luna call.
+Luna passed every fixture, so this run had no retries and no measured misrouting cost. An earlier run, before Codex was given the fixture history, had one Luna miss (`lastN` with `n = 0`, $0.009091 to retry on Sol). It did not recur. Single runs cannot say whether that was the prompt change or model variance.
 
-Codex CLI input is ~23k tokens per turn because of the agent system prompt, so list-price cost is dominated by that overhead rather than the short fixture text.
+Codex CLI input is ~23k tokens per turn because of the agent system prompt, and cached input varies between turns, so list-price cost is dominated by that overhead rather than the short fixture text.
 
 ### Fallback
 
@@ -61,7 +61,7 @@ If Laya cannot load, throws, returns an unusable answer, or the packed prompt ca
 
 **Revisit.** Do not put Laya in front of production coding turns yet.
 
-The gated router matched always-Sol quality on this set and cost less ($0.145 vs $0.240), but most of that quality came from the confidence gate refusing uncertain cheap answers, not from Laya ranking difficulty. Luna already solved 9/10 fixtures. A later revisit needs a larger labeled set of real coding turns, a rubric that separates those turns more sharply than ~0.5 confidence, and a check on multi-file agent work rather than single-function katas.
+The gated router matched always-Sol quality on this set and cost about 20% less ($0.221 vs $0.278), but was slower (87.6 s vs 81.6 s). Always-Luna matched the same quality for $0.017 in 60.1 s. The fixtures are too easy to show any benefit from routing, and Laya's answers sat too close to 0.5 to separate turns. A later revisit needs a larger labeled set of real coding turns that the cheap model sometimes fails, a sharper rubric, and a check on multi-file agent work rather than single-function katas.
 
 ## Open threads
 
