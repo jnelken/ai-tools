@@ -20,7 +20,7 @@ Spike complete on 2026-12-25. Recommendation: **revisit**. Do not wire Blink int
 
 ## Findings
 
-Raw rows: [`results/bench.json`](../../experiments/laya-blink/results/bench.json). Node v26.15.0, darwin/arm64, 24 GB RAM, `@receptron/laya@0.2.0`, model revision `d42786b`. Weights were already cached; load took 0.9 s and is not in the latencies.
+Raw rows: [`results/bench.json`](../../experiments/laya-blink/results/bench.json). Node v26.15.0, darwin/arm64, 24 GB RAM, `@receptron/laya@0.2.0`, model revision `d42786b`. Weights were already cached; load took about 1 s and is not in the latencies.
 
 | Method | Hits (of 24) | ai-tools (18) | tailwind-quiz (6) | Keyword (10) | Paraphrase (14) | Files read | Tokens | Median latency |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
