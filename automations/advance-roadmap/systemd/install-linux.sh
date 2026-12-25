@@ -82,7 +82,20 @@ if [ "$DRY" = 1 ]; then
 fi
 
 mkdir -p "$CONF" "$UNITS" "$ROOT/logs"
-printf '%s\n' "$env_file" > "$CONF/env"
+# Keep lines this script doesn't manage (e.g. LINEAR_API_KEY added by hand), so a re-install
+# doesn't drop a secret.
+kept=""
+if [ -r "$CONF/env" ]; then
+  managed="$(printf '%s\n' "$env_file" | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | tr '\n' ' ')"
+  while IFS= read -r line || [ -n "$line" ]; do
+    key="${line%%=*}"
+    case "$line" in ''|'#'*) continue ;; esac
+    case " $managed " in *" $key "*) continue ;; esac
+    kept="${kept}${line}
+"
+  done < "$CONF/env"
+fi
+( umask 077; { printf '%s\n' "$env_file"; printf '%s' "$kept"; } > "$CONF/env" )
 chmod 600 "$CONF/env"
 install -m 644 "$HERE/advance-roadmap.service" "$HERE/advance-roadmap.timer" "$UNITS/"
 systemctl --user daemon-reload
