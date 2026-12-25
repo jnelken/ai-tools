@@ -49,6 +49,7 @@ The frozen baseline does not adjust for file length, so `src/sensitivity.mjs` re
 
 - 24 questions, one run each, written by the agent that built the harness.
 - Both greps are a single pass. An agent that refines its search would do better.
+- Latencies are not like for like. The frozen grep starts `git grep` once per term, while BM25 and Blink work from files already in memory. Building that snapshot took 0.1 s for both repos and is in neither one's latency.
 - The better Blink arm was chosen after seeing results, which favors Blink.
 - Tokens assume the caller recognizes the answer as soon as it reads it.
 
