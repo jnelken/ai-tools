@@ -19,4 +19,4 @@ that Laya's tokenizer cannot confirm fits the 512-token state all go to the
 capable model.
 
 Measured results land in `results/`. The recommendation is recorded on DEV-354
-and in [`docs/plans/laya-codex-router-spike.md`](../../docs/plans/laya-codex-router-spike.md).
+and in [`docs/plans/archive/laya-codex-router-spike.md`](../../docs/plans/archive/laya-codex-router-spike.md).
