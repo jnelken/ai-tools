@@ -25,17 +25,21 @@ Raw rows: [`results/bench.json`](../../experiments/laya-blink/results/bench.json
 | Method | Hits (of 24) | ai-tools (18) | tailwind-quiz (6) | Keyword (10) | Paraphrase (14) | Files read | Tokens | Median latency |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | grep (frozen baseline) | 9 | 6 | 3 | 7 | 2 | 88 | 876,859 | 0.2 s |
-| Blink `noul` | 10 | 5 | 5 | 5 | 5 | 100 | 206,204 | 4.2 s |
-| Blink `choice` | 1 | 0 | 1 | 1 | 0 | 111 | 134,050 | 2.2 s |
+| Blink `noul` | 10 | 5 | 5 | 5 | 5 | 101 | 265,963 | 4.3 s |
+| Blink `choice` | 1 | 0 | 1 | 1 | 0 | 111 | 132,162 | 2.2 s |
 | BM25 grep (**after the fact**) | 13 | 9 | 4 | 8 | 5 | 90 | 331,478 | 0.02 s |
 
 - **Tokens** are counted with Laya's tokenizer: the returned list plus the files read. The frozen grep baseline favors large files, which is most of its cost. An agent printing `grep -c` for every term would see another 301,691 tokens, not counted above.
 - **Misroutes.** `noul`: 11 wrong-branch misses and 3 ranking misses. `choice`: 20 and 3. Every wrong-branch miss, in both arms, happened at the first level: the right top-level folder was dropped.
 - **What Laya adds.** `noul` answered 4 questions that both grep versions missed (a02, a04, t02, t06). Two of them are in the 24-file repo, where returning 5 files is an easy target.
 - **`choice` does not work here.** Its option labels are bare names, and it picked wrong folders with high probability (0.9 for `apps/` on a question about a decision record). Each batch was checked to fit both token windows, so this is not truncation.
-- **Reasons.** `noul` hops were labeled `weak` 114 times, `name` 108 and `convention` 59. These are Laya's own labels and their accuracy was not checked.
-- **Laya's local cost** (`noul`): 233 calls, 183,079 input tokens, and 1,534 file reads to build summaries (about 64 per question).
+- **Reasons.** `noul` hops were labeled `weak` 114 times, `name` 109 and `convention` 58. These are Laya's own labels and their accuracy was not checked.
+- **Laya's local cost** (`noul`): 233 calls, 183,091 input tokens, and 1,534 file reads to build summaries (about 64 per question).
 - **Fallback.** No benchmark row fell back. The path is covered by five unit tests and by one run with an unusable weights cache, where every Blink row came back `grep-fallback`.
+
+### Routing fix after the first run
+
+The first run (`ee66f67`) let a folder with a single child raise the scores below it, because a level Laya never judged counted as certain. Review found it, `e4e350d` fixed it, and every number here comes from the rerun. Hits did not change in any arm; `noul` tokens rose from 206,204 to 265,963.
 
 ### After-the-fact check
 
