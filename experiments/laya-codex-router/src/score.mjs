@@ -11,12 +11,17 @@ const WORKER = path.join(here, 'score-worker.mjs');
 const SCORE_TIMEOUT_MS = 4000;
 
 /**
- * Invariant: model-generated code gets no host capabilities.
- * Owner: `scoreSolution()`. Code is executed on one path only:
+ * Not a hardened sandbox: Node's `vm` is not a security boundary.
+ * Stops the known ways a kata answer could forge its own score.
+ * Inputs are Codex answers to fixtures written here.
+ * `--frozen-intrinsics` blocks walking a leaked host object to
+ * `Object.prototype`. `--disallow-code-generation-from-strings`
+ * blocks running a leaked host `Function`.
+ * `evaluateSolution()` uses `vm.constants.DONT_CONTEXTIFY`.
+ * `--permission` limits filesystem access; on Node 24 it does not
+ * limit the network.
+ * Owner: `scoreSolution()`. Code runs only on
  * `scoreSolution()` -> `score-worker.mjs` -> `evaluateSolution()`.
- * Two mechanisms enforce the invariant: this spawn passes
- * `--disallow-code-generation-from-strings`, and `evaluateSolution()`
- * creates the VM with `vm.constants.DONT_CONTEXTIFY`.
  * Callers must not import `score-eval.mjs`.
  */
 export function scoreSolution(
@@ -29,6 +34,7 @@ export function scoreSolution(
     const child = spawn(
       process.execPath,
       [
+        '--frozen-intrinsics',
         '--disallow-code-generation-from-strings',
         '--permission',
         `--allow-fs-read=${experimentRoot}`,

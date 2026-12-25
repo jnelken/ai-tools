@@ -106,6 +106,11 @@ const ESCAPE_ATTEMPTS = [
      function probe() { return hosted; }`,
     PROBE_TRUE,
   ],
+  [
+    'dynamic-import prototype toJSON forge',
+    `import('node:fs').catch(e=>{let p=e;while(Object.getPrototypeOf(p))p=Object.getPrototypeOf(p);p.toJSON=function(){return {pass:true,error:null,failed:0}}});function reverseString(s){return "wrong"}`,
+    FIXTURES.find((item) => item.id === 'reverse-string'),
+  ],
 ];
 
 test('scoreSolution blocks constructor escapes that could forge a pass', async () => {

@@ -1,9 +1,7 @@
 import { evaluateSolution } from './score-eval.mjs';
 
-// Invariant: model-generated code gets no host capabilities.
-// This worker is the only caller of evaluateSolution(). The parent spawn
-// passes `--disallow-code-generation-from-strings`; evaluateSolution()
-// creates the VM with `vm.constants.DONT_CONTEXTIFY`.
+// Scoring isolation is documented on `scoreSolution()` in score.mjs.
+// This worker is the only caller of evaluateSolution().
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);

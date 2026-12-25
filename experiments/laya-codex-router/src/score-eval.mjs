@@ -19,12 +19,7 @@ const CALL_TIMEOUT_MS = 1000;
 
 /**
  * In-process scorer. Only `score-worker.mjs` may import this module.
- * Invariant: model-generated code gets no host capabilities.
- * `vm.createContext(vm.constants.DONT_CONTEXTIFY)` keeps the VM realm off the
- * host global, and the worker is spawned with
- * `--disallow-code-generation-from-strings` so a leaked host Function
- * (including one reached through a dynamic-import rejection) cannot run.
- * Model code runs with no host objects: no console, process, require, or fetch.
+ * Scoring isolation is documented on `scoreSolution()` in score.mjs.
  */
 export async function evaluateSolution(source, fixture) {
   const code = extractCode(source);

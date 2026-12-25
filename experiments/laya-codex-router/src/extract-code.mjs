@@ -21,6 +21,11 @@ function stripTopLevelExportKeywords(source) {
   return source.replace(/^[ \t]*export(?:[ \t]+default)?[ \t]+/gm, '');
 }
 
+/** If `source` does not compile, strip top-level ESM `export` keywords. */
+function stripExportsIfUncompilable(source) {
+  return compiles(source) ? source : stripTopLevelExportKeywords(source);
+}
+
 /** The most leading lines of a reply that parse as JavaScript. */
 function longestSource(text) {
   const lines = text.split('\n');
@@ -37,10 +42,7 @@ function longestSource(text) {
  * comments, regexes, and template expressions.
  */
 function sliceParseableFunction(source) {
-  let trimmed = source.trim();
-  if (!compiles(trimmed)) {
-    trimmed = stripTopLevelExportKeywords(trimmed);
-  }
+  let trimmed = stripExportsIfUncompilable(source.trim());
   if (compiles(trimmed)) return trimmed;
 
   // Keep top-level helpers: prefer the leading lines that parse and define or
@@ -69,7 +71,7 @@ export function extractCode(text) {
   // wrapper follows nothing, or prose that does not parse.
   // Trailing status lines are dropped before deciding.
   if (match && !compiles(raw.slice(0, match.index))) {
-    const source = longestSource(raw);
+    const source = longestSource(stripExportsIfUncompilable(raw));
     if (source.length > match.index) return source.trim();
   }
   return sliceParseableFunction(match ? match[1] : raw);

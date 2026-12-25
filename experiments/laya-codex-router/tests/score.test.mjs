@@ -245,6 +245,17 @@ const ESM_CASES = [
     `function reverseString(s) {\n  const t = \`\nexport function nope() {}\n\`;\n  return ${REVERSE};\n}`,
     true,
   ],
+  [
+    'quoted fence then export function',
+    [
+      '/*',
+      '```js',
+      'function reverseString(s) { return "wrong"; }',
+      '```',
+      '*/',
+      `export function reverseString(s) { return ${REVERSE}; }`,
+    ].join('\n'),
+  ],
 ];
 
 test('extractCode keeps the requested function in ESM-style answers', async () => {
