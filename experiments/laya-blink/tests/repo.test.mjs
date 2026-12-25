@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { grepSearch, searchTerms } from '../src/grep.mjs';
+import { bm25Search } from '../src/sensitivity.mjs';
 import { summarizeDir, summarizeFile } from '../src/summaries.mjs';
 import { makeSnapshot } from './helpers.mjs';
 
@@ -47,4 +48,14 @@ test('summaries come from frontmatter, headings, comments or child names', (t) =
   });
   assert.equal(summarizeDir(tree.dirs.get('hooks'), files), 'Hooks; README.md, guard.sh');
   assert.equal(summarizeDir(tree.dirs.get('bin'), files), 'contains: tool');
+});
+
+test('the post hoc BM25 baseline does not favor a file for being long', () => {
+  const files = new Map([
+    ['big.md', `${'lease '.repeat(3)}${'filler '.repeat(2000)}`],
+    ['small.md', 'lease lease lease'],
+    // A term in every file carries no weight, so one file must lack it.
+    ['none.md', 'other'],
+  ]);
+  assert.deepEqual(bm25Search({ files, question: 'lease' }).paths, ['small.md', 'big.md']);
 });
