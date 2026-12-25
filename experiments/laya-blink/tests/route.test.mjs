@@ -46,10 +46,10 @@ const fixture = {
 for (const mode of ['noul', 'choice']) {
   test(`${mode} routing follows the favored branch and reports reasons`, async (t) => {
     const snapshot = makeSnapshot(t, fixture);
-    const judge = createJudge({ laya: fakeLaya(mode === 'noul' ? 'beta' : 'e'), encode, ids });
-    const result = await routeTree({ question: 'q', mode, snapshot, judge, beamWidth: 3, k: 2 });
-    assert.ok(result.expanded.includes('beta/deep'));
-    assert.ok(result.paths.length <= 2);
+    const judge = createJudge({ laya: fakeLaya('beta'), encode, ids });
+    const result = await routeTree({ question: 'q', mode, snapshot, judge, beamWidth: 1, k: 2 });
+    assert.deepEqual(result.expanded, ['beta', 'beta/deep']);
+    assert.equal(result.paths.length, 2);
     assert.ok(result.hops.every((hop) => hop.reason === 'name'));
   });
 }
@@ -62,12 +62,16 @@ test('depth limit stops the search above deeper files', async (t) => {
   assert.deepEqual(result.expanded.includes('beta/deep'), false);
 });
 
-test('the beam drops branches outside its width', async (t) => {
-  const snapshot = makeSnapshot(t, fixture);
-  const judge = createJudge({ laya: fakeLaya('beta'), encode, ids });
-  const result = await routeTree({ question: 'q', mode: 'noul', snapshot, judge, beamWidth: 1 });
-  assert.deepEqual(result.expanded, ['beta', 'beta/deep']);
-  assert.ok(!result.paths.includes('alpha/one.js'));
+test('a lone child adds no score of its own', async (t) => {
+  const snapshot = makeSnapshot(t, { 'pair/a.js': 'x\n', 'pair/b.js': 'x\n', 'solo/only.js': 'x\n' });
+  const scores = { pair: 0.9, solo: 0.4, 'pair/a.js': 0.36, 'pair/b.js': 0.1 };
+  const judge = {
+    rankNoul: async (_, entries) => entries.map((entry) => ({ entry, p: scores[entry.path] })),
+    reasons: async (_, entries) => entries.map(() => 'name'),
+  };
+  const result = await routeTree({ question: 'q', mode: 'noul', snapshot, judge });
+  assert.deepEqual(result.paths, ['pair/a.js', 'solo/only.js', 'pair/b.js']);
+  assert.equal(result.hops.find((hop) => hop.path === 'solo/only.js').score, 0.4);
 });
 
 test('misroute names the depth of the dropped branch, or a ranking miss', () => {
