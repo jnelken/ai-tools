@@ -1,0 +1,36 @@
+{
+  "confirmedAt": "2026-12-23T10:22:15.729Z",
+  "env": {
+    "node": "v24.15.0",
+    "platform": "darwin/arm64",
+    "ramGb": 24,
+    "packageName": "@receptron/laya",
+    "packageVersion": "0.2.0",
+    "modelRepo": "receptron/laya-onnx",
+    "modelRevision": "d42786bdff8a7550316339c5fbf8f46caa83ea1b"
+  },
+  "load": {
+    "ok": true,
+    "loadMs": 1571,
+    "modelDir": "/Users/jake/.cache/receptron-laya/receptron--laya-onnx/d42786bdff8a7550316339c5fbf8f46caa83ea1b"
+  },
+  "sample": {
+    "ok": true,
+    "latencyMs": 592,
+    "inputTokens": 437,
+    "parsed": {
+      "ok": true,
+      "routeChoice": "cheap",
+      "answerConfidence": 0.6736,
+      "routeProbabilities": {
+        "cheap": 0.6736,
+        "capable": 0.3264
+      },
+      "difficultyScore": 1.3554,
+      "needsCapable": 0.5809,
+      "reasonChoice": "algorithm"
+    },
+    "error": null,
+    "promptFits": true
+  }
+}
