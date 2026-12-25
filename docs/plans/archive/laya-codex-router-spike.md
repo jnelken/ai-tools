@@ -1,5 +1,7 @@
 # Laya Codex Router spike (DEV-354)
 
+> **Status:** Implemented before 2026-12-25; archived by advance-roadmap. Evidence: `experiments/laya-codex-router/` (`src/router.mjs`, `results/`), merged in PR #57 (`5ca889a`).
+
 > **Suggested execution:** Sonnet with medium reasoning — the spike is a bounded local evaluation harness plus a measured write-up, not production routing. Step up to Opus if Laya's difficulty answers disagree with labeled fixtures in a way that needs a new rubric; step down to Haiku for README-only edits.
 
 > **Machines:** personal — Laya weights and Codex CLI live on personal machines.
