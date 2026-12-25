@@ -1,5 +1,7 @@
 # No-item reporting
 
+> **Status:** Implemented before 2026-12-25; archived by advance-roadmap. Evidence: `automations/advance-roadmap/lib/runrecord.py` writes the scoped backlog assessment; `run.sh` posts summaries through Slackagent (`post-roadmap-summary.mjs`); `tests/test-run-record.sh` fails if a webhook fallback is attempted; every open thread is checked.
+
 > **Machines:** personal — advance-roadmap and Slackagent run only on personal machines
 
 ## Status

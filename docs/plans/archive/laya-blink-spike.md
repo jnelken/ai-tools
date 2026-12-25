@@ -1,5 +1,7 @@
 # Blink: a Laya semantic navigator for codebases (DEV-356)
 
+> **Status:** Implemented before 2026-12-25; archived by advance-roadmap. Evidence: `experiments/laya-blink/` (`src/search.mjs`, `results/bench.json`), merged in PR #58 (`d9187d7`); every open thread is checked and the recommendation is revisit.
+
 > **Suggested execution:** Sonnet with medium reasoning — a follow-up is a bounded change to an offline harness with measured acceptance. Step up to Opus to design a different retrieval shape (Laya as a re-ranker); step down to Haiku for README-only edits.
 
 > **Machines:** personal — the Laya weights and the second benchmark repo live on personal machines.
@@ -10,7 +12,7 @@ Spike complete on 2026-12-25. Recommendation: **revisit**. Do not wire Blink int
 
 ## Decisions
 
-- Repo is `ai-tools`; the prototype is [`experiments/laya-blink/`](../../experiments/laya-blink/). It reuses the pins, loader and tokenizer fit check from `experiments/laya-codex-router/`, unchanged.
+- Repo is `ai-tools`; the prototype is [`experiments/laya-blink/`](../../../experiments/laya-blink/). It reuses the pins, loader and tokenizer fit check from `experiments/laya-codex-router/`, unchanged.
 - Benchmark repos are public only, because results are committed here: `ai-tools@5ca889a` (810 files) and `tailwind-quiz@7b8a46c` (24 files).
 - 24 questions and their answer paths, the protocol and the go / no-go rule were committed before any method ran (`802b650`). Three separate dev questions were used for tuning.
 - Each method returns at most 5 files. A caller reads them in order and stops at the first answer, or reads all five on a miss.
@@ -20,7 +22,7 @@ Spike complete on 2026-12-25. Recommendation: **revisit**. Do not wire Blink int
 
 ## Findings
 
-Raw rows: [`results/bench.json`](../../experiments/laya-blink/results/bench.json). Node v26.15.0, darwin/arm64, 24 GB RAM, `@receptron/laya@0.2.0`, model revision `d42786b`. Weights were already cached; load took about 1 s and is not in the latencies.
+Raw rows: [`results/bench.json`](../../../experiments/laya-blink/results/bench.json). Node v26.15.0, darwin/arm64, 24 GB RAM, `@receptron/laya@0.2.0`, model revision `d42786b`. Weights were already cached; load took about 1 s and is not in the latencies.
 
 | Method | Hits (of 24) | ai-tools (18) | tailwind-quiz (6) | Keyword (10) | Paraphrase (14) | Files read | Tokens | Median latency |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -43,7 +45,7 @@ The first run (`ee66f67`) let a folder with a single child raise the scores belo
 
 ### After-the-fact check
 
-The frozen baseline does not adjust for file length, so `src/sensitivity.mjs` reruns the same terms and file budget with BM25. It was written after seeing the results and is not part of the pre-registered rule. It beats Blink by 3 hits, mostly on `ai-tools` (9 against 5), in about 20 ms. Results: [`results/sensitivity.json`](../../experiments/laya-blink/results/sensitivity.json).
+The frozen baseline does not adjust for file length, so `src/sensitivity.mjs` reruns the same terms and file budget with BM25. It was written after seeing the results and is not part of the pre-registered rule. It beats Blink by 3 hits, mostly on `ai-tools` (9 against 5), in about 20 ms. Results: [`results/sensitivity.json`](../../../experiments/laya-blink/results/sensitivity.json).
 
 ### Limits
 

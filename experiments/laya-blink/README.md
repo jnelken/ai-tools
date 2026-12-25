@@ -19,4 +19,4 @@ npm run bench                          # writes results/bench.json
 in `BLINK_REPOS_DIR`). The pins come from `../laya-codex-router/src/constants.mjs`.
 
 Measured results and the recommendation are in
-[`docs/plans/laya-blink-spike.md`](../../docs/plans/laya-blink-spike.md).
+[`docs/plans/archive/laya-blink-spike.md`](../../docs/plans/archive/laya-blink-spike.md).

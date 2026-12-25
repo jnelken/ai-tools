@@ -1,5 +1,7 @@
 # Harden Paradev workspace reaping
 
+> **Status:** Implemented before 2026-12-25; archived by advance-roadmap. Evidence: `automations/reap-sswts/reap.py` is the single eligibility gate (recovery refs under `refs/reap-recovery/`); `skills/self-destruct/scripts/reap-workspace.sh` delegates to it; `automations/reap-sswts/com.jake.reap-jobs.plist` retries every 300s; every open thread is checked.
+
 > **Suggested execution:** Sonnet with high reasoning — destructive cleanup needs careful verification across scheduling, terminal state, and Git. Step up to Opus for a competing ownership policy, or step down to Haiku for read-only status checks.
 
 ## Status

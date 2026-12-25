@@ -1,5 +1,7 @@
 # Work PR review announcements
 
+> **Status:** Implemented before 2026-12-25; archived by advance-roadmap. Evidence: commit `3ede91d` on `main`; `automations/pr-review-batch/flush.py` still owns the internal-tools reviewed-head handoff (`MERGE_HANDOFF`, `valid_internal_handoff`); later `ad4e537` changed the announce order to merge-then-post.
+
 > **Suggested execution:** Sonnet with high reasoning — the Slack announcement and internal-tools merge queue must remain ordered and recoverable. Step up to Opus for unresolved concurrency or delivery semantics; step down to Haiku for mechanical documentation.
 
 > **Machines:** work — #pr-review posting and the internal-tools merge queue run on work Macs
