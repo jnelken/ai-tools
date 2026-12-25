@@ -13,6 +13,14 @@ function compiles(source) {
   }
 }
 
+/**
+ * ESM `export` / `export default` prefixes are not script syntax. Strip them
+ * from top-level lines only when the source does not already compile.
+ */
+function stripTopLevelExportKeywords(source) {
+  return source.replace(/^[ \t]*export(?:[ \t]+default)?[ \t]+/gm, '');
+}
+
 /** The most leading lines of a reply that parse as JavaScript. */
 function longestSource(text) {
   const lines = text.split('\n');
@@ -29,7 +37,10 @@ function longestSource(text) {
  * comments, regexes, and template expressions.
  */
 function sliceParseableFunction(source) {
-  const trimmed = source.trim();
+  let trimmed = source.trim();
+  if (!compiles(trimmed)) {
+    trimmed = stripTopLevelExportKeywords(trimmed);
+  }
   if (compiles(trimmed)) return trimmed;
 
   // Keep top-level helpers: prefer the leading lines that parse and define or

@@ -19,16 +19,20 @@ const CALL_TIMEOUT_MS = 1000;
 
 /**
  * In-process scorer. Only `score-worker.mjs` may import this module.
+ * Invariant: model-generated code gets no host capabilities.
+ * `vm.createContext(vm.constants.DONT_CONTEXTIFY)` keeps the VM realm off the
+ * host global, and the worker is spawned with
+ * `--disallow-code-generation-from-strings` so a leaked host Function
+ * (including one reached through a dynamic-import rejection) cannot run.
  * Model code runs with no host objects: no console, process, require, or fetch.
  */
-export function evaluateSolution(source, fixture) {
+export async function evaluateSolution(source, fixture) {
   const code = extractCode(source);
   if (!code) {
     return { pass: false, error: 'empty_output', failed: fixture.tests.length };
   }
 
-  const context = {};
-  vm.createContext(context);
+  const context = vm.createContext(vm.constants.DONT_CONTEXTIFY);
 
   try {
     vm.runInContext('this.console = undefined; delete this.console;', context, {
@@ -49,6 +53,12 @@ export function evaluateSolution(source, fixture) {
       failed: fixture.tests.length,
     };
   }
+
+  // Dynamic import rejections settle on a later turn. Wait so a host leak
+  // through that path can affect the scored return value.
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
 
   if (typeof context.__exported !== 'function') {
     return { pass: false, error: 'missing_export', failed: fixture.tests.length };

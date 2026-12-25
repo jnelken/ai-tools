@@ -11,8 +11,13 @@ const WORKER = path.join(here, 'score-worker.mjs');
 const SCORE_TIMEOUT_MS = 4000;
 
 /**
- * Invariant: model-generated code is executed only in the permission-restricted
- * worker. Owner: `scoreSolution()`. Callers must not import `score-eval.mjs`.
+ * Invariant: model-generated code gets no host capabilities.
+ * Owner: `scoreSolution()`. Code is executed on one path only:
+ * `scoreSolution()` -> `score-worker.mjs` -> `evaluateSolution()`.
+ * Two mechanisms enforce the invariant: this spawn passes
+ * `--disallow-code-generation-from-strings`, and `evaluateSolution()`
+ * creates the VM with `vm.constants.DONT_CONTEXTIFY`.
+ * Callers must not import `score-eval.mjs`.
  */
 export function scoreSolution(
   source,
@@ -24,6 +29,7 @@ export function scoreSolution(
     const child = spawn(
       process.execPath,
       [
+        '--disallow-code-generation-from-strings',
         '--permission',
         `--allow-fs-read=${experimentRoot}`,
         worker,

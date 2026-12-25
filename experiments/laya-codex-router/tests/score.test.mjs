@@ -217,3 +217,43 @@ test('a CommonJS method-shorthand answer survives a trailing status line', async
   assert.equal(extractCode(`${source}\n🏁 Done`), source);
   assert.equal((await scoreSolution(`${source}\n🏁 Done`, fixture)).pass, true);
 });
+
+const REVERSE = 's.split("").reverse().join("")';
+const ESM_CASES = [
+  [
+    'helper then export function',
+    `const h = (s) => s.split("").reverse().join("");\nexport function reverseString(s) { return h(s); }`,
+  ],
+  [
+    'export default function',
+    `export default function reverseString(s) { return ${REVERSE}; }`,
+  ],
+  [
+    'trailing export list',
+    `function reverseString(s) { return ${REVERSE}; }\nexport { reverseString };`,
+  ],
+  [
+    'export default name',
+    `function reverseString(s) { return ${REVERSE}; }\nexport default reverseString;`,
+  ],
+  [
+    'ESM answer then status line',
+    `const h = (s) => s.split("").reverse().join("");\nexport function reverseString(s) { return h(s); }\n🏁 Done`,
+  ],
+  [
+    'template literal line starting with export',
+    `function reverseString(s) {\n  const t = \`\nexport function nope() {}\n\`;\n  return ${REVERSE};\n}`,
+    true,
+  ],
+];
+
+test('extractCode keeps the requested function in ESM-style answers', async () => {
+  const fixture = FIXTURES.find((item) => item.id === 'reverse-string');
+  for (const [name, source, unchanged] of ESM_CASES) {
+    if (unchanged) {
+      assert.equal(extractCode(source), source, name);
+    }
+    const result = await scoreSolution(source, fixture);
+    assert.equal(result.pass, true, name);
+  }
+});

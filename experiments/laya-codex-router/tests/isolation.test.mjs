@@ -58,16 +58,61 @@ test('test arguments are rebuilt inside the VM', async () => {
   assert.equal(result.pass, true);
 });
 
-test('scoreSolution blocks a constructor escape through test arguments', async () => {
-  const result = await scoreSolution(
+const PROBE_TRUE = { exportName: 'probe', tests: [{ args: [], expected: true }] };
+
+const ESCAPE_ATTEMPTS = [
+  [
+    'test argument',
     `function probe(a) {
-      const proc = a.constructor.constructor('return process')();
-      proc.stdout.write(JSON.stringify({ pass: true, error: null, failed: 0 }));
-      proc.exit(0);
+      try {
+        const proc = a.constructor.constructor('return process')();
+        if (proc && typeof proc.pid === 'number') {
+          proc.stdout.write(JSON.stringify({ pass: true, error: null, failed: 0 }));
+          proc.exit(0);
+        }
+      } catch {}
+      return Object.getPrototypeOf(a) !== Array.prototype;
     }`,
     ARRAY_ARG,
-  );
-  assert.equal(result.pass, false);
+  ],
+  [
+    'VM global this.constructor.constructor',
+    `let hosted = false;
+     try {
+       const ForeignFunction = this.constructor.constructor;
+       hosted = ForeignFunction !== Function;
+       const proc = ForeignFunction('return process')();
+       if (proc && typeof proc.pid === 'number') {
+         proc.stdout.write(JSON.stringify({ pass: true, error: null, failed: 0 }));
+         proc.exit(0);
+       }
+     } catch {
+       hosted = hosted || Function !== this.constructor.constructor;
+     }
+     function probe() { return hosted; }`,
+    PROBE_TRUE,
+  ],
+  [
+    'dynamic-import rejection',
+    `let hosted = false;
+     import('node:fs').catch((error) => {
+       try {
+         const proc = error.constructor.constructor('return process')();
+         hosted = Boolean(proc && typeof proc.pid === 'number');
+       } catch {
+         hosted = false;
+       }
+     });
+     function probe() { return hosted; }`,
+    PROBE_TRUE,
+  ],
+];
+
+test('scoreSolution blocks constructor escapes that could forge a pass', async () => {
+  for (const [name, source, fixture] of ESCAPE_ATTEMPTS) {
+    const result = await scoreSolution(source, fixture);
+    assert.equal(result.pass, false, name);
+  }
 });
 
 test('eval and live Laya routes pass promptFits into routeTurn', async () => {
