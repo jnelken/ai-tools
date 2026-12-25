@@ -1,0 +1,5 @@
+[
+  { "id": "d1", "repo": "ai-tools", "tag": "keyword", "question": "Where is the status line glyph check hook?", "answers": ["hooks/status-glyph-check.sh"] },
+  { "id": "d2", "repo": "ai-tools", "tag": "paraphrase", "question": "What records which session owns the work in a repository?", "answers": ["automations/advance-roadmap/lib/punchin.py"] },
+  { "id": "d3", "repo": "ai-tools", "tag": "paraphrase", "question": "How can a shell command post a chat message as the user?", "answers": ["bin/slack-post"] }
+]
