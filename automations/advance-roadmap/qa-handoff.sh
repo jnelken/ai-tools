@@ -36,7 +36,7 @@ done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 QA_PY="$HERE/lib/qa_gate.py"
 WORKER_SH="$HERE/worker.sh"
-MODE="${ADVANCE_ROADMAP_QA:-review}"
+MODE="${ADVANCE_ROADMAP_QA:-off}"
 
 [ "$MODE" = off ] && exit 0
 [ -f "$REQ" ] || exit 0

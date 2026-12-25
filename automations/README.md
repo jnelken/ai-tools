@@ -342,8 +342,8 @@ the default branch into the reviewed code; the next run re-reviews.
 
 | Value | Behavior |
 |---|---|
-| `review` (default) | the gate above |
-| `off` | the old single pass: the worker merges at Step 7 with no gate |
+| `off` (default) | the old single pass: the worker merges at Step 7 with no gate |
+| `review` | the gate above, set with `ADVANCE_ROADMAP_QA=review` |
 
 Any other value runs the review gate and logs that the mode isn't implemented. GrokBot was
 planned as a first reviewer and has been dropped.

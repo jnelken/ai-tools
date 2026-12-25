@@ -74,6 +74,11 @@ run_case off "$GATED" "$READY" off "$PASS_VERDICT" 0 "$SHIPPED_FIN"
 check "off leaves ready-for-qa alone" "ready-for-qa" "$(jq -r .outcome "$RES")"
 check "off never calls finalize" "no" "$([ -f "$CAPTURE_DIR/finalize-request.json" ] && echo yes || echo no)"
 
+# 1b. unset ADVANCE_ROADMAP_QA defaults to off: same as case 1 (empty counts as unset).
+run_case unset "$GATED" "$READY" "" "$PASS_VERDICT" 0 "$SHIPPED_FIN"
+check "unset mode leaves ready-for-qa alone" "ready-for-qa" "$(jq -r .outcome "$RES")"
+check "unset mode never calls finalize" "no" "$([ -f "$CAPTURE_DIR/finalize-request.json" ] && echo yes || echo no)"
+
 # 2. review, request not gated (bookkeeping or a qa-less request): no-op.
 run_case ungated "$UNGATED" "$READY" review "$PASS_VERDICT" 0 "$SHIPPED_FIN"
 check "ungated request is not handed off" "ready-for-qa" "$(jq -r .outcome "$RES")"

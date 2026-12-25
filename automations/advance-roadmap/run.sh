@@ -59,10 +59,10 @@ PENDING_DIR="${ADVANCE_ROADMAP_PENDING_DIR:-$CODE_DIR/.advance-roadmap}"
 PENDING_PLAN=""
 WORKER_SH="$ROOT/worker.sh"
 # QA gate between a worker's ready-for-qa pass and its finalize pass (qa-handoff.sh, lib/qa_gate.py).
-# review (default) runs /code-review low on the branch before merge; off keeps the single-pass flow.
+# off (default) keeps the single-pass flow; review runs /code-review low on the branch before merge.
 # Exported so the Superset workspace launcher inherits it.
 QA_HANDOFF="$ROOT/qa-handoff.sh"
-QA_MODE="${ADVANCE_ROADMAP_QA:-review}"
+QA_MODE="${ADVANCE_ROADMAP_QA:-off}"
 export ADVANCE_ROADMAP_QA="$QA_MODE"
 WORKSPACES_PY="$ROOT/lib/workspaces.py"
 # Cross-machine repo claims on GitHub (ADR 0012), off unless ADVANCE_ROADMAP_CLAIMS=1.

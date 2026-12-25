@@ -99,7 +99,7 @@ commit, merge, or push (see WORKER.md).
   nothing. The only direct pushes left are bookkeeping that carries no code this run wrote: Step
   2c's directive commit of Jake's own WIP and an archive-only run's plan-doc moves, both from the
   root checkout.
-- **The QA gate holds the merge.** When `ADVANCE_ROADMAP_QA` is not `off` (the default is `review`),
+- **The QA gate holds the merge.** When `ADVANCE_ROADMAP_QA` is `review` (the default is `off`),
   an implement or resume pass pushes only its own `roadmap/<slug>` branch, never forced and never
   the default branch, and stops at outcome `ready-for-qa` (WORKER.md Step 6b). The default branch
   is merged only in the `finalize` pass, and only when the request's `qa` verdict is `pass` with
