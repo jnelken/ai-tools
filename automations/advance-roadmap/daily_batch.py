@@ -1107,6 +1107,21 @@ class Batch:
             store.set('incremental_starvation', record)
             self.state['starvation'] = record
 
+    def claims_cap_blocks(self, item):
+        """With claims on, cancel a work item past today's pilot cap (ADR 0012). True when it did."""
+        if not (claims.enabled() and item.get("action") in WORK_ACTIONS):
+            return False
+        with workqueue.Store(ROOT) as store:
+            if not claims_cap_reached(store):
+                return False
+        self.cancel(item, "claims pilot: this machine already took its item today; saved plan waits for the next day")
+        return True
+
+    def count_claims_release(self, item):
+        if claims.enabled() and item.get("action") in WORK_ACTIONS:
+            with workqueue.Store(ROOT) as store:
+                store.set(claims_released_key(), int(store.get(claims_released_key(), 0) or 0) + 1)
+
     def defer_claimed(self):
         """Skip repos another machine holds a live claim on; their work waits for the claim (ADR 0012)."""
         code = shared.code_dir()
@@ -1144,6 +1159,7 @@ class Batch:
             if claims.enabled():
                 cap_reached = claims_cap_reached(store)
         if claims.enabled():
+            self.limit = min(self.limit, 1)
             if cap_reached:
                 for item in self.state['queue']:
                     if item['status'] == 'queued':
@@ -1253,6 +1269,8 @@ class Batch:
                            key=lambda i: i.get('verdict_check', {}).get('priority', 2))
             released = 0
             for item in ready[:slots]:
+                if self.claims_cap_blocks(item):
+                    continue
                 if item.get('job_override') and not self.budget.prepare_override():
                     item['budget_hold'] = 'job override requires fresh provider usage'
                     continue
@@ -1265,6 +1283,7 @@ class Batch:
                 (run / 'batch-release').touch()
                 item.update(status='running', released_at=time.time())
                 item.pop('budget_hold', None)
+                self.count_claims_release(item)
                 released += 1
             slots -= released
             launched = 0
@@ -1345,12 +1364,8 @@ class Batch:
                         item['budget_hold'] = 'job override requires fresh provider usage'
                         held.append(item)
                         continue
-                    if claims.enabled() and item.get("action") in WORK_ACTIONS:
-                        with workqueue.Store(ROOT) as store:
-                            if claims_cap_reached(store):
-                                self.cancel(item, "claims pilot: this machine already took its item today; "
-                                                  "saved plan waits for the next day")
-                                continue
+                    if self.claims_cap_blocks(item):
+                        continue
                     allocation = self.budget.choose(item=item)
                     if allocation is None:
                         reason = "worker plus required review no longer fits shared headroom; saved plan waits for the next scheduled batch"
@@ -1362,10 +1377,7 @@ class Batch:
                     (run / "batch-release").touch()
                     item.pop("budget_hold", None)
                     item.update(status="running", released_at=time.time())
-                    if claims.enabled() and item.get("action") in WORK_ACTIONS:
-                        with workqueue.Store(ROOT) as store:
-                            store.set(claims_released_key(),
-                                      int(store.get(claims_released_key(), 0) or 0) + 1)
+                    self.count_claims_release(item)
                     shared.log(f'released {item["repo"]} thread {item["thread"]} {item.get("linear_id") or ""}')
                 if held and not any(i["status"] in {"running", "canceling"} for i in self.state["queue"]):
                     # Running jobs can free headroom: wait for their completion.
