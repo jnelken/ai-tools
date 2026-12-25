@@ -33,6 +33,10 @@ CODEX_BIN="$(resolve codex)"
 AGENT_BIN="$(resolve cursor-agent "$HOME/.local/bin/cursor-agent")"
 [ -n "$AGENT_BIN" ] || AGENT_BIN="$(resolve agent "$HOME/.local/bin/agent")"
 SUPERSET_BIN="$(resolve superset "$HOME/superset/bin/superset")"
+# The batch's Linear snapshot shells out to `linear`. A Windows install seen through /mnt/c is not on the
+# service PATH and is not a WSL binary, so only a Linux-native one counts.
+LINEAR_BIN="$(resolve linear "$HOME/.local/bin/linear" "$HOME/.npm-global/bin/linear")"
+case "$LINEAR_BIN" in /mnt/*) echo "note: $LINEAR_BIN is a Windows install; install the linear CLI inside WSL" >&2; LINEAR_BIN="" ;; esac
 CODE_DIR="${PERSONAL_CODE_DIR:-$HOME/code}"
 
 missing=()
@@ -41,6 +45,7 @@ for tool in zsh python3 jq git gh node; do command -v "$tool" >/dev/null 2>&1 ||
 [ -n "$CODEX_BIN" ] || missing+=(codex)
 [ -n "$AGENT_BIN" ] || missing+=(cursor-agent)
 [ -n "$SUPERSET_BIN" ] || missing+=(superset)
+[ -n "$LINEAR_BIN" ] || missing+=("linear (Linux-native CLI; the batch's Linear snapshot needs it)")
 [ -d "$CODE_DIR" ] || missing+=("$CODE_DIR (personal repos)")
 [ -e "$ROOT/daily_batch.py" ] || missing+=("$ROOT (run ~/.ai-tools/install.sh first)")
 [ -d "$CODE_DIR/slackagent" ] || echo "note: no $CODE_DIR/slackagent checkout; Slack summaries will stay in local logs"
@@ -51,7 +56,7 @@ tz="$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/d
 extra_path=""
 for d in "$(dirname "${CLAUDE_BIN:-/usr/local/bin/x}")" "$(dirname "$(command -v node || echo /usr/local/bin/x)")" \
          "$(dirname "${CODEX_BIN:-/usr/local/bin/x}")" "$(dirname "${AGENT_BIN:-/usr/local/bin/x}")" \
-         "$(dirname "${SUPERSET_BIN:-/usr/local/bin/x}")" /usr/local/bin "$HOME/.npm-global/bin"; do
+         "$(dirname "${SUPERSET_BIN:-/usr/local/bin/x}")" "$(dirname "${LINEAR_BIN:-/usr/local/bin/x}")" /usr/local/bin "$HOME/.npm-global/bin"; do
   case ":$extra_path:" in *":$d:"*) ;; *) extra_path="${extra_path:+$extra_path:}$d" ;; esac
 done
 
@@ -77,7 +82,20 @@ if [ "$DRY" = 1 ]; then
 fi
 
 mkdir -p "$CONF" "$UNITS" "$ROOT/logs"
-printf '%s\n' "$env_file" > "$CONF/env"
+# Keep lines this script doesn't manage (e.g. LINEAR_API_KEY added by hand), so a re-install
+# doesn't drop a secret.
+kept=""
+if [ -r "$CONF/env" ]; then
+  managed="$(printf '%s\n' "$env_file" | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | tr '\n' ' ')"
+  while IFS= read -r line || [ -n "$line" ]; do
+    key="${line%%=*}"
+    case "$line" in ''|'#'*) continue ;; esac
+    case " $managed " in *" $key "*) continue ;; esac
+    kept="${kept}${line}
+"
+  done < "$CONF/env"
+fi
+( umask 077; { printf '%s\n' "$env_file"; printf '%s' "$kept"; } > "$CONF/env" )
 chmod 600 "$CONF/env"
 install -m 644 "$HERE/advance-roadmap.service" "$HERE/advance-roadmap.timer" "$UNITS/"
 systemctl --user daemon-reload

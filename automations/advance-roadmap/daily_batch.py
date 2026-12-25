@@ -1462,7 +1462,10 @@ def post_slack_summary(directory):
         shared.log("Slackagent batch summary could not run or timed out")
         return False
     if done.returncode:
-        detail = next((line for line in done.stderr.splitlines() if line.startswith("Error: Roadmap Slack")), "")
+        lines = [line.strip() for line in done.stderr.splitlines() if line.strip()]
+        detail = next((line for line in lines if line.startswith("Error: Roadmap Slack")), "")
+        # Otherwise keep the last error line (e.g. "SLACK_BOT_TOKEN is not set"), which names the cause.
+        detail = detail or next((line for line in reversed(lines) if "Error" in line or "not set" in line), "")[:300]
         shared.log(f"Slackagent batch post failed: {detail}" if detail else "Slackagent batch post failed")
         return False
     shared.log("posted the batch summary to personal Slack")
