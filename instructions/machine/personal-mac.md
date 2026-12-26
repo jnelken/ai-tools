@@ -12,4 +12,4 @@ The ai-tools dev checkout on this Mac is `~/Dropbox/code/ai-tools`. It is also `
 
 ## Spark CLI (personal Mac only)
 
-The `spark` CLI is a thin IPC client to the Spark Desktop app and exists only on this machine. Use the `use-spark` and `scoutmail` skills here; on the work Mac, the PC and cloud sessions there is no `spark`, so do not try to run it or install it.
+The `spark` CLI is a thin IPC client to the Spark Desktop app and exists only on this machine. Use the `scoutmail` skill here; for everyday email, calendar and contacts use the Spark connector in claude.ai. On the work Mac, the PC and cloud sessions there is no `spark`, so do not try to run it or install it.
