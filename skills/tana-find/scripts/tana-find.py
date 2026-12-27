@@ -4,9 +4,11 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -68,12 +70,27 @@ def as_list(payload, key):
     return payload if isinstance(payload, list) else payload.get(key, [])
 
 
+def fold(text):
+    """Compare text ignoring case, curly quotes and unusual spaces."""
+    text = unicodedata.normalize('NFKC', text).translate(str.maketrans('‘’“”', '\'\'""'))
+    return ' '.join(text.split()).casefold()
+
+
+def slug(tag):
+    return re.sub(r'[\s_-]+', '', fold(tag.lstrip('#')))
+
+
 def tag_ids(name):
-    wanted = name.lstrip('#').casefold()
-    found = []
+    found, names = [], set()
     for workspace in as_list(get('/workspaces'), 'workspaces'):
         tags = as_list(get(f"/workspaces/{workspace['id']}/tags", {'limit': LIMIT}), 'tags')
-        found += [tag['id'] for tag in tags if tag.get('name', '').casefold() == wanted]
+        names.update(tag.get('name', '') for tag in tags)
+        found += [tag['id'] for tag in tags if slug(tag.get('name', '')) == slug(name)]
+    if not found:
+        words = set(re.findall(r'\w+', fold(name)))
+        near = sorted(n for n in names if words & set(re.findall(r'\w+', fold(n))))
+        hint = f' Similar tags: {", ".join(near)}.' if near else ' Try --name.'
+        sys.exit(f'No tag named "{name}" in any workspace.{hint}')
     return found
 
 
@@ -88,24 +105,27 @@ def search(conditions, days=None):
     return [node for node in nodes if not node.get('inTrash')]
 
 
+def text_query(name):
+    """The API compares raw characters, so fall back to the longest word without punctuation."""
+    if not re.search(r'[\'"‘’“”]', name):
+        return [name]
+    words = re.findall(r'\w+', name)
+    return [name, max(words, key=len)] if words else [name]
+
+
 def matches(args):
-    """Return matching nodes, newest first."""
-    name = (args.name or '').casefold()
-    base = [('textContains', args.name)] if args.name else []
-    if args.tag:
-        ids = tag_ids(args.tag)
-        if not ids:
-            sys.exit(f'No tag named "{args.tag}" in any workspace. Try --name.')
-        queries = [base + [('hasType', tag)] for tag in ids]
-    else:
-        queries = [base]
+    """Return (nodes newest first, whether they are only loose matches)."""
+    tags = [[('hasType', tag)] for tag in tag_ids(args.tag)] if args.tag else [[]]
     found = {}
-    for query in queries:
-        for node in search(query, args.days):
-            # The API also returns loose word matches, so require the substring here.
-            if name in node.get('name', '').casefold():
-                found[node['id']] = node
-    return sorted(found.values(), key=lambda node: node.get('created', ''), reverse=True)
+    for text in text_query(args.name) if args.name else [None]:
+        for tag in tags:
+            query = tag + ([('textContains', text)] if text else [])
+            found.update((node['id'], node) for node in search(query, args.days))
+    nodes = sorted(found.values(), key=lambda node: node.get('created', ''), reverse=True)
+    if not args.name:
+        return nodes, False
+    exact = [node for node in nodes if fold(args.name) in fold(node.get('name', ''))]
+    return (exact, False) if exact else (nodes, True)
 
 
 def show(node_id):
@@ -129,14 +149,15 @@ def main():
     ensure_running()
     if args.id:
         return show(args.id)
-    nodes = matches(args)
+    nodes, loose = matches(args)
     if not nodes:
         sys.exit('No matching node.')
-    print(f'{len(nodes)} match(es), newest first:')
-    for node in nodes[:20 if args.list else 3]:
+    kind = 'loose match(es), none containing the exact text' if loose else 'match(es)'
+    print(f'{len(nodes)} {kind}, newest first:')
+    for node in nodes[:20 if args.list or loose else 3]:
         where = ' / '.join(node.get('breadcrumb', []))
         print(f"{node.get('created')}  {node['id']}  {node.get('name')!r}  [{where}]")
-    if not args.list:
+    if not (args.list or loose):
         print()
         show(nodes[0]['id'])
 
