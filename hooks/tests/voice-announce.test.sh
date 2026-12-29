@@ -156,7 +156,7 @@ check "status text is never executed" "no" "$([ -e "$ROOT/pwned" ] && echo yes |
 reset
 run "$(input "🏁 shipped")"
 check "exact curl arguments" \
-  "$(printf '%s\n' -s --max-time 5 --noproxy '*' -X POST \
+  "$(printf '%s\n' -q -s --max-time 5 --noproxy '*' -X POST \
     -H 'Content-Type: application/json' -H 'X-Voicebox-Client-Id: claude-code' \
     --data-binary '{"text":"plain-dir. Done. shipped"}' http://127.0.0.1:17493/speak)" \
   "$(cat "$STUB_LOG" 2>/dev/null)"
@@ -204,11 +204,13 @@ ended=$(grep -c end "$STUB_LOG.order" 2>/dev/null)
 check "returns before the request finishes" "yes|0|" \
   "$([ "$elapsed" -lt 2 ] && echo yes || echo "no (${elapsed}s)")|${ended:-0}|$out"
 unset STUB_CURL_SLEEP
-# Let the detached request finish before the next case reuses the log.
+# It must still happen: the detached request is sent and finishes afterwards.
 for _ in $(seq 100); do
   grep -q end "$STUB_LOG.order" 2>/dev/null && lock_free && break
   sleep 0.1
 done
+check "the detached request is still sent" "plain-dir. Done. ok|start end" \
+  "$(spoken)|$(tr '\n' ' ' <"$STUB_LOG.order" 2>/dev/null | sed 's/ $//')"
 
 # --- serialization ------------------------------------------------------------
 reset

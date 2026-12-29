@@ -80,6 +80,7 @@ speak() {
   # One request at a time, so sessions finishing together don't overlap. This is
   # the only path to Voicebox. curl inherits the kernel lock, which is dropped
   # when it exits or is killed, so no stale lock is ever left to reclaim.
+  # -q must stay first: a curlrc could add a second URL and leak the status.
   # shellcheck disable=SC2016 # the program is Perl, not shell
   perl -MFcntl=:flock -e '
     $^F = 255; # keep the lock descriptor open across exec
@@ -92,7 +93,7 @@ speak() {
     }
     exec @ARGV;
   ' "$voice_dir/speak.lock" "${VOICE_LOCK_WAIT_SECONDS:-30}" \
-    curl -s --max-time 5 --noproxy '*' -X POST \
+    curl -q -s --max-time 5 --noproxy '*' -X POST \
     -H 'Content-Type: application/json' \
     -H 'X-Voicebox-Client-Id: claude-code' \
     --data-binary "$payload" \
