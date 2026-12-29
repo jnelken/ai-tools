@@ -189,6 +189,7 @@ deletes proven legacy create-pr backfills when explicitly run with `--delete` an
 | [`personal-repo-hygiene-check.sh`](hooks/personal-repo-hygiene-check.sh) | SessionStart | Nudge personal-repo conventions — misplaced plan files, malformed ADRs, missing `PRODUCT.md`/`DESIGN.md`, missing `.superset/config.json` |
 | [`session-doc-start.sh`](hooks/session-doc-start.sh) | SessionStart | Create/refresh the live `.claude/.sessions/<id>.md` presence doc for the worktree, plus its durable global mirror |
 | [`session-doc-stop.sh`](hooks/session-doc-stop.sh) | Stop | Mechanically refresh the session doc's timestamp and `git diff --stat` summary |
+| [`voice-announce.sh`](hooks/voice-announce.sh) | Stop | Speak the session's sign-off status through a local Voicebox; off unless `~/.claude/voice/enabled` exists |
 | [`session-doc-end.sh`](hooks/session-doc-end.sh) | SessionEnd | Delete the local session doc on clean exit; mark its global mirror `ended_cleanly` |
 | [`hygiene-scan-all.sh`](hooks/hygiene-scan-all.sh) | SessionStart (async) | Regenerate the cross-repo `~/.claude/HYGIENE.md` hygiene report cache |
 

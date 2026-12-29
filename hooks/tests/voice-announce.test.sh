@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# Tests for hooks/voice-announce.sh: isolated HOME, stubbed curl and superset.
+# No audio and no network.
+#
+#   bash hooks/tests/voice-announce.test.sh
+
+set -u
+
+HOOK="$(cd "$(dirname "$0")/.." && pwd)/voice-announce.sh"
+ROOT=$(mktemp -d "${TMPDIR:-/tmp}/voice-announce.XXXXXX")
+ROOT=$(cd "$ROOT" && pwd -P)
+trap 'rm -rf "$ROOT"' EXIT
+
+# This suite may itself run inside a Superset workspace.
+for v in $(env | sed -n -E 's/^((SUPERSET|PARADEV)_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done
+
+export HOME="$ROOT/home"
+export STUB_LOG="$ROOT/curl.log"
+export PATH="$ROOT/bin:$PATH"
+FLAG="$HOME/.claude/voice/enabled"
+LOCK="$HOME/.claude/voice/speak.lock"
+mkdir -p "$HOME/.claude/voice" "$ROOT/bin" "$ROOT/plain-dir"
+
+cat >"$ROOT/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+echo start >>"$STUB_LOG.order"
+printf '%s\n' "$@" >>"$STUB_LOG"
+sleep "${STUB_CURL_SLEEP:-0}"
+echo "curl noise"
+echo "curl noise" >&2
+echo end >>"$STUB_LOG.order"
+exit "${STUB_CURL_EXIT:-0}"
+EOF
+cat >"$ROOT/bin/superset" <<'EOF'
+#!/usr/bin/env bash
+[ "$*" = "workspaces list --local --json" ] || exit 2
+[ -z "${STUB_SUPERSET_FAIL:-}" ] || exit 1
+echo '[{"id":"other","name":"wrong one"},{"id":"ws-1","name":"dubsketch"}]'
+EOF
+chmod +x "$ROOT/bin/curl" "$ROOT/bin/superset"
+
+git init -q "$ROOT/myrepo"
+git -C "$ROOT/myrepo" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
+git -C "$ROOT/myrepo" worktree add -q "$ROOT/branch-slug" -b branch-slug
+
+fails=0
+pass() { echo "ok   - $1"; }
+fail() {
+  echo "FAIL - $1"
+  fails=$((fails + 1))
+}
+check() { # check <name> <expected> <actual>
+  if [ "$2" = "$3" ]; then pass "$1"; else
+    fail "$1"
+    printf '     expected: %s\n     actual:   %s\n' "$2" "$3"
+  fi
+}
+
+reset() {
+  rm -f "$STUB_LOG" "$STUB_LOG.order"
+  rmdir "$LOCK" 2>/dev/null
+  : >"$FLAG"
+}
+
+input() { # input <message> [cwd] [stop_hook_active]
+  jq -cn --arg m "$1" --arg c "${2:-$ROOT/plain-dir}" --argjson a "${3:-false}" \
+    '{last_assistant_message: $m, cwd: $c, stop_hook_active: $a}'
+}
+
+# Run the hook and wait for its background work: the detached subshell redirects
+# fds 0-2 but inherits fd 9, so the pipe stays open until it exits.
+run() { # run <raw stdin>; sets STATUS and OUTPUT
+  {
+    printf '%s' "$1" | bash "$HOOK" >"$ROOT/out" 2>&1
+    echo $? >"$ROOT/status"
+  } 9>&1 | cat >/dev/null
+  STATUS=$(cat "$ROOT/status")
+  OUTPUT=$(cat "$ROOT/out")
+}
+
+spoken() { # the text of the last request, empty if none
+  [ -f "$STUB_LOG" ] || return 0
+  grep '^{' "$STUB_LOG" | tail -1 | jq -r .text
+}
+
+expect_spoken() { # expect_spoken <name> <text> <raw stdin>
+  reset
+  run "$3"
+  check "$1" "0||$2" "$STATUS|$OUTPUT|$(spoken)"
+}
+
+expect_silent() { # expect_silent <name> <raw stdin>
+  reset
+  run "$2"
+  local called=no
+  [ ! -f "$STUB_LOG" ] || called=yes
+  check "$1" "0||no" "$STATUS|$OUTPUT|$called"
+}
+
+# --- glyphs -------------------------------------------------------------------
+while IFS='|' read -r glyph word; do
+  expect_spoken "speaks $glyph as $word" "plain-dir. $word. Needs Vercel token." \
+    "$(input "$glyph Needs Vercel token.")"
+done <<'EOF'
+🙏|Hands-on
+🤷|Blocked
+⚠️|Stopped short
+⚠|Stopped short
+⬜|Checkpoint
+🏁|Done
+⛏️|Reapable
+⛏|Reapable
+🛑|Blocked
+💡|Done with follow-ups
+✅|Done
+EOF
+
+for glyph in 🟡 🟢 ⏳ 💬 🎉; do
+  expect_silent "skips $glyph" "$(input "$glyph watching CI")"
+done
+
+expect_spoken "bare glyph speaks label and word" "plain-dir. Done." "$(input "🏁")"
+expect_spoken "reads only the last non-blank line" "plain-dir. Done. shipped" \
+  "$(input $'🛑 earlier line\nbody\n  🏁 shipped  \r\n\n   \n')"
+expect_silent "status line not last" "$(input $'🏁 done\nmore text')"
+expect_silent "no status glyph" "$(input "All done.")"
+expect_silent "glyph mid-line" "$(input "Status: 🏁 done")"
+expect_silent "glyph glued to text" "$(input "✅done")"
+
+nasty='say "hi" \ $(touch '"$ROOT"'/pwned) `id` @/etc/hosts'
+expect_spoken "status text survives as JSON data" "plain-dir. Done. $nasty" "$(input "🏁 $nasty")"
+check "status text is never executed" "no" "$([ -e "$ROOT/pwned" ] && echo yes || echo no)"
+
+# --- exact request ------------------------------------------------------------
+reset
+run "$(input "🏁 shipped")"
+check "exact curl arguments" \
+  "$(printf '%s\n' -s --max-time 5 --noproxy '*' -X POST \
+    -H 'Content-Type: application/json' -H 'X-Voicebox-Client-Id: claude-code' \
+    --data-binary '{"text":"plain-dir. Done. shipped"}' http://127.0.0.1:17493/speak)" \
+  "$(cat "$STUB_LOG" 2>/dev/null)"
+
+# --- labels -------------------------------------------------------------------
+SUPERSET_WORKSPACE_ID=ws-1 expect_spoken "Superset workspace name" "dubsketch. Done. ok" \
+  "$(input "🏁 ok" "$ROOT/branch-slug")"
+PARADEV_WORKSPACE_ID=ws-1 expect_spoken "Paradev workspace id" "dubsketch. Done. ok" \
+  "$(input "🏁 ok")"
+expect_spoken "repo name from a worktree" "myrepo. Done. ok" "$(input "🏁 ok" "$ROOT/branch-slug")"
+expect_spoken "repo name from the main checkout" "myrepo. Done. ok" "$(input "🏁 ok" "$ROOT/myrepo")"
+STUB_SUPERSET_FAIL=1 SUPERSET_WORKSPACE_ID=ws-1 expect_spoken "CLI failure falls back to repo" \
+  "myrepo. Done. ok" "$(input "🏁 ok" "$ROOT/branch-slug")"
+SUPERSET_WORKSPACE_ID=gone expect_spoken "unknown workspace falls back to repo" \
+  "myrepo. Done. ok" "$(input "🏁 ok" "$ROOT/branch-slug")"
+
+# --- fail open ----------------------------------------------------------------
+expect_silent "stop_hook_active" "$(input "🏁 ok" "$ROOT/plain-dir" true)"
+expect_silent "malformed JSON" 'not json {'
+expect_silent "truncated JSON" '{"last_assistant_message":"🏁 ok"'
+expect_silent "non-object JSON" '["🏁 ok"]'
+expect_silent "empty input" ''
+expect_silent "missing message" '{"cwd":"/tmp"}'
+expect_silent "non-string message" '{"last_assistant_message":42}'
+expect_silent "empty message" "$(input "")"
+
+reset
+rm "$FLAG"
+run "$(input "🏁 ok")"
+check "disabled flag" "0||no" "$STATUS|$OUTPUT|$([ -f "$STUB_LOG" ] && echo yes || echo no)"
+
+reset
+STUB_CURL_EXIT=7 run "$(input "🏁 ok")"
+check "Voicebox unreachable is silent" "0|" "$STATUS|$OUTPUT"
+check "lock released after a failed request" "no" "$([ -d "$LOCK" ] && echo yes || echo no)"
+
+# --- never blocks the turn ----------------------------------------------------
+reset
+export STUB_CURL_SLEEP=3
+start=$SECONDS
+# Command substitution blocks while anything holds the hook's stdout or stderr.
+out=$(input "🏁 ok" | bash "$HOOK" 2>&1)
+elapsed=$((SECONDS - start))
+ended=$(grep -c end "$STUB_LOG.order" 2>/dev/null)
+check "returns before the request finishes" "yes|0|" \
+  "$([ "$elapsed" -lt 2 ] && echo yes || echo "no (${elapsed}s)")|${ended:-0}|$out"
+unset STUB_CURL_SLEEP
+# Let the detached request finish before the next case reuses the log.
+for _ in $(seq 100); do
+  grep -q end "$STUB_LOG.order" 2>/dev/null && [ ! -d "$LOCK" ] && break
+  sleep 0.1
+done
+
+# --- serialization ------------------------------------------------------------
+reset
+export STUB_CURL_SLEEP=1
+run "$(input "🏁 one")" &
+run "$(input "🏁 two")" &
+wait
+unset STUB_CURL_SLEEP
+check "concurrent requests run one at a time" "start end start end" \
+  "$(tr '\n' ' ' <"$STUB_LOG.order" | sed 's/ $//')"
+check "lock released afterwards" "no" "$([ -d "$LOCK" ] && echo yes || echo no)"
+
+reset
+mkdir "$LOCK"
+VOICE_LOCK_WAIT_SECONDS=1 run "$(input "🏁 ok")"
+check "gives up on a held lock" "no" "$([ -f "$STUB_LOG" ] && echo yes || echo no)"
+check "leaves another holder's lock" "yes" "$([ -d "$LOCK" ] && echo yes || echo no)"
+
+reset
+mkdir "$LOCK"
+touch -t 202001010000 "$LOCK"
+VOICE_LOCK_WAIT_SECONDS=1 run "$(input "🏁 ok")"
+check "reclaims an abandoned lock" "plain-dir. Done. ok" "$(spoken)"
+
+echo
+if [ "$fails" -eq 0 ]; then echo "all passed"; else
+  echo "$fails failed"
+  exit 1
+fi
