@@ -191,6 +191,11 @@ expect_silent "missing message" '{"cwd":"/tmp"}'
 expect_silent "non-string message" '{"last_assistant_message":42}'
 expect_silent "empty message" "$(input "")"
 
+# A raw NUL can't travel in an argument, so pipe it straight into the hook.
+reset
+printf '{"last_assistant_message":"\xf0\x9f\x8f\x81 o\0k"}' | bash "$HOOK" 9>&1 >/dev/null 2>&1 | cat >/dev/null
+check "raw NUL byte is malformed" "no" "$([ -f "$STUB_LOG" ] && echo yes || echo no)"
+
 reset
 rm "$FLAG"
 run "$(input "🏁 ok")"

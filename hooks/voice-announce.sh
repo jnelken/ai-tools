@@ -16,13 +16,14 @@ command -v jq >/dev/null 2>&1 || exit 0
 command -v curl >/dev/null 2>&1 || exit 0
 command -v perl >/dev/null 2>&1 || exit 0
 
-input=$(cat 2>/dev/null || true)
+# jq reads stdin itself: a shell variable would silently drop NUL bytes and
+# "repair" malformed input. Exactly one JSON object gets through.
+input=$(jq -cs 'select(length == 1) | .[0] | objects' 2>/dev/null) || exit 0
 
 # Last non-blank line of the final message. Empty on malformed input, a missing
 # message, or a turn another Stop hook already continued.
-line=$(printf '%s' "$input" | jq -rs '
-  select(length == 1) | .[0]
-  | select(.stop_hook_active != true)
+line=$(printf '%s' "$input" | jq -r '
+  select(.stop_hook_active != true)
   | .last_assistant_message | strings
   | split("\n") | map(select(test("\\S"))) | last // empty
   | gsub("^\\s+|\\s+$"; "")' 2>/dev/null) || exit 0
