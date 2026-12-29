@@ -16,3 +16,4 @@ Accepted decisions explain intent, alternatives, and consequences. Operational i
 | [0010: Guard Claude subscription usage on work Macs](0010-work-machine-claude-weekly-guard.md) | Accepted | 2026-12-17 |
 | [0011: Memory-aware fan-out placement](0011-memory-aware-fan-out-placement.md) | Accepted | 2026-12-17 |
 | [0012: Cross-machine advance-roadmap claims on GitHub](0012-cross-machine-roadmap-claims.md) | Accepted | 2026-12-22 |
+| [0013: Spoken session status through a Stop hook and local Voicebox](0013-voice-announce.md) | Accepted | 2026-12-29 |

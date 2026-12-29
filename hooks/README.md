@@ -120,6 +120,41 @@ It no longer enforces the sign-off glyph. It used to block a turn whose last lin
 
 Tests: `bash hooks/tests/status-glyph-check.test.sh`.
 
+## voice-announce.sh
+
+A **Stop hook** that speaks the session's sign-off line through [Voicebox](https://github.com/jamiepine/voicebox) on this machine, e.g. "dubsketch. Blocked. Needs Vercel token." The label is the Superset workspace name, or the repository name outside Superset.
+
+| Sign-off | Spoken as |
+|---|---|
+| 🙏 | Hands-on |
+| 🤷 (retired 🛑) | Blocked |
+| ⚠️ | Stopped short |
+| ⬜ | Checkpoint |
+| 🏁 (retired ✅) | Done |
+| retired 💡 | Done with follow-ups |
+| ⛏️ | Reapable |
+
+🟡 🟢 ⏳ (still running), 💬 and any other last line are silent.
+
+**Opt in** (off by default), and opt out by removing the flag:
+
+```bash
+mkdir -p ~/.claude/voice && touch ~/.claude/voice/enabled
+rm ~/.claude/voice/enabled
+```
+
+It sends only the status line to `POST http://127.0.0.1:17493/speak` with `X-Voicebox-Client-Id: claude-code`, from a detached process with `curl --max-time 5`, so the turn never waits. It prints nothing and always exits 0: flag off, `stop_hook_active`, malformed input or Voicebox not running are all silent no-ops. A kernel lock on `~/.claude/voice/speak.lock` (30s wait, released when the request's process exits, however it exits) serializes requests across sessions, and the flag is checked again after the wait, so nothing is sent while voice is off (turn it back on within the wait and a queued line still plays); audio can still overlap if Voicebox answers before playback ends.
+
+### settings.json wiring
+
+Add one `Stop` entry next to the Superset notify entry, keeping the existing ones. `install.sh` only links the script, so this is per machine:
+
+```json
+{ "hooks": { "Stop": [ { "hooks": [ { "type": "command", "command": "bash \"$HOME/.claude/hooks/voice-announce.sh\"" } ] } ] } }
+```
+
+Tests: `bash hooks/tests/voice-announce.test.sh` (stubs `curl` and `superset`; no audio).
+
 ## superset-tab-title.py
 
 A **UserPromptSubmit + Stop hook** (Claude Code and Codex) that names the Superset terminal tab after the work in it. First prompt of a session → `<kebab-slug-of-the-prompt>` (stopwords stripped, ≤5 words, ≤32 chars; falls back to the git branch). Every later prompt clears the glyph, since Paradev's own tab spinner shows a running turn; every Stop puts the sign-off glyph from the final assistant line in front (the sign-off legend in `instructions/providers/claude-development.md`: 🙏 🤷 ⚠️ 🟡 🟢 ⬜ 🏁 ⛏️, one glyph). Retired glyphs from older sessions map to their successors (🛑 → 🤷, ⏳ → 🟢, 💡 ✅ 💬 → 🏁; a combo keeps its primary), and old `◐`/`○` marks are stripped. A turn ending on `AskUserQuestion`/`ExitPlanMode` gets 🤷; a stop with no glyph leaves the bare name. For Claude the base mirrors Claude Code's own session name (read from `~/.claude/sessions/<pid>.json`): a `/rename` (`nameSource: user`) always wins, so **`/rename <name>` renames both the Claude session and the Superset tab** — the prompt is honoured in the same turn, before Claude writes the file; Claude's `auto` first-prompt title replaces the slug but never a name typed in Superset's rename dialog; `derived` names (branch/cwd) are ignored. A name Jake typed in the app's dialog (or set with the host API) is otherwise kept as the base — only the glyph moves — and a new session in the same terminal re-slugs. `--set "<name>"` renames directly from a script or skill, keeping the current glyph.
