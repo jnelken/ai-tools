@@ -16,7 +16,10 @@ directory for voice state.
   `<label>. <glyph word>. <status text>` to Voicebox's REST API on `127.0.0.1:17493`, client id
   `claude-code`. No model is involved and only the status line is sent.
 - `~/.claude/voice/` holds this machine's voice state. The flag file `enabled` turns speech on; it is
-  absent by default. `speak.lock` serializes requests.
+  absent by default.
+- Requests are serialized by a kernel `flock` on `speak.lock`, taken through Perl (macOS ships no
+  `flock(1)`) and inherited by `curl`, waiting at most 30 seconds. Anything else that speaks takes the
+  same lock.
 - The hook parses the line itself. `status-glyph-check.sh` no longer enforces the sign-off, so there is no
   shared parser to call, and a turn without a glyph is simply silent.
 - It speaks the current sign-offs and also the retired glyphs DEV-221 was written against (🛑 💡 ✅), which
@@ -26,6 +29,8 @@ directory for voice state.
 
 ## Alternatives considered
 
+- **A `mkdir` mutex**, as DEV-221 sketched. A killed holder leaves the directory behind, and reclaiming
+  it by age lets two waiters remove each other's lock (found in review).
 - **Voicebox's MCP server.** The agent would spend tokens deciding to speak, and could forget to.
 - **Speaking from the Superset notify hook.** That script is Superset's own and is overwritten by it.
 - **Importing the tab-title hook's parser.** It maps retired glyphs onto current ones, losing the ticket's

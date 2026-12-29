@@ -14,6 +14,7 @@ voice_dir="${HOME:-}/.claude/voice"
 [ -f "$voice_dir/enabled" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 command -v curl >/dev/null 2>&1 || exit 0
+command -v perl >/dev/null 2>&1 || exit 0
 
 input=$(cat 2>/dev/null || true)
 
@@ -69,28 +70,29 @@ repo_name() {
 }
 
 speak() {
-  local label speech payload lock deadline
+  local label speech payload
   label=$(workspace_name)
   [ -n "$label" ] || label=$(repo_name)
   speech="$label. $word."
   [ -z "$status" ] || speech="$speech $status"
   payload=$(jq -cn --arg text "$speech" '{text: $text}') || return 0
 
-  # One request at a time, so sessions finishing together don't overlap.
-  lock="$voice_dir/speak.lock"
-  deadline=$((SECONDS + ${VOICE_LOCK_WAIT_SECONDS:-30}))
-  until mkdir "$lock" 2>/dev/null; do
-    # A holder lives at most ~5s; a minute-old lock was left by a killed one.
-    if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
-      rmdir "$lock" 2>/dev/null && continue
-    fi
-    [ "$SECONDS" -lt "$deadline" ] || return 0
-    sleep 0.2
-  done
-  # shellcheck disable=SC2064 # expand now: $lock is local
-  trap "rmdir '$lock' 2>/dev/null" EXIT
-
-  curl -s --max-time 5 --noproxy '*' -X POST \
+  # One request at a time, so sessions finishing together don't overlap. This is
+  # the only path to Voicebox. curl inherits the kernel lock, which is dropped
+  # when it exits or is killed, so no stale lock is ever left to reclaim.
+  # shellcheck disable=SC2016 # the program is Perl, not shell
+  perl -MFcntl=:flock -e '
+    $^F = 255; # keep the lock descriptor open across exec
+    my ($path, $wait) = splice @ARGV, 0, 2;
+    open my $lock, ">>", $path or exit;
+    my $deadline = time + $wait;
+    until (flock $lock, LOCK_EX | LOCK_NB) {
+      exit if time >= $deadline;
+      select undef, undef, undef, 0.2;
+    }
+    exec @ARGV;
+  ' "$voice_dir/speak.lock" "${VOICE_LOCK_WAIT_SECONDS:-30}" \
+    curl -s --max-time 5 --noproxy '*' -X POST \
     -H 'Content-Type: application/json' \
     -H 'X-Voicebox-Client-Id: claude-code' \
     --data-binary "$payload" \

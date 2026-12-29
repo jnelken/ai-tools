@@ -7,8 +7,9 @@
 set -u
 
 HOOK="$(cd "$(dirname "$0")/.." && pwd)/voice-announce.sh"
-ROOT=$(mktemp -d "${TMPDIR:-/tmp}/voice-announce.XXXXXX")
-ROOT=$(cd "$ROOT" && pwd -P)
+# An empty ROOT would resolve to the current directory, which the trap deletes.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/voice-announce.XXXXXX") && [ -n "$tmp" ] || exit 1
+ROOT=$(cd "$tmp" && pwd -P) && [ -n "$ROOT" ] || exit 1
 trap 'rm -rf "$ROOT"' EXIT
 
 # This suite may itself run inside a Superset workspace.
@@ -57,8 +58,7 @@ check() { # check <name> <expected> <actual>
 }
 
 reset() {
-  rm -f "$STUB_LOG" "$STUB_LOG.order"
-  rmdir "$LOCK" 2>/dev/null
+  rm -f "$STUB_LOG" "$STUB_LOG.order" "$LOCK"
   : >"$FLAG"
 }
 
@@ -76,6 +76,27 @@ run() { # run <raw stdin>; sets STATUS and OUTPUT
   } 9>&1 | cat >/dev/null
   STATUS=$(cat "$ROOT/status")
   OUTPUT=$(cat "$ROOT/out")
+}
+
+lock_free() {
+  perl -MFcntl=:flock -e 'open my $l, ">>", shift or exit 1; exit !flock($l, LOCK_EX | LOCK_NB)' "$LOCK"
+}
+
+hold_lock() { # hold the lock in another process until killed; sets HOLDER
+  rm -f "$ROOT/held"
+  perl -MFcntl=:flock -e '
+    open my $l, ">>", $ARGV[0] or die; flock $l, LOCK_EX or die;
+    open my $m, ">", $ARGV[1] or die; close $m; sleep 30' "$LOCK" "$ROOT/held" &
+  HOLDER=$!
+  for _ in $(seq 50); do
+    [ -f "$ROOT/held" ] && return 0
+    sleep 0.1
+  done
+}
+
+drop_lock() {
+  kill -9 "$HOLDER"
+  wait "$HOLDER" 2>/dev/null
 }
 
 spoken() { # the text of the last request, empty if none
@@ -169,8 +190,8 @@ check "disabled flag" "0||no" "$STATUS|$OUTPUT|$([ -f "$STUB_LOG" ] && echo yes 
 
 reset
 STUB_CURL_EXIT=7 run "$(input "🏁 ok")"
+check "request reaches an unreachable Voicebox" "plain-dir. Done. ok" "$(spoken)"
 check "Voicebox unreachable is silent" "0|" "$STATUS|$OUTPUT"
-check "lock released after a failed request" "no" "$([ -d "$LOCK" ] && echo yes || echo no)"
 
 # --- never blocks the turn ----------------------------------------------------
 reset
@@ -185,7 +206,7 @@ check "returns before the request finishes" "yes|0|" \
 unset STUB_CURL_SLEEP
 # Let the detached request finish before the next case reuses the log.
 for _ in $(seq 100); do
-  grep -q end "$STUB_LOG.order" 2>/dev/null && [ ! -d "$LOCK" ] && break
+  grep -q end "$STUB_LOG.order" 2>/dev/null && lock_free && break
   sleep 0.1
 done
 
@@ -198,19 +219,25 @@ wait
 unset STUB_CURL_SLEEP
 check "concurrent requests run one at a time" "start end start end" \
   "$(tr '\n' ' ' <"$STUB_LOG.order" | sed 's/ $//')"
-check "lock released afterwards" "no" "$([ -d "$LOCK" ] && echo yes || echo no)"
 
 reset
-mkdir "$LOCK"
+hold_lock
 VOICE_LOCK_WAIT_SECONDS=1 run "$(input "🏁 ok")"
 check "gives up on a held lock" "no" "$([ -f "$STUB_LOG" ] && echo yes || echo no)"
-check "leaves another holder's lock" "yes" "$([ -d "$LOCK" ] && echo yes || echo no)"
+check "leaves another holder's lock" "no" "$(lock_free && echo yes || echo no)"
+drop_lock
+
+VOICE_LOCK_WAIT_SECONDS=1 run "$(input "🏁 ok")"
+check "a killed holder leaves no stale lock" "plain-dir. Done. ok" "$(spoken)"
 
 reset
-mkdir "$LOCK"
-touch -t 202001010000 "$LOCK"
-VOICE_LOCK_WAIT_SECONDS=1 run "$(input "🏁 ok")"
-check "reclaims an abandoned lock" "plain-dir. Done. ok" "$(spoken)"
+hold_lock
+run "$(input "🏁 ok")" &
+sleep 1
+waiting=$([ -f "$STUB_LOG" ] && echo sent || echo waiting)
+drop_lock
+wait
+check "waits for the holder, then speaks" "waiting|plain-dir. Done. ok" "$waiting|$(spoken)"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all passed"; else
