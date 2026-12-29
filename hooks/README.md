@@ -143,7 +143,7 @@ mkdir -p ~/.claude/voice && touch ~/.claude/voice/enabled
 rm ~/.claude/voice/enabled
 ```
 
-It sends only the status line to `POST http://127.0.0.1:17493/speak` with `X-Voicebox-Client-Id: claude-code`, from a detached process with `curl --max-time 5`, so the turn never waits. It prints nothing and always exits 0: flag off, `stop_hook_active`, malformed input or Voicebox not running are all silent no-ops. A kernel lock on `~/.claude/voice/speak.lock` (30s wait, released when the request's process exits, however it exits) serializes requests across sessions; audio can still overlap if Voicebox answers before playback ends.
+It sends only the status line to `POST http://127.0.0.1:17493/speak` with `X-Voicebox-Client-Id: claude-code`, from a detached process with `curl --max-time 5`, so the turn never waits. It prints nothing and always exits 0: flag off, `stop_hook_active`, malformed input or Voicebox not running are all silent no-ops. A kernel lock on `~/.claude/voice/speak.lock` (30s wait, released when the request's process exits, however it exits) serializes requests across sessions, and the flag is checked again after the wait, so opting out cancels queued announcements; audio can still overlap if Voicebox answers before playback ends.
 
 ### settings.json wiring
 

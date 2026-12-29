@@ -84,15 +84,16 @@ speak() {
   # shellcheck disable=SC2016 # the program is Perl, not shell
   perl -MFcntl=:flock -e '
     $^F = 255; # keep the lock descriptor open across exec
-    my ($path, $wait) = splice @ARGV, 0, 2;
+    my ($path, $wait, $flag) = splice @ARGV, 0, 3;
     open my $lock, ">>", $path or exit;
     my $deadline = time + $wait;
     until (flock $lock, LOCK_EX | LOCK_NB) {
       exit if time >= $deadline;
       select undef, undef, undef, 0.2;
     }
+    exit unless -f $flag; # voice may be off again after the wait
     exec @ARGV;
-  ' "$voice_dir/speak.lock" "${VOICE_LOCK_WAIT_SECONDS:-30}" \
+  ' "$voice_dir/speak.lock" "${VOICE_LOCK_WAIT_SECONDS:-30}" "$voice_dir/enabled" \
     curl -q -s --max-time 5 --noproxy '*' -X POST \
     -H 'Content-Type: application/json' \
     -H 'X-Voicebox-Client-Id: claude-code' \

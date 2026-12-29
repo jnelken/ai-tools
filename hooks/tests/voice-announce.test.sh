@@ -241,6 +241,15 @@ drop_lock
 wait
 check "waits for the holder, then speaks" "waiting|plain-dir. Done. ok" "$waiting|$(spoken)"
 
+reset
+hold_lock
+run "$(input "🏁 ok")" &
+sleep 1
+rm "$FLAG"
+drop_lock
+wait
+check "opting out while queued cancels the request" "no" "$([ -f "$STUB_LOG" ] && echo yes || echo no)"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "all passed"; else
   echo "$fails failed"
