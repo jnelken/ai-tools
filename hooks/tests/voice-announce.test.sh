@@ -15,6 +15,10 @@ trap 'rm -rf "$ROOT"' EXIT
 # This suite may itself run inside a Superset workspace.
 for v in $(env | sed -n -E 's/^((SUPERSET|PARADEV)_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done
 
+# An inherited GIT_DIR overrides git -C: fixtures would land in the caller's repo.
+# shellcheck disable=SC2046 # a list of variable names
+unset $(git rev-parse --local-env-vars)
+
 export HOME="$ROOT/home"
 export STUB_LOG="$ROOT/curl.log"
 export PATH="$ROOT/bin:$PATH"
@@ -168,6 +172,9 @@ PARADEV_WORKSPACE_ID=ws-1 expect_spoken "Paradev workspace id" "dubsketch. Done.
   "$(input "🏁 ok")"
 expect_spoken "repo name from a worktree" "myrepo. Done. ok" "$(input "🏁 ok" "$ROOT/branch-slug")"
 expect_spoken "repo name from the main checkout" "myrepo. Done. ok" "$(input "🏁 ok" "$ROOT/myrepo")"
+git init -q "$ROOT/elsewhere"
+GIT_DIR="$ROOT/elsewhere/.git" expect_spoken "inherited GIT_DIR does not rename the repo" \
+  "myrepo. Done. ok" "$(input "🏁 ok" "$ROOT/myrepo")"
 STUB_SUPERSET_FAIL=1 SUPERSET_WORKSPACE_ID=ws-1 expect_spoken "CLI failure falls back to repo" \
   "myrepo. Done. ok" "$(input "🏁 ok" "$ROOT/branch-slug")"
 SUPERSET_WORKSPACE_ID=gone expect_spoken "unknown workspace falls back to repo" \
@@ -179,6 +186,7 @@ expect_silent "malformed JSON" 'not json {'
 expect_silent "truncated JSON" '{"last_assistant_message":"🏁 ok"'
 expect_silent "non-object JSON" '["🏁 ok"]'
 expect_silent "empty input" ''
+expect_silent "two concatenated events" "$(input "🏁 one")$(input "🏁 two")"
 expect_silent "missing message" '{"cwd":"/tmp"}'
 expect_silent "non-string message" '{"last_assistant_message":42}'
 expect_silent "empty message" "$(input "")"

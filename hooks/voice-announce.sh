@@ -20,8 +20,9 @@ input=$(cat 2>/dev/null || true)
 
 # Last non-blank line of the final message. Empty on malformed input, a missing
 # message, or a turn another Stop hook already continued.
-line=$(printf '%s' "$input" | jq -r '
-  select(.stop_hook_active != true)
+line=$(printf '%s' "$input" | jq -rs '
+  select(length == 1) | .[0]
+  | select(.stop_hook_active != true)
   | .last_assistant_message | strings
   | split("\n") | map(select(test("\\S"))) | last // empty
   | gsub("^\\s+|\\s+$"; "")' 2>/dev/null) || exit 0
@@ -62,7 +63,8 @@ workspace_name() {
 # The repository's name, not the worktree directory's (usually a branch slug).
 repo_name() {
   local common
-  common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+  # An inherited GIT_DIR would override -C.
+  common=$(env -u GIT_DIR -u GIT_COMMON_DIR git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
   case "$common" in
     */.git) basename "${common%/.git}" ;;
     *) basename "$cwd" ;;
