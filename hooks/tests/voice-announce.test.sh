@@ -26,7 +26,7 @@ FLAG="$HOME/.claude/voice/enabled"
 LOCK="$HOME/.claude/voice/speak.lock"
 mkdir -p "$HOME/.claude/voice" "$ROOT/bin" "$ROOT/plain-dir"
 
-cat >"$ROOT/bin/curl" <<'EOF'
+cat >"$ROOT/bin/curl" <<'EOF' || exit 1
 #!/usr/bin/env bash
 echo start >>"$STUB_LOG.order"
 printf '%s\n' "$@" >>"$STUB_LOG"
@@ -36,13 +36,21 @@ echo "curl noise" >&2
 echo end >>"$STUB_LOG.order"
 exit "${STUB_CURL_EXIT:-0}"
 EOF
-cat >"$ROOT/bin/superset" <<'EOF'
+cat >"$ROOT/bin/superset" <<'EOF' || exit 1
 #!/usr/bin/env bash
+echo called >>"$STUB_LOG.cli"
 [ "$*" = "workspaces list --local --json" ] || exit 2
 [ -z "${STUB_SUPERSET_FAIL:-}" ] || exit 1
 echo '[{"id":"other","name":"wrong one"},{"id":"ws-1","name":"dubsketch"}]'
 EOF
-chmod +x "$ROOT/bin/curl" "$ROOT/bin/superset"
+chmod +x "$ROOT/bin/curl" "$ROOT/bin/superset" || exit 1
+# Falling through to the real programs would speak test lines out loud.
+for stub in curl superset; do
+  [ "$(command -v "$stub")" = "$ROOT/bin/$stub" ] || {
+    echo "stub $stub is not first on PATH" >&2
+    exit 1
+  }
+done
 
 git init -q "$ROOT/myrepo"
 git -C "$ROOT/myrepo" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
@@ -62,7 +70,7 @@ check() { # check <name> <expected> <actual>
 }
 
 reset() {
-  rm -f "$STUB_LOG" "$STUB_LOG.order" "$LOCK"
+  rm -f "$STUB_LOG" "$STUB_LOG.order" "$STUB_LOG.cli" "$LOCK"
   : >"$FLAG"
 }
 
@@ -198,8 +206,9 @@ check "raw NUL byte is malformed" "no" "$([ -f "$STUB_LOG" ] && echo yes || echo
 
 reset
 rm "$FLAG"
-run "$(input "🏁 ok")"
-check "disabled flag" "0||no" "$STATUS|$OUTPUT|$([ -f "$STUB_LOG" ] && echo yes || echo no)"
+SUPERSET_WORKSPACE_ID=ws-1 run "$(input "🏁 ok")"
+check "disabled flag does no lookup and no request" "0||no|no" \
+  "$STATUS|$OUTPUT|$([ -f "$STUB_LOG.cli" ] && echo yes || echo no)|$([ -f "$STUB_LOG" ] && echo yes || echo no)"
 
 reset
 STUB_CURL_EXIT=7 run "$(input "🏁 ok")"
