@@ -39,8 +39,11 @@ directory for voice state.
 ## Consequences
 
 - A new or renamed sign-off glyph needs an edit here as well as in `superset-tab-title.py`.
-- The lock orders requests, not audio: if `/speak` returns before playback ends, two announcements can
-  overlap. Fixing that needs a playback signal from Voicebox.
+- The lock orders requests, not audio: `/speak` returns with `status="generating"`, so two announcements
+  can overlap. Preventing that needs a playback queue,
+  or a signal from the player that audio has finished; generation status only reports synthesis.
+- The request names no voice. Voicebox resolves it from the client binding, then its default, and
+  rejects the request when neither exists.
 - Sessions outside Superset are named by repository, so two in one repository sound alike until Phase 2
   numbers them.
 

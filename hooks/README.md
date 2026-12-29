@@ -136,6 +136,8 @@ A **Stop hook** that speaks the session's sign-off line through [Voicebox](https
 
 🟡 🟢 ⏳ (still running), 💬 and any other last line are silent.
 
+**Voice needed.** The hook names no voice, so set a default in Voicebox → Settings → MCP (or bind one to the client id `claude-code`). Without one `/speak` answers 400 and the hook stays silent.
+
 **Opt in** (off by default), and opt out by removing the flag:
 
 ```bash
@@ -143,7 +145,7 @@ mkdir -p ~/.claude/voice && touch ~/.claude/voice/enabled
 rm ~/.claude/voice/enabled
 ```
 
-It sends only the status line to `POST http://127.0.0.1:17493/speak` with `X-Voicebox-Client-Id: claude-code`, from a detached process with `curl --max-time 5`, so the turn never waits. It prints nothing and always exits 0: flag off, `stop_hook_active`, malformed input or Voicebox not running are all silent no-ops. A kernel lock on `~/.claude/voice/speak.lock` (30s wait, released when the request's process exits, however it exits) serializes requests across sessions, and the flag is checked again after the wait, so nothing is sent while voice is off (turn it back on within the wait and a queued line still plays); audio can still overlap if Voicebox answers before playback ends.
+It sends only the status line to `POST http://127.0.0.1:17493/speak` with `X-Voicebox-Client-Id: claude-code`, from a detached process with `curl --max-time 5`, so the turn never waits. It prints nothing and always exits 0: flag off, `stop_hook_active`, malformed input or Voicebox not running are all silent no-ops. A kernel lock on `~/.claude/voice/speak.lock` (30s wait, released when the request's process exits, however it exits) serializes requests across sessions, and the flag is checked again after the wait, so nothing is sent while voice is off (turn it back on within the wait and a queued line still plays); audio can still overlap, because Voicebox answers as soon as generation starts.
 
 ### settings.json wiring
 
