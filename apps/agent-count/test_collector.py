@@ -116,7 +116,7 @@ class CollectorTests(unittest.TestCase):
     def test_offline_host_is_listed_once_and_still_flags_coverage(self):
         host = {"name": "jake2", "groups": [], "error": "Offline; activity unknown",
                 "timestamp": time.time()}
-        with patch.object(c, "collect_local", return_value=([], [])), \
+        with patch.object(c, "collect_local", return_value=([], [], [])), \
                 patch.object(c, "remote_hosts", return_value={"hosts": [host], "errors": []}), \
                 patch.object(c.shutil, "which", return_value="superset"), \
                 patch.object(c, "cli_snapshot", return_value={}), \
@@ -127,6 +127,51 @@ class CollectorTests(unittest.TestCase):
             c.menu(data)
         self.assertEqual(output.getvalue().count("Offline; activity unknown"), 1)
         self.assertIn(" !", output.getvalue().splitlines()[0])
+
+    def cursor_total(self, sessions, data):
+        states = c.cursor_outside(sessions, data)
+        rows = c.add_cursor(c.merge_local([], data), states)
+        return next((g for g in rows if g["provider"] == "cursor"), None)
+
+    def test_cursor_inside_and_outside_superset_are_added(self):
+        inside = snapshot("cursor-composer")
+        # Same terminal: once. A second session outside: both. No snapshot: keep all.
+        self.assertEqual(self.cursor_total([("t", "active")], inside)["working"], 1)
+        self.assertEqual(self.cursor_total([("t", "active"), (None, "active")], inside)["working"], 2)
+        self.assertEqual(self.cursor_total([("t", "active"), (None, "idle")], {}),
+                         {"provider": "cursor", "working": 1, "waiting": 0, "total": 2})
+        self.assertIsNone(self.cursor_total([], {}))
+
+    def test_cursor_run_nested_under_another_agent_still_counts(self):
+        self.assertEqual(self.cursor_total([("t", "active")], snapshot("claude"))["working"], 1)
+
+    def test_cursor_kept_when_superset_snapshot_fails(self):
+        with patch.object(c, "collect_local", return_value=([], [("t", "active")], [])), \
+                patch.object(c, "remote_hosts", return_value={"hosts": [], "errors": []}), \
+                patch.object(c.shutil, "which", return_value="superset"), \
+                patch.object(c, "cli_snapshot", side_effect=OSError("down")), \
+                patch.object(c, "read_json", return_value={}):
+            self.assertEqual(c.collect()["working"], 1)
+
+    def test_cursor_processes_exclude_helpers_and_unrelated_agent_binaries(self):
+        index = "/u/.local/share/cursor-agent/versions/1/index.js"
+        commands = {"1": "/u/.local/bin/agent --use-system-ca %s -p PARADEV_TERMINAL_ID=fake PARADEV_TERMINAL_ID=t A=b" % index,
+                    "2": "/opt/other/agent --serve", "4": "/u/.local/bin/agent %s" % index}
+        processes = {"1": "agent", "2": "agent", "3": "node", "4": "agent"}
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(c, "run", side_effect=lambda args: commands[args[3]]):
+            self.assertEqual(c.cursor_sessions(processes, Path(directory)), [("t", "unknown"), (None, "unknown")])
+
+    def test_cursor_turn_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            logs = Path(directory)
+            path = logs / "session-2026-12-29T00-00-00-000Z-7-1.log"
+            start, end = ('{"message":"agent_cli.turn.%s"}\n' % e for e in ("start", "outcome"))
+            for text, expected in (("", "idle"), (start, "active"), (start + end, "idle"),
+                                   (start + end + start, "active")):
+                path.write_text(text)
+                self.assertEqual(c.cursor_status("7", logs), expected)
+            self.assertEqual(c.cursor_status("77", logs), "unknown")
 
 
 if __name__ == "__main__":

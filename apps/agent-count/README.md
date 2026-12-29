@@ -25,9 +25,15 @@ The installer captures its absolute CLI path for GUI launches.
   turn-start, completion, or interruption determines working state, falling back
   to the existing `~/.codex/turn-state` hook metadata. Helpers are excluded.
   A long turn stays active for as long as the live session owns its rollout.
+- **This Mac, Cursor CLI:** live `agent` processes, in any terminal or headless.
+  The latest turn start/outcome in Cursor's own per-process log
+  (`cursor-agent-logs-<uid>` in the user temp folder) determines working state.
+  A session whose Superset terminal already reports Cursor is matched by terminal
+  id and counted once; the rest are added. Outside Superset, a permission prompt
+  counts as working because the log does not mark it. Cursor IDE chats are not covered.
 - **Superset:** terminal agents from this Mac and every other registered host in
   the active organization. Working/running counts as working; blocked is waiting.
-  Local provider counts use the greater of process/registry and terminal evidence,
+  Local Claude/Codex counts use the greater of process/registry and terminal evidence,
   so Claude/Codex also running inside Superset are not added a second time.
   `superset hosts list` shows this Mac as an ordinary online host, so it is
   skipped by the `hostId` from `superset status --json`; if that id is

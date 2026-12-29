@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 
 HOME = Path.home()
@@ -37,6 +38,11 @@ def group(provider, states):
             "waiting": sum(s in WAITING for s in states), "total": len(states)}
 
 
+def provider_id(agent_id):
+    """Superset names Cursor by launch path (cursor-agent, cursor-composer); count it once."""
+    return "cursor" if str(agent_id).startswith("cursor") else agent_id
+
+
 def snapshot_groups(snapshot, exclude=()):
     providers = {}
     seen = set()
@@ -49,7 +55,7 @@ def snapshot_groups(snapshot, exclude=()):
             if key in seen:
                 continue
             seen.add(key)
-            providers.setdefault(agent["id"], []).append(agent.get("state", "unknown"))
+            providers.setdefault(provider_id(agent["id"]), []).append(agent.get("state", "unknown"))
     return [group(p, states) for p, states in sorted(providers.items())]
 
 
@@ -130,6 +136,81 @@ def codex_group(processes, home=HOME, open_files=None):
     return group("codex", states), warnings
 
 
+def cursor_log_dir():
+    try:
+        base = os.confstr(65537)  # _CS_DARWIN_USER_TEMP_DIR; launchd jobs may lack TMPDIR.
+    except (OSError, ValueError):
+        base = None
+    return Path(base or tempfile.gettempdir()) / ("cursor-agent-logs-%s" % os.getuid())
+
+
+def cursor_status(pid, logs):
+    """Latest turn boundary in the CLI's own per-process log; no turn yet means idle."""
+    try:
+        path = max(logs.glob("session-*-%s-*.log" % pid), key=lambda p: p.name)
+        state = "idle"
+        with path.open(errors="replace") as stream:
+            for line in stream:
+                if '"message":"agent_cli.turn.start"' in line:
+                    state = "active"
+                elif '"message":"agent_cli.turn.outcome"' in line:
+                    state = "idle"
+        return state
+    except (OSError, ValueError):
+        return "unknown"
+
+
+CURSOR_ARGV = re.compile(r"^\S+(?:\s+--\S+)*\s+\S*/cursor-agent/versions/[^/\s]+/index\.js(?:\s|$)")
+TERMINAL_ID = re.compile(r"\s(?:PARADEV|SUPERSET)_TERMINAL_ID=(\S+)")
+
+
+def cursor_sessions(processes, logs=None):
+    """Live Cursor CLI sessions as (terminal id or None, state).
+
+    The executable is just `agent`, so confirm by argv; helpers run as `node`.
+    argv and environment hold prompts and secrets: keep only the terminal id.
+    """
+    logs = logs or cursor_log_dir()
+    sessions = []
+    for pid, name in processes.items():
+        if name not in ("agent", "cursor-agent"):
+            continue
+        try:
+            command = run(["/bin/ps", "eww", "-p", pid, "-o", "command="]).strip()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue  # Exited since the process list was read.
+        if CURSOR_ARGV.match(command):
+            # Environment follows argv, so the last match is not prompt text.
+            terminals = TERMINAL_ID.findall(command)
+            sessions.append((terminals[-1] if terminals else None, cursor_status(pid, logs)))
+    return sessions
+
+
+def cursor_outside(sessions, snapshot):
+    """Sessions the snapshot does not already report as a Cursor terminal."""
+    covered = {t.get("id") for w in snapshot.get("workspaces", []) for t in w.get("terminals", [])
+               if t.get("agent") and provider_id(t["agent"].get("id")) == "cursor"}
+    states = []
+    for terminal, state in sessions:
+        if terminal in covered:
+            covered.remove(terminal)  # One terminal row accounts for one session.
+        else:
+            states.append(state)
+    return states
+
+
+def add_cursor(groups, states):
+    """Add, never max: these sessions are disjoint from the snapshot's."""
+    if not states:
+        return groups
+    extra = group("cursor", states)
+    result = {g["provider"]: dict(g) for g in groups}
+    row = result.setdefault("cursor", group("cursor", []))
+    for key in ("working", "waiting", "total"):
+        row[key] += extra[key]
+    return sorted(result.values(), key=lambda g: g["provider"])
+
+
 def collect_local():
     errors = []
     try:
@@ -140,9 +221,12 @@ def collect_local():
                 processes[parts[0]] = Path(parts[1]).name
         claude = claude_group(processes)
         codex, errors = codex_group(processes)
-        return [claude, codex], errors
+        cursor = cursor_sessions(processes)
+        if any(state == "unknown" for _, state in cursor):
+            errors = errors + ["Some Cursor sessions have unknown activity"]
+        return [claude, codex], cursor, errors
     except (OSError, subprocess.SubprocessError):
-        return [], ["Local process status unavailable"]
+        return [], [], ["Local process status unavailable"]
 
 
 def cli_snapshot(binary, host=None):
@@ -223,31 +307,27 @@ def remote_hosts(binary):
 def collect():
     config = read_json(CONFIG, {})
     binary = config.get("superset") or shutil.which("superset")
-    groups, errors = collect_local()
+    groups, cursor, errors = collect_local()
+    snapshot = {}
     local = {"name": "This Mac", "groups": groups, "timestamp": time.time(), "error": None}
     hosts = [local]
     if binary:
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             remote = pool.submit(remote_hosts, binary)
             try:
-                local["groups"] = merge_local(groups, cli_snapshot(binary))
+                snapshot = cli_snapshot(binary)
+                local["groups"] = merge_local(groups, snapshot)
             except (OSError, ValueError, subprocess.SubprocessError):
-                errors.append("Local Superset unavailable; only local Claude/Codex covered")
+                errors.append("Local Superset unavailable; only local Claude/Codex/Cursor covered")
             data = remote.result()
         hosts.extend(data["hosts"])
         errors.extend(data["errors"])
     else:
-        errors.append("Superset CLI missing; only local Claude/Codex covered")
+        errors.append("Superset CLI missing; only local Claude/Codex/Cursor covered")
+    local["groups"] = add_cursor(local["groups"], cursor_outside(cursor, snapshot))
     totals = {key: sum(g[key] for h in hosts for g in h["groups"])
               for key in ("working", "waiting", "total")}
     return dict(totals, hosts=hosts, errors=errors, timestamp=time.time())
-
-
-PROVIDER_LABELS = {"cursor-composer": "Cursor"}
-
-
-def provider_label(name):
-    return PROVIDER_LABELS.get(str(name).lower()) or str(name).capitalize()
 
 
 def safe(text):
@@ -302,7 +382,7 @@ def menu(data):
             print("No agent sessions")
         for g in host["groups"]:
             print("%s: %s working · %s waiting · %s open" %
-                  (safe(provider_label(g["provider"])), g["working"], g["waiting"], g["total"]))
+                  (safe(g["provider"]).capitalize(), g["working"], g["waiting"], g["total"]))
     if data["errors"]:
         print("---")
         for error in data["errors"]:
