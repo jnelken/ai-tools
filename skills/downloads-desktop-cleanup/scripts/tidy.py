@@ -28,6 +28,7 @@ def list_files():
             e for e in entries
             if e.is_file(follow_symlinks=False)
             and not e.name.startswith(".")
+            and e.name != "Icon\r"  # Finder's custom folder icon
             and not e.name.lower().endswith(PARTIAL)
         ]
         folders = [e.name for e in entries if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")]
