@@ -419,6 +419,9 @@ For each direct child of `$CODE_DIR` that is a git repo, in that order:
    This is what makes `ai-tools`, `koan-master` and `lunchmoney` candidates at all. But plan docs
    are not roadmap items and rot differently, so gate them harder:
 
+   - **Honor the plan's `**Machines:**` line** (preamble, ADR 0005). If it names only machines
+     other than this one (for example `work`), the plan is not a candidate here: skip it silently
+     and never archive it.
    - **Verify the plan is actually unbuilt before picking it.** Nothing ever marks a plan doc
      done. `ai-tools/docs/plans/repo-hygiene-and-session-docs.md` was fully implemented —
      `hooks/personal-repo-hygiene-check.sh` and `hooks/session-doc-*.sh` all exist and run — yet
