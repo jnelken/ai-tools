@@ -30,4 +30,4 @@ was pushed to the (private) GitHub repo. Nothing checked commits for secrets.
 
 ## References
 
-- `dotfiles/.githooks/pre-commit`, `dotfiles/tests/secret-scan-hook.test.sh`
+- `dotfiles/.githooks/pre-commit`, `dotfiles/tests/commit-scan-hook.test.sh`
